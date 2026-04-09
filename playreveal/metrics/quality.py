@@ -1,0 +1,115 @@
+"""Video quality analyser: computes QA metrics from a GameTimeline.
+
+Stateless — all computation derives from the GameTimeline data structure.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from pydantic import BaseModel
+
+from playreveal.config import Phase1Config
+from playreveal.detection.models import DetectionClass
+from playreveal.export.models import GameTimeline
+from playreveal.tracking.models import TrackState
+
+
+class QualityReport(BaseModel):
+    """Summary of processing quality for a single video."""
+
+    video_path: str
+    total_frames: int
+    avg_detections_per_frame: float
+    frames_below_min_players: int
+    track_id_switch_count: int
+    ball_visibility_ratio: float
+    avg_track_confidence: float
+    lost_track_ratio: float
+
+    def is_acceptable(self, config: Phase1Config) -> bool:
+        """Return True if the pipeline output meets minimum quality thresholds."""
+        low_coverage_ratio = (
+            self.frames_below_min_players / self.total_frames if self.total_frames > 0 else 1.0
+        )
+        return (
+            low_coverage_ratio < 0.3
+            and self.avg_track_confidence >= 0.4
+            and self.lost_track_ratio < 0.5
+        )
+
+    def summary(self) -> str:
+        return (
+            f"Frames: {self.total_frames} | "
+            f"Avg detections/frame: {self.avg_detections_per_frame:.1f} | "
+            f"Below-min frames: {self.frames_below_min_players} | "
+            f"ID switches: {self.track_id_switch_count} | "
+            f"Ball visible: {self.ball_visibility_ratio:.0%} | "
+            f"Avg conf: {self.avg_track_confidence:.2f} | "
+            f"Lost ratio: {self.lost_track_ratio:.0%}"
+        )
+
+
+class VideoQualityAnalyzer:
+    """Computes QualityReport from a GameTimeline. No external dependencies."""
+
+    def analyze(self, timeline: GameTimeline, config: Phase1Config) -> QualityReport:
+        records = timeline.records
+        if not records:
+            return QualityReport(
+                video_path=timeline.video_path,
+                total_frames=timeline.total_frames,
+                avg_detections_per_frame=0.0,
+                frames_below_min_players=timeline.total_frames,
+                track_id_switch_count=0,
+                ball_visibility_ratio=0.0,
+                avg_track_confidence=0.0,
+                lost_track_ratio=0.0,
+            )
+
+        player_records = [r for r in records if r.detection_class == DetectionClass.PLAYER]
+        frames_with_records: Counter[int] = Counter(r.frame_idx for r in player_records)
+        frames_below = sum(
+            1 for c in frames_with_records.values() if c < config.min_players_per_frame
+        )
+        avg_per_frame = len(player_records) / max(len(frames_with_records), 1)
+
+        ball_frames = {r.frame_idx for r in records if r.detection_class == DetectionClass.BALL}
+        all_frames = {r.frame_idx for r in records}
+        ball_ratio = len(ball_frames) / len(all_frames) if all_frames else 0.0
+
+        avg_conf = sum(r.confidence for r in records) / len(records)
+        lost_count = sum(1 for r in records if r.track_state == TrackState.LOST)
+        lost_ratio = lost_count / len(records)
+
+        id_switches = self._count_id_switches(player_records)
+
+        return QualityReport(
+            video_path=timeline.video_path,
+            total_frames=timeline.total_frames,
+            avg_detections_per_frame=avg_per_frame,
+            frames_below_min_players=frames_below,
+            track_id_switch_count=id_switches,
+            ball_visibility_ratio=ball_ratio,
+            avg_track_confidence=avg_conf,
+            lost_track_ratio=lost_ratio,
+        )
+
+    def _count_id_switches(self, player_records: list) -> int:  # type: ignore[type-arg]
+        """Estimate ID switches by counting track_id changes per frame sequence."""
+        if not player_records:
+            return 0
+        # Group by frame and count unique IDs; large drops suggest ID switches.
+        frame_ids: dict[int, set[int]] = {}
+        for r in player_records:
+            frame_ids.setdefault(r.frame_idx, set()).add(r.track_id)
+
+        sorted_frames = sorted(frame_ids.keys())
+        switches = 0
+        for i in range(1, len(sorted_frames)):
+            prev_ids = frame_ids[sorted_frames[i - 1]]
+            curr_ids = frame_ids[sorted_frames[i]]
+            appeared = curr_ids - prev_ids
+            disappeared = prev_ids - curr_ids
+            switches += min(len(appeared), len(disappeared))
+        return switches

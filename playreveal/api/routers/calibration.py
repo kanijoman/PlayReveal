@@ -1,0 +1,268 @@
+"""Router: court calibration (GET /games/{id}/calibration/frame,
+POST /games/{id}/calibration/control-points, DELETE /games/{id}/calibration).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+
+import cv2
+import numpy as np
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from playreveal.api.dependencies import db_session
+from playreveal.api.schemas import (
+    CandidateFrameResponse,
+    HomographyPreviewResponse,
+    SubmitControlPointsRequest,
+)
+from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
+from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
+from playreveal.db.models import ControlPointSet, GameSession, GameStatus
+
+router = APIRouter(prefix="/games/{game_id}/calibration", tags=["calibration"])
+
+_JPEG_QUALITY = 85
+_MIN_PLAYERS_FOR_FRAME = 5
+_FRAME_AT_SECONDS = 30
+_CANDIDATE_COUNT = 6
+_THUMBNAIL_WIDTH = 320
+
+
+def _get_game_or_404(game_id: str, session: Session) -> GameSession:
+    game = session.get(GameSession, game_id)
+    if game is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    return game
+
+
+def _extract_frame(video_path: str, target_second: int = _FRAME_AT_SECONDS) -> np.ndarray:
+    cap = cv2.VideoCapture(video_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(fps * target_second))
+    ok, frame = cap.read()
+    if not ok:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Cannot extract frame from video",
+        )
+    return frame  # cv2.VideoCapture.read returns tuple; ndarray confirmed by ok check above
+
+
+def _compute_reprojection_error(
+    control_points: list[ControlPoint],
+    homography: object,
+) -> float:
+    """Mean reprojection error in metres across the provided control points."""
+    total = 0.0
+    for cp in control_points:
+        projected = homography.apply((cp.pixel_x, cp.pixel_y))  # type: ignore[attr-defined]
+        dx = projected.x_m - cp.court.x_m
+        dy = projected.y_m - cp.court.y_m
+        total += float(np.sqrt(dx**2 + dy**2))
+    return total / len(control_points)
+
+
+def _candidate_seconds(video_path: str, count: int = _CANDIDATE_COUNT) -> list[int]:
+    """Return `count` unique candidate timestamps spread across the video."""
+    cap = cv2.VideoCapture(video_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    total_frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+
+    if total_frames > 0:
+        duration = total_frames / fps
+    else:
+        # CAP_PROP_FRAME_COUNT is unreliable for many containers — seek to end instead.
+        cap.set(cv2.CAP_PROP_POS_AVI_RATIO, 1.0)
+        duration = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+    cap.release()
+
+    if duration <= 0:
+        return [_FRAME_AT_SECONDS]
+
+    # Distribute across [5 %, 95 %] of video duration.
+    start = duration * 0.05
+    end = duration * 0.95
+    step = (end - start) / (count - 1) if count > 1 else 0
+
+    seen: set[int] = set()
+    result: list[int] = []
+    for i in range(count):
+        sec = max(0, round(start + step * i))
+        # Guarantee uniqueness even when step < 1 s.
+        while sec in seen:
+            sec += 1
+        seen.add(sec)
+        result.append(sec)
+    return result
+
+
+@router.get("/frames", response_model=list[CandidateFrameResponse])
+def list_candidate_frames(
+    game_id: str, session: Session = Depends(db_session)
+) -> list[CandidateFrameResponse]:
+    """Return thumbnail frames distributed across the video for the user to pick from."""
+    game = _get_game_or_404(game_id, session)
+    seconds = _candidate_seconds(game.video_path)
+    result: list[CandidateFrameResponse] = []
+    for sec in seconds:
+        try:
+            frame = _extract_frame(game.video_path, sec)
+        except HTTPException:
+            continue
+        # Scale to thumbnail width preserving aspect ratio
+        h, w = frame.shape[:2]
+        thumb_h = int(h * _THUMBNAIL_WIDTH / w) if w > 0 else _THUMBNAIL_WIDTH
+        thumb = cv2.resize(frame, (_THUMBNAIL_WIDTH, thumb_h), interpolation=cv2.INTER_AREA)
+        _, buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        result.append(
+            CandidateFrameResponse(
+                second=sec,
+                thumbnail_base64=base64.b64encode(buf.tobytes()).decode(),
+            )
+        )
+    return result
+
+
+@router.get("/frame", response_class=Response)
+def get_calibration_frame(
+    game_id: str,
+    second: int = Query(default=_FRAME_AT_SECONDS, ge=0),
+    session: Session = Depends(db_session),
+) -> Response:
+    """Returns a full-resolution JPEG frame at the requested timestamp."""
+    game = _get_game_or_404(game_id, session)
+    frame = _extract_frame(game.video_path, second)
+    _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
+    return Response(content=buf.tobytes(), media_type="image/jpeg")
+
+
+@router.post("/control-points", response_model=HomographyPreviewResponse)
+def submit_control_points(
+    game_id: str,
+    body: SubmitControlPointsRequest,
+    session: Session = Depends(db_session),
+) -> HomographyPreviewResponse:
+    """Compute homography from user-provided control points and persist result."""
+    game = _get_game_or_404(game_id, session)
+    control_points = [
+        ControlPoint(
+            pixel_x=p.pixel_x,
+            pixel_y=p.pixel_y,
+            court=CourtPoint(x_m=p.court_x_m, y_m=p.court_y_m),
+        )
+        for p in body.points
+    ]
+    try:
+        estimator = CourtHomographyEstimator(control_points)
+        homography = estimator.estimate()
+        reprojection_error = _compute_reprojection_error(control_points, homography)
+    except InsufficientControlPointsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Homography computation failed: {exc}",
+        ) from exc
+
+    # Persist or update ControlPointSet
+    cps = game.control_point_set
+    if cps is None:
+        cps = ControlPointSet(game_id=game_id)
+        session.add(cps)
+    cps.points_json = json.dumps([p.model_dump() for p in body.points])
+    cps.homography_matrix_json = json.dumps(homography.matrix.tolist())
+    cps.reprojection_error = reprojection_error
+    cps.validated = True
+    game.status = GameStatus.TEAM_ASSIGNMENT
+    session.commit()
+
+    # Generate bird's-eye preview
+    frame = _extract_frame(game.video_path)
+    preview_bgr = _build_bird_eye_preview(frame, homography.matrix)
+    _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
+    b64 = base64.b64encode(buf.tobytes()).decode()
+
+    return HomographyPreviewResponse(
+        bird_eye_view_base64=b64,
+        reprojection_error=reprojection_error,
+    )
+
+
+def _build_bird_eye_preview(
+    frame: np.ndarray, homography: np.ndarray, width: int = 600, height: int = 400
+) -> np.ndarray:
+    """Project the reference frame to a bird's-eye view for the UI preview.
+
+    homography maps pixel coords → court metres.  We compose with a scale matrix so
+    the output fills the requested canvas (width × height pixels).
+    """
+    scale = np.array(
+        [
+            [width / COURT_LENGTH_M, 0.0, 0.0],
+            [0.0, height / COURT_WIDTH_M, 0.0],
+            [0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    composed = scale @ homography
+    return cv2.warpPerspective(frame, composed, (width, height))
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> None:
+    """Remove the control-point set so the user can recalibrate."""
+    game = _get_game_or_404(game_id, session)
+    cps = game.control_point_set
+    if cps is not None:
+        session.delete(cps)
+        game.status = GameStatus.UPLOADED
+        session.commit()
+
+
+@router.post("/apply-profile/{profile_id}", response_model=HomographyPreviewResponse)
+def apply_calibration_profile(
+    game_id: str,
+    profile_id: int,
+    session: Session = Depends(db_session),
+) -> HomographyPreviewResponse:
+    """Apply a saved calibration profile to this game without re-picking points."""
+    from playreveal.db.models import CalibrationProfile  # avoid circular import at module level
+
+    game = _get_game_or_404(game_id, session)
+    profile = session.get(CalibrationProfile, profile_id)
+    if profile is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
+
+    cps = game.control_point_set
+    if cps is None:
+        cps = ControlPointSet(game_id=game_id)
+        session.add(cps)
+    cps.points_json = profile.points_json
+    cps.homography_matrix_json = profile.homography_matrix_json
+    cps.reprojection_error = profile.reprojection_error
+    cps.validated = True
+    game.status = GameStatus.TEAM_ASSIGNMENT
+    session.commit()
+
+    homography = np.array(json.loads(profile.homography_matrix_json), dtype=np.float64)
+    frame = _extract_frame(game.video_path)
+    preview_bgr = _build_bird_eye_preview(frame, homography)
+    _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
+    b64 = base64.b64encode(buf.tobytes()).decode()
+
+    return HomographyPreviewResponse(
+        bird_eye_view_base64=b64,
+        reprojection_error=profile.reprojection_error,
+    )

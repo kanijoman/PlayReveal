@@ -1,0 +1,33 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.10.0
+    hooks:
+      - id: mypy
+        additional_dependencies:
+          - pydantic>=2.7
+          - numpy>=1.26
+          - types-aiofiles>=23.2
+          - sqlalchemy>=2.0
+
+  - repo: local
+    hooks:
+      - id: check-file-length
+        name: "Quality: max file length (300 src / 500 tests)"
+        language: python
+        entry: python scripts/check_file_length.py
+        types: [python]
+        pass_filenames: true
+
+      - id: radon-complexity
+        name: "Quality: cyclomatic complexity max 10"
+        language: python
+        entry: python scripts/check_complexity.py
+        types: [python]
+        pass_filenames: true

@@ -1,0 +1,138 @@
+import api from './client';
+import type {
+  GameResponse,
+  GameDetailResponse,
+  TeamScope,
+  ControlPointIn,
+  HomographyPreviewResponse,
+  CandidateFrameResponse,
+  CalibrationProfileResponse,
+  TeamClusterResponse,
+  AnalysisStatusResponse,
+  ExtractionStatusResponse,
+  TeamLabel,
+} from './types';
+
+// --- Games ---
+
+export async function listGames(): Promise<GameResponse[]> {
+  const res = await api.get<GameResponse[]>('/games');
+  return res.data;
+}
+
+export async function getGame(id: string): Promise<GameDetailResponse> {
+  const res = await api.get<GameDetailResponse>(`/games/${id}`);
+  return res.data;
+}
+
+export async function createGame(
+  file: File,
+  name: string,
+  analyzedTeam: TeamScope,
+): Promise<GameResponse> {
+  const form = new FormData();
+  form.append('video', file);
+  form.append('name', name);
+  form.append('analyzed_team', analyzedTeam);
+  const res = await api.post<GameResponse>('/games', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data;
+}
+
+export async function deleteGame(id: string): Promise<void> {
+  await api.delete(`/games/${id}`);
+}
+
+// --- Calibration ---
+
+export function calibrationFrameUrl(id: string, second?: number): string {
+  const q = second !== undefined ? `?second=${second}` : '';
+  return `/api/games/${id}/calibration/frame${q}`;
+}
+
+export async function listCandidateFrames(id: string): Promise<CandidateFrameResponse[]> {
+  const res = await api.get<CandidateFrameResponse[]>(`/games/${id}/calibration/frames`);
+  return res.data;
+}
+
+export async function submitControlPoints(
+  id: string,
+  points: ControlPointIn[],
+): Promise<HomographyPreviewResponse> {
+  const res = await api.post<HomographyPreviewResponse>(
+    `/games/${id}/calibration/control-points`,
+    { points },
+  );
+  return res.data;
+}
+
+export async function deleteCalibration(id: string): Promise<void> {
+  await api.delete(`/games/${id}/calibration`);
+}
+
+export async function applyCalibrationProfile(
+  gameId: string,
+  profileId: number,
+): Promise<HomographyPreviewResponse> {
+  const res = await api.post<HomographyPreviewResponse>(
+    `/games/${gameId}/calibration/apply-profile/${profileId}`,
+  );
+  return res.data;
+}
+
+// --- Calibration profiles ---
+
+export async function listCalibrationProfiles(): Promise<CalibrationProfileResponse[]> {
+  const res = await api.get<CalibrationProfileResponse[]>('/calibration-profiles');
+  return res.data;
+}
+
+export async function saveCalibrationProfile(
+  name: string,
+  gameId: string,
+): Promise<CalibrationProfileResponse> {
+  const res = await api.post<CalibrationProfileResponse>('/calibration-profiles', {
+    name,
+    game_id: gameId,
+  });
+  return res.data;
+}
+
+export async function deleteCalibrationProfile(profileId: number): Promise<void> {
+  await api.delete(`/calibration-profiles/${profileId}`);
+}
+
+// --- Teams ---
+
+export async function extractTeams(id: string): Promise<void> {
+  await api.post(`/games/${id}/teams/extract`);
+}
+
+export async function getExtractionStatus(id: string): Promise<ExtractionStatusResponse> {
+  const res = await api.get<ExtractionStatusResponse>(`/games/${id}/teams/extract-status`);
+  return res.data;
+}
+
+export async function getTeams(id: string): Promise<TeamClusterResponse[]> {
+  const res = await api.get<TeamClusterResponse[]>(`/games/${id}/teams`);
+  return res.data;
+}
+
+export async function assignTeams(
+  id: string,
+  assignments: { cluster_index: number; label: TeamLabel }[],
+): Promise<void> {
+  await api.post(`/games/${id}/teams/assign`, { assignments });
+}
+
+// --- Analysis ---
+
+export async function startAnalysis(id: string): Promise<void> {
+  await api.post(`/games/${id}/analysis/start`);
+}
+
+export async function getAnalysisStatus(id: string): Promise<AnalysisStatusResponse> {
+  const res = await api.get<AnalysisStatusResponse>(`/games/${id}/analysis/status`);
+  return res.data;
+}

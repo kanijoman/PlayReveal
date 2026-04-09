@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+.coverage
+
+# Project data
+playreveal.db
+data/
+outputs/
+tests/fixtures/videos/
+
+# Models — weights and training artifacts
+models/basketball.pt
+models/runs/
+models/roboflow_dataset/
+
+# Temporary debug / test output files
+debug_*.png
+test_output*.txt
+test_green.txt
+test_red.txt
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.local
+
+# IDE
+.vscode/settings.json
+.idea/

@@ -1,0 +1,79 @@
+"""Unit tests for VideoReader frame iteration and resampling."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pytest
+
+from playreveal.ingestion.video_reader import VideoReader
+
+pytestmark = pytest.mark.unit
+
+
+def _make_mock_cap(n_frames: int = 30, source_fps: float = 30.0) -> MagicMock:
+    """Return a cv2.VideoCapture mock that yields n_frames of green frames."""
+    cap = MagicMock()
+    cap.isOpened.return_value = True
+
+    import cv2 as _cv2
+    cap.get.side_effect = lambda prop: {
+        _cv2.CAP_PROP_FPS: source_fps,
+        _cv2.CAP_PROP_FRAME_WIDTH: 1280.0,
+        _cv2.CAP_PROP_FRAME_HEIGHT: 720.0,
+        _cv2.CAP_PROP_FRAME_COUNT: float(n_frames),
+        _cv2.CAP_PROP_POS_MSEC: 0.0,
+    }.get(int(prop), 0.0)
+
+    frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
+    reads = [(True, frame_bgr)] * n_frames + [(False, None)]
+    cap.read.side_effect = reads
+    return cap
+
+
+class TestVideoReader:
+    def test_yields_frames_at_target_fps(self, tmp_path: Path) -> None:
+        """At 30 source fps → 5 target fps: expect every 6th frame (10 total from 60)."""
+        fake_video = tmp_path / "fake.mp4"
+        fake_video.write_bytes(b"dummy")
+
+        cap_mock = _make_mock_cap(n_frames=60, source_fps=30.0)
+
+        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+            reader = VideoReader(path=fake_video, target_fps=5.0)
+            frames = list(reader.frames())
+
+        # 60 source frames at step=6 → 10 yielded frames
+        assert len(frames) == 10
+
+    def test_frame_has_correct_bgr_shape(self, tmp_path: Path) -> None:
+        fake_video = tmp_path / "fake.mp4"
+        fake_video.write_bytes(b"dummy")
+        cap_mock = _make_mock_cap(n_frames=5, source_fps=25.0)
+
+        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+            reader = VideoReader(path=fake_video, target_fps=25.0)
+            frames = list(reader.frames())
+
+        assert len(frames) > 0
+        assert frames[0].bgr.shape == (720, 1280, 3)
+
+    def test_frame_indices_are_monotonically_increasing(self, tmp_path: Path) -> None:
+        fake_video = tmp_path / "fake.mp4"
+        fake_video.write_bytes(b"dummy")
+        cap_mock = _make_mock_cap(n_frames=30, source_fps=25.0)
+
+        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+            reader = VideoReader(path=fake_video, target_fps=25.0)
+            frames = list(reader.frames())
+
+        indices = [f.index for f in frames]
+        assert indices == sorted(indices)
+        assert len(set(indices)) == len(indices)
+
+    def test_raises_when_file_not_found(self) -> None:
+        from playreveal.ingestion.video_reader import VideoReadError
+        with pytest.raises(VideoReadError):
+            VideoReader(path=Path("nonexistent_file.mp4"), target_fps=25.0)

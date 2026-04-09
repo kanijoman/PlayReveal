@@ -1,0 +1,247 @@
+"""YOLOv8 player/ball detector wrapper.
+
+Single responsibility: run inference and return a DetectionBatch.
+The YOLO model is loaded lazily on first call to avoid import-time GPU cost.
+On inference failure the method logs a warning and returns an empty batch —
+the pipeline must continue even with degraded frames.
+
+Class mapping is inferred automatically from the model's `names` dict:
+  Any class name containing "player", "person", or "referee" → PLAYER
+  Any class name containing "ball" or "basketball"            → BALL
+  Everything else                                              → ignored
+
+Falls back to COCO IDs (0=person, 32=sports ball) for generic models.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from playreveal.detection.models import (
+    BoundingBox,
+    Detection,
+    DetectionBatch,
+    DetectionClass,
+)
+from playreveal.ingestion.preprocessor import ProcessedFrame
+
+if TYPE_CHECKING:
+    pass  # ultralytics imported lazily
+
+logger = logging.getLogger(__name__)
+
+_COCO_CLASS_MAP: dict[int, DetectionClass] = {
+    0: DetectionClass.PLAYER,   # person
+    32: DetectionClass.BALL,    # sports ball
+}
+
+_PLAYER_KEYWORDS = ("player", "person", "referee", "jugador", "arbitro")
+_BALL_KEYWORDS = ("ball", "basketball", "balon", "balón")
+
+
+def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
+    """Build YOLO class-id → DetectionClass map from model class names."""
+    result: dict[int, DetectionClass] = {}
+    for idx, name in names.items():
+        lower = name.lower()
+        if any(k in lower for k in _PLAYER_KEYWORDS):
+            result[idx] = DetectionClass.PLAYER
+        elif any(k in lower for k in _BALL_KEYWORDS):
+            result[idx] = DetectionClass.BALL
+    return result
+
+
+class PlayerDetector:
+    """Wraps a YOLOv8 model for player and ball detection.
+
+    The underlying model is loaded on the first detect() call.
+    """
+
+    def __init__(
+        self,
+        model_path: Path,
+        confidence_threshold: float = 0.45,
+        device: str = "cpu",
+    ) -> None:
+        self._model_path = model_path
+        self._confidence_threshold = confidence_threshold
+        self._device = device
+        self._model: object | None = None
+        self._class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
+
+    def _load_model(self) -> object:
+        from ultralytics import YOLO  # type: ignore[attr-defined]
+
+        model = YOLO(str(self._model_path))
+        model.to(self._device)
+
+        # Build class map from the model's own class names when available.
+        if hasattr(model, "names") and model.names:
+            self._class_map = _build_class_map(model.names)
+            logger.info(
+                "Loaded model class map: %s",
+                {v: k for k, v in self._class_map.items()},
+            )
+        else:
+            self._class_map = _COCO_CLASS_MAP
+            logger.info("Using COCO fallback class map.")
+
+        return model
+
+    @property
+    def model(self) -> object:
+        if self._model is None:
+            self._model = self._load_model()
+        return self._model
+
+    def detect(self, frame: ProcessedFrame) -> DetectionBatch:
+        """Run inference. Returns empty batch on error — never raises."""
+        try:
+            return self._run_inference(frame)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Inference failed on frame %d — returning empty batch",
+                frame.source_frame.index,
+            )
+            return DetectionBatch(
+                frame_idx=frame.source_frame.index,
+                timestamp_ms=frame.source_frame.timestamp_ms,
+                detections=[],
+            )
+
+    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
+        results = self.model.predict(  # type: ignore[attr-defined]
+            frame.bgr_resized,
+            conf=self._confidence_threshold,
+            verbose=False,
+        )
+        detections: list[Detection] = []
+        for result in results:
+            boxes = result.boxes
+            if boxes is None:
+                continue
+            for box in boxes:
+                cls_id = int(box.cls[0])
+                det_class = self._class_map.get(cls_id)
+                if det_class is None:
+                    continue
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+                conf = float(box.conf[0])
+                bbox = BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(
+                    frame.scale_x, frame.scale_y
+                )
+                detections.append(
+                    Detection(
+                        frame_idx=frame.source_frame.index,
+                        timestamp_ms=frame.source_frame.timestamp_ms,
+                        bbox=bbox,
+                        detection_class=det_class,
+                        confidence=conf,
+                    )
+                )
+        return DetectionBatch(
+            frame_idx=frame.source_frame.index,
+            timestamp_ms=frame.source_frame.timestamp_ms,
+            detections=detections,
+        )
+
+
+_RF_PLAYER_KEYWORDS = {"player", "ref", "referee", "person"}
+_RF_BALL_KEYWORDS = {"ball", "basketball"}
+
+
+def _rf_class(class_name: str) -> DetectionClass | None:
+    """Map a Roboflow class name → DetectionClass (or None to skip)."""
+    lower = class_name.lower()
+    if any(k in lower for k in _RF_PLAYER_KEYWORDS):
+        return DetectionClass.PLAYER
+    if any(k in lower for k in _RF_BALL_KEYWORDS):
+        return DetectionClass.BALL
+    return None
+
+
+class RoboflowPlayerDetector:
+    """Calls the Roboflow Serverless Inference API for player/ball detection.
+
+    Requires internet. Loads the model on first detect() call.
+    Bboxes from Roboflow are (cx, cy, w, h) — converted to (x_min, y_min, x_max, y_max).
+    """
+
+    _API_URL = "https://serverless.roboflow.com"
+
+    def __init__(
+        self,
+        model_id: str,
+        api_key: str,
+        confidence_threshold: float = 0.45,
+    ) -> None:
+        self._model_id = model_id
+        self._api_key = api_key
+        self._confidence_threshold = confidence_threshold
+        self._client: object | None = None
+
+    def _get_client(self) -> object:
+        if self._client is None:
+            from inference_sdk import InferenceHTTPClient  # type: ignore[import-untyped]
+
+            self._client = InferenceHTTPClient(
+                api_url=self._API_URL,
+                api_key=self._api_key,
+            )
+            logger.info("Roboflow inference client ready (model=%s)", self._model_id)
+        return self._client
+
+    def detect(self, frame: ProcessedFrame) -> DetectionBatch:
+        """Run inference via Roboflow API. Returns empty batch on error."""
+        try:
+            return self._run_inference(frame)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Roboflow inference failed on frame %d — returning empty batch",
+                frame.source_frame.index,
+            )
+            return DetectionBatch(
+                frame_idx=frame.source_frame.index,
+                timestamp_ms=frame.source_frame.timestamp_ms,
+                detections=[],
+            )
+
+    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
+        client = self._get_client()
+        result = client.infer(  # type: ignore[attr-defined]
+            frame.bgr_resized,
+            model_id=self._model_id,
+        )
+        detections: list[Detection] = []
+        for pred in result.get("predictions", []):
+            if pred.get("confidence", 0.0) < self._confidence_threshold:
+                continue
+            det_class = _rf_class(pred.get("class", ""))
+            if det_class is None:
+                continue
+            # Roboflow returns center-based bbox
+            cx, cy = pred["x"], pred["y"]
+            w, h = pred["width"], pred["height"]
+            bbox = BoundingBox(
+                x_min=cx - w / 2,
+                y_min=cy - h / 2,
+                x_max=cx + w / 2,
+                y_max=cy + h / 2,
+            ).scale(frame.scale_x, frame.scale_y)
+            detections.append(
+                Detection(
+                    frame_idx=frame.source_frame.index,
+                    timestamp_ms=frame.source_frame.timestamp_ms,
+                    bbox=bbox,
+                    detection_class=det_class,
+                    confidence=float(pred["confidence"]),
+                )
+            )
+        return DetectionBatch(
+            frame_idx=frame.source_frame.index,
+            timestamp_ms=frame.source_frame.timestamp_ms,
+            detections=detections,
+        )
+

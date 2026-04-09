@@ -1,0 +1,101 @@
+"""Central configuration for Phase 1 pipeline.
+
+All numeric thresholds are defined here. No magic numbers in domain code.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class Phase1Config(BaseModel):
+    """Immutable configuration for the Phase 1 pipeline."""
+
+    model_config = {"frozen": True}
+
+    # --- Model ---
+    model_path: Path = Path("models/basketball.pt")
+    device: str = "cpu"
+    confidence_threshold: float = Field(0.45, ge=0.0, le=1.0)
+
+    # Roboflow hosted inference (optional — set to use the API instead of local weights).
+    # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
+    # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.
+    roboflow_model_id: str | None = None
+
+    # --- Video processing ---
+    target_fps: float = Field(25.0, gt=0.0)
+    target_frame_size: tuple[int, int] = (1280, 720)
+
+    # --- Tracking ---
+    tracker_max_age: int = Field(30, gt=0)
+    tracker_min_hits: int = Field(3, gt=0)
+    tracker_iou_threshold: float = Field(0.3, ge=0.0, le=1.0)
+    max_lost_frames: int = Field(30, gt=0)
+
+    # --- Court calibration ---
+    homography_points_path: Path | None = None
+    min_control_points: int = Field(4, ge=4)
+
+    # --- Quality thresholds ---
+    min_players_per_frame: int = Field(3, gt=0)
+    max_processing_time_factor: float = Field(5.0, gt=0.0)
+
+    # --- Signal derivation ---
+    stationary_threshold_ms: float = Field(0.3, ge=0.0)
+    proximity_max_distance_m: float = Field(4.0, gt=0.0)
+    min_stationary_frames: int = Field(8, gt=0)
+
+    # --- Team identification ---
+    color_sample_frames: int = Field(150, gt=0)
+    jersey_region_ratio: float = Field(0.6, gt=0.0, le=1.0)
+    n_team_clusters: int = Field(3, ge=2)
+    min_jersey_region_px: int = Field(200, gt=0)
+
+    # --- Storage ---
+    output_dir: Path = Path("outputs")
+    max_upload_bytes: int = Field(4 * 1024**3, gt=0)  # 4 GB
+
+    # --- Storage: thumbnail ---
+    thumbnail_size: tuple[int, int] = (80, 120)
+
+    @field_validator("target_frame_size", "thumbnail_size", mode="before")
+    @classmethod
+    def _validate_two_positive_ints(cls, v: object) -> object:
+        if isinstance(v, list | tuple) and len(v) == 2:
+            if all(isinstance(x, int) and x > 0 for x in v):
+                return v
+        raise ValueError("Must be a tuple of two positive integers")
+
+    def game_dir(self, game_id: str) -> Path:
+        """Returns the output directory for a specific game session."""
+        return self.output_dir / game_id
+
+
+_default_config: Phase1Config | None = None
+
+
+def get_config() -> Phase1Config:
+    """Returns the singleton default config, loading .env on first call."""
+    global _default_config
+    if _default_config is None:
+        import os
+
+        try:
+            from dotenv import load_dotenv
+
+            load_dotenv()  # loads .env from CWD or parent dirs
+        except ImportError:
+            pass  # python-dotenv optional
+
+        roboflow_model_id = os.getenv("ROBOFLOW_MODEL_ID") or None
+        _default_config = Phase1Config(roboflow_model_id=roboflow_model_id)
+    return _default_config
+
+
+def set_config(config: Phase1Config) -> None:
+    """Override the global config (useful in tests and CLI entrypoints)."""
+    global _default_config
+    _default_config = config
