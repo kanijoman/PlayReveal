@@ -25,13 +25,41 @@ def _get_game_or_404(game_id: str, session: Session) -> GameSession:
 
 def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
     """Background task: execute Phase1Pipeline and update game status."""
+    import json as _json
+
+    import numpy as np
+
     from playreveal.db.session import SessionLocal
     from playreveal.pipeline.phase1 import Phase1Pipeline
+
+    # Throttle DB writes: only commit when pct changes by ≥ 5 points
+    _last_committed_pct: list[float] = [-1.0]
+
+    def _progress_cb(pct: float, step: str) -> None:
+        if pct - _last_committed_pct[0] < 5.0 and pct < 100.0:
+            return
+        _last_committed_pct[0] = pct
+        with SessionLocal() as _s:
+            _g = _s.get(GameSession, game_id)
+            if _g is not None:
+                _g.analysis_progress_pct = pct
+                _g.analysis_current_step = step
+                _s.commit()
 
     with SessionLocal() as session:
         game = session.get(GameSession, game_id)
         if game is None:
             return
+
+        # Load homography from the game's ControlPointSet if available.
+        homography_matrix: np.ndarray | None = None
+        if game.control_point_set is not None and game.control_point_set.homography_matrix_json:
+            try:
+                homography_matrix = np.array(
+                    _json.loads(game.control_point_set.homography_matrix_json), dtype=np.float64
+                )
+            except Exception:  # noqa: BLE001
+                homography_matrix = None
 
         game.status = GameStatus.ANALYZING
         game.analysis_progress_pct = 0.0
@@ -39,7 +67,11 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
         session.commit()
 
         pipeline = Phase1Pipeline(cfg)
-        result = pipeline.run(Path(game.video_path))
+        result = pipeline.run(
+            Path(game.video_path),
+            homography_matrix=homography_matrix,
+            progress_cb=_progress_cb,
+        )
 
         if result.success and result.timeline_path is not None:
             game.status = GameStatus.DONE
@@ -105,3 +137,22 @@ def get_report(game_id: str, session: Session = Depends(db_session)) -> dict[str
             detail="Report file not found on disk",
         )
     return dict(json.loads(timeline_path.read_text()))
+
+
+@router.get("/quality-report")
+def get_quality_report(
+    game_id: str, session: Session = Depends(db_session)
+) -> dict[str, object]:
+    game = _get_game_or_404(game_id, session)
+    if game.quality_report_path is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quality report not yet available",
+        )
+    qr_path = Path(game.quality_report_path)
+    if not qr_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quality report file not found on disk",
+        )
+    return dict(json.loads(qr_path.read_text()))

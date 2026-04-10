@@ -7,7 +7,6 @@ from __future__ import annotations
 import base64
 import json
 
-import cv2
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
@@ -30,6 +29,7 @@ _MIN_PLAYERS_FOR_FRAME = 5
 _FRAME_AT_SECONDS = 30
 _CANDIDATE_COUNT = 6
 _THUMBNAIL_WIDTH = 320
+_MIN_CANDIDATE_GAP_S = 30  # minimum seconds between consecutive candidate frames
 
 
 def _get_game_or_404(game_id: str, session: Session) -> GameSession:
@@ -40,6 +40,7 @@ def _get_game_or_404(game_id: str, session: Session) -> GameSession:
 
 
 def _extract_frame(video_path: str, target_second: int = _FRAME_AT_SECONDS) -> np.ndarray:
+    import cv2  # lazy — heavy import, avoid at module-load time
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     cap.set(cv2.CAP_PROP_POS_FRAMES, int(fps * target_second))
@@ -72,6 +73,7 @@ def _compute_reprojection_error(
 
 def _candidate_seconds(video_path: str, count: int = _CANDIDATE_COUNT) -> list[int]:
     """Return `count` unique candidate timestamps spread across the video."""
+    import cv2  # lazy — heavy import, avoid at module-load time
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     total_frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
@@ -90,11 +92,23 @@ def _candidate_seconds(video_path: str, count: int = _CANDIDATE_COUNT) -> list[i
     # Distribute across [5 %, 95 %] of video duration.
     start = duration * 0.05
     end = duration * 0.95
-    step = (end - start) / (count - 1) if count > 1 else 0
+    usable = end - start
+
+    # Clamp count so no two consecutive frames are closer than _MIN_CANDIDATE_GAP_S,
+    # but only apply the gap constraint when the video is long enough that it would
+    # have a meaningful effect. For short videos (<= 2 × gap) we distribute evenly
+    # up to the requested count regardless of gap.
+    if usable > _MIN_CANDIDATE_GAP_S * 2:
+        max_count_for_gap = max(1, int(usable / _MIN_CANDIDATE_GAP_S) + 1)
+        actual_count = min(count, max_count_for_gap)
+    else:
+        actual_count = count
+
+    step = (end - start) / (actual_count - 1) if actual_count > 1 else 0
 
     seen: set[int] = set()
     result: list[int] = []
-    for i in range(count):
+    for i in range(actual_count):
         sec = max(0, round(start + step * i))
         # Guarantee uniqueness even when step < 1 s.
         while sec in seen:
@@ -120,6 +134,7 @@ def list_candidate_frames(
         # Scale to thumbnail width preserving aspect ratio
         h, w = frame.shape[:2]
         thumb_h = int(h * _THUMBNAIL_WIDTH / w) if w > 0 else _THUMBNAIL_WIDTH
+        import cv2  # lazy — heavy import, avoid at module-load time
         thumb = cv2.resize(frame, (_THUMBNAIL_WIDTH, thumb_h), interpolation=cv2.INTER_AREA)
         _, buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 75])
         result.append(
@@ -140,6 +155,7 @@ def get_calibration_frame(
     """Returns a full-resolution JPEG frame at the requested timestamp."""
     game = _get_game_or_404(game_id, session)
     frame = _extract_frame(game.video_path, second)
+    import cv2  # lazy — heavy import, avoid at module-load time
     _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
     return Response(content=buf.tobytes(), media_type="image/jpeg")
 
@@ -191,6 +207,7 @@ def submit_control_points(
     # Generate bird's-eye preview
     frame = _extract_frame(game.video_path)
     preview_bgr = _build_bird_eye_preview(frame, homography.matrix)
+    import cv2  # lazy — heavy import, avoid at module-load time
     _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
     b64 = base64.b64encode(buf.tobytes()).decode()
 
@@ -217,6 +234,7 @@ def _build_bird_eye_preview(
         dtype=np.float64,
     )
     composed = scale @ homography
+    import cv2  # lazy — heavy import, avoid at module-load time
     return cv2.warpPerspective(frame, composed, (width, height))
 
 
@@ -259,6 +277,7 @@ def apply_calibration_profile(
     homography = np.array(json.loads(profile.homography_matrix_json), dtype=np.float64)
     frame = _extract_frame(game.video_path)
     preview_bgr = _build_bird_eye_preview(frame, homography)
+    import cv2  # lazy — heavy import, avoid at module-load time
     _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
     b64 = base64.b64encode(buf.tobytes()).decode()
 

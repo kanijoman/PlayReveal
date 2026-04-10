@@ -6,13 +6,17 @@ confirms the fix holds.  Marker: pytest.mark.regression.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
 from playreveal.api.routers.calibration import (
+    _CANDIDATE_COUNT,
+    _MIN_CANDIDATE_GAP_S,
     _build_bird_eye_preview,
+    _candidate_seconds,
     _compute_reprojection_error,
 )
 from playreveal.court.homography import CourtHomographyEstimator
@@ -579,24 +583,29 @@ class TestDetectionBasedColorExtraction:
 
         progress_values: list[float] = []
 
+        import cv2
+
+        cap_mock = MagicMock()
+
+        def _cap_get(prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return 30.0
+            if prop == cv2.CAP_PROP_FPS:
+                return 25.0
+            return 0.0
+
+        cap_mock.get.side_effect = _cap_get
+        cap_mock.set.return_value = True
+        cap_mock.read.return_value = (True, frame_bgr.copy())
+
         with (
-            patch("playreveal.api.routers.teams.VideoReader") as MockVideoReader,  # noqa: N806
+            patch("cv2.VideoCapture", return_value=cap_mock),
             patch("playreveal.api.routers.teams.FramePreprocessor") as MockPreprocessor,  # noqa: N806
             patch("playreveal.api.routers.teams.PlayerDetector") as MockDetector,  # noqa: N806
             patch("playreveal.api.routers.teams.JerseyColorExtractor") as MockExtractor,  # noqa: N806
             patch("playreveal.api.routers.teams.TeamClusterer") as MockClusterer,  # noqa: N806
         ):
             from playreveal.identification.models import TeamClusterResult
-            from playreveal.ingestion.video_reader import VideoFrame
-
-            mock_frames = [
-                VideoFrame(index=i, timestamp_ms=float(i * 40), bgr=frame_bgr.copy())
-                for i in range(30)
-            ]
-            mock_reader_instance = MagicMock()
-            mock_reader_instance.metadata.total_frames = 30
-            mock_reader_instance.frames.return_value = iter(mock_frames)
-            MockVideoReader.return_value = mock_reader_instance
 
             # FramePreprocessor.process wraps frame in a Mock with source_frame set
             mock_preprocessor_instance = MagicMock()
@@ -648,8 +657,23 @@ class TestDetectionBasedColorExtraction:
 
         frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
 
+        import cv2
+
+        cap_mock2 = MagicMock()
+
+        def _cap_get2(prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return 5.0
+            if prop == cv2.CAP_PROP_FPS:
+                return 25.0
+            return 0.0
+
+        cap_mock2.get.side_effect = _cap_get2
+        cap_mock2.set.return_value = True
+        cap_mock2.read.return_value = (True, frame_bgr.copy())
+
         with (
-            patch("playreveal.api.routers.teams.VideoReader") as MockVideoReader,  # noqa: N806
+            patch("cv2.VideoCapture", return_value=cap_mock2),
             patch("playreveal.api.routers.teams.FramePreprocessor") as MockPreprocessor,  # noqa: N806
             patch("playreveal.api.routers.teams.PlayerDetector") as MockDetector,  # noqa: N806
             patch("playreveal.api.routers.teams.JerseyColorExtractor"),
@@ -658,16 +682,6 @@ class TestDetectionBasedColorExtraction:
                 return_value=[[10.0, 200.0, 180.0], [60.0, 180.0, 200.0], [120.0, 220.0, 210.0]],
             ),
         ):
-            from playreveal.ingestion.video_reader import VideoFrame
-
-            mock_frames = [
-                VideoFrame(index=i, timestamp_ms=float(i * 40), bgr=frame_bgr)
-                for i in range(5)
-            ]
-            mock_reader_instance = MagicMock()
-            mock_reader_instance.metadata.total_frames = 5
-            mock_reader_instance.frames.return_value = iter(mock_frames)
-            MockVideoReader.return_value = mock_reader_instance
 
             MockPreprocessor.return_value.process.side_effect = (
                 lambda f: MagicMock(source_frame=f)
@@ -688,3 +702,822 @@ class TestDetectionBasedColorExtraction:
         assert len(result) == sample_config.n_team_clusters
         for hsv in result:
             assert isinstance(hsv, list) and len(hsv) == 3
+
+
+# ---------------------------------------------------------------------------
+# BUG-01 — Phase1Pipeline ignored the DB-stored homography matrix
+#
+# Symptom: analysis always produced court_x=0.0, court_y=0.0 for every track
+#   record, even when the user had calibrated the court and a ControlPointSet
+#   existed in the database for the game.
+#
+# Cause: Phase1Pipeline._load_transformer() read from
+#   cfg.homography_points_path (a file-based config option) which is always
+#   None in the API context — the API never writes a separate homography file.
+#
+# Fix: Phase1Pipeline.run() now accepts an optional homography_matrix
+#   parameter (numpy ndarray).  _load_transformer uses this matrix
+#   directly when provided, bypassing the file-path lookup.
+#   _run_pipeline_task in analysis.py loads the ControlPointSet for the
+#   game being analyzed and passes its deserialized matrix to the pipeline.
+# ---------------------------------------------------------------------------
+
+
+class TestHomographyInjectedIntoPipeline:
+    """BUG-01: pipeline must apply the supplied homography_matrix instead of
+    producing (0, 0) court coordinates."""
+
+    def test_run_accepts_homography_matrix_kwarg(self) -> None:
+        """Phase1Pipeline.run() must accept a homography_matrix keyword argument
+        without raising TypeError."""
+        import inspect
+
+        from playreveal.pipeline.phase1 import Phase1Pipeline
+
+        sig = inspect.signature(Phase1Pipeline.run)
+        assert "homography_matrix" in sig.parameters, (
+            "Phase1Pipeline.run() must have a 'homography_matrix' parameter"
+        )
+
+    def test_pipeline_uses_injected_matrix(self, sample_config, reference_homography) -> None:
+        """When a valid homography_matrix is supplied, _load_transformer must
+        return a CourtCoordinateTransformer built from that matrix."""
+        from playreveal.pipeline.phase1 import Phase1Pipeline
+
+        matrix = reference_homography.matrix
+        pipeline = Phase1Pipeline(sample_config)
+
+        transformer = pipeline._load_transformer(sample_config, homography_matrix=matrix)
+
+        assert transformer is not None, (
+            "_load_transformer must return a CourtCoordinateTransformer when "
+            "homography_matrix is provided"
+        )
+
+    def test_pipeline_produces_nonzero_court_coords_when_matrix_supplied(
+        self, sample_config, reference_homography
+    ) -> None:
+        """End-to-end: with a known homography matrix court_pos values in the
+        Phase1Result must be non-(0,0) for at least one record."""
+        from unittest.mock import patch as _patch
+
+        from playreveal.detection.models import (
+            BoundingBox,
+            Detection,
+            DetectionBatch,
+            DetectionClass,
+        )
+        from playreveal.ingestion.video_reader import VideoFrame
+        from playreveal.pipeline.phase1 import Phase1Pipeline
+
+        matrix = reference_homography.matrix
+
+        # One synthetic frame with one player detection
+        frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
+        mock_frame = VideoFrame(index=0, timestamp_ms=0.0, bgr=frame_bgr)
+        mock_bbox = BoundingBox(x_min=640.0, y_min=360.0, x_max=700.0, y_max=460.0)
+        mock_detection = Detection(
+            frame_idx=0,
+            timestamp_ms=0.0,
+            bbox=mock_bbox,
+            detection_class=DetectionClass.PLAYER,
+            confidence=0.9,
+        )
+        mock_batch = DetectionBatch(frame_idx=0, timestamp_ms=0.0, detections=[mock_detection])
+
+        with (
+            _patch("playreveal.pipeline.phase1.VideoReader") as MockVR,  # noqa: N806
+            _patch("playreveal.pipeline.phase1.FramePreprocessor") as MockFP,  # noqa: N806
+            _patch("playreveal.pipeline.phase1.PlayerDetector") as MockDet,  # noqa: N806
+            _patch("playreveal.pipeline.phase1.MultiObjectTracker") as MockTrk,  # noqa: N806
+            _patch("playreveal.pipeline.phase1.TrackExporter") as MockExp,  # noqa: N806
+            _patch("playreveal.pipeline.phase1.VideoQualityAnalyzer") as MockQA,  # noqa: N806
+        ):
+            from playreveal.metrics.quality import QualityReport
+            from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
+
+            mock_qr = QualityReport(
+                video_path="fake.mp4",
+                total_frames=1,
+                avg_detections_per_frame=1.0,
+                frames_below_min_players=0,
+                track_id_switch_count=0,
+                ball_visibility_ratio=0.0,
+                avg_track_confidence=0.9,
+                lost_track_ratio=0.0,
+            )
+            MockQA.return_value.analyze.return_value = mock_qr
+
+            mock_snapshot = TrackSnapshot(
+                track_id=1,
+                frame_idx=0,
+                timestamp_ms=0.0,
+                bbox=mock_bbox,
+                confidence=0.9,
+                detection_class=DetectionClass.PLAYER,
+                state=TrackState.CONFIRMED,
+            )
+            mock_track_frame = TrackFrame(
+                snapshots=[mock_snapshot], frame_idx=0, timestamp_ms=0.0
+            )
+
+            MockVR.return_value.metadata.total_frames = 1
+            MockVR.return_value.metadata.fps = 25.0
+            MockVR.return_value.frames.return_value = iter([mock_frame])
+            MockFP.return_value.process.return_value = MagicMock(source_frame=mock_frame)
+            MockDet.return_value.detect.return_value = mock_batch
+            MockTrk.return_value.update.return_value = mock_track_frame
+
+            mock_exporter = MagicMock()
+            mock_exporter.export_json.return_value = Path("fake_timeline.json")
+            MockExp.return_value = mock_exporter
+
+            pipeline = Phase1Pipeline(sample_config)
+            # sample_config has homography_points_path=None, so without injection
+            # the transformer would be None and all court coords would be (0, 0).
+            result = pipeline.run(Path("fake.mp4"), homography_matrix=matrix)
+
+        assert result.success, f"Pipeline failed: {result.errors}"
+
+        # Verify the exporter received a GameTimeline whose records have
+        # non-(0,0) court positions.
+        export_call_args = mock_exporter.export_json.call_args
+        assert export_call_args is not None, "export_json was not called"
+        timeline = export_call_args[0][0]
+        assert len(timeline.records) > 0, "No track records produced"
+        first = timeline.records[0]
+        assert not (first.court_pos.x_m == 0.0 and first.court_pos.y_m == 0.0), (
+            f"court_pos is (0, 0) even with homography injected: {first.court_pos}"
+        )
+
+    def test_analysis_router_passes_homography_from_db(
+        self, sample_config, api_client
+    ) -> None:
+        """Integration: _run_pipeline_task must load the game's ControlPointSet
+        and pass its homography_matrix_json to Phase1Pipeline.run()."""
+        import asyncio
+        from unittest.mock import patch as _patch
+
+        async def _run() -> None:
+            dummy_video = b"\x00" * 64
+            dest_path = sample_config.output_dir / "gbug01" / "video.mp4"
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+            with (
+                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
+            ):
+                create_resp = await api_client.post(
+                    "/games",
+                    data={"name": "BUG-01 homography test", "analyzed_team": "BOTH"},
+                    files={"video": ("clip.mp4", dummy_video, "video/mp4")},
+                )
+            assert create_resp.status_code == 201, create_resp.text
+            game_id = create_resp.json()["id"]
+
+            # Manually insert a ControlPointSet record into the test DB
+            # Use the overridden session from the api_client fixture
+            with _patch(
+                "playreveal.api.routers.calibration._extract_frame",
+                return_value=np.zeros((100, 200, 3), dtype=np.uint8),
+            ):
+                cps_payload = {
+                    "points": [
+                        {"pixel_x": px, "pixel_y": py, "court_x_m": mx, "court_y_m": my}
+                        for (px, py), (mx, my) in [
+                            ((100, 100), (0.0, 0.0)),
+                            ((1180, 100), (28.0, 0.0)),
+                            ((1180, 620), (28.0, 15.0)),
+                            ((100, 620), (0.0, 15.0)),
+                            ((640, 360), (14.0, 7.5)),
+                            ((640, 100), (14.0, 0.0)),
+                        ]
+                    ]
+                }
+                cal_resp = await api_client.post(
+                    f"/games/{game_id}/calibration/control-points",
+                    json=cps_payload,
+                )
+            assert cal_resp.status_code == 200, cal_resp.text
+
+            # Capture the homography_matrix argument passed to pipeline.run()
+            received_matrix: list = []
+
+            def _spy_run(self, video_path, homography_matrix=None, progress_cb=None):
+                received_matrix.append(homography_matrix)
+
+                from playreveal.pipeline.phase1 import Phase1Result
+                fake_timeline = dest_path.parent / "timeline.json"
+                fake_timeline.write_text("{}")
+                return Phase1Result(success=True, timeline_path=fake_timeline)
+
+            with (
+                _patch(
+                    "playreveal.api.routers.teams._extract_colors_with_detection",
+                    return_value=[[10.0, 200.0, 180.0], [20.0, 150.0, 200.0], [5.0, 100.0, 220.0]],
+                ),
+            ):
+                extract_resp = await api_client.post(f"/games/{game_id}/teams/extract")
+                assert extract_resp.status_code == 202
+                for _ in range(40):
+                    s = await api_client.get(f"/games/{game_id}/teams/extract-status")
+                    if s.json()["extraction_status"] in ("DONE", "ERROR"):
+                        break
+                    await asyncio.sleep(0.1)
+
+                assign_resp = await api_client.post(
+                    f"/games/{game_id}/teams/assign",
+                    json={"assignments": [
+                        {"cluster_index": 0, "label": "TEAM_A"},
+                        {"cluster_index": 1, "label": "TEAM_B"},
+                        {"cluster_index": 2, "label": "REFEREE"},
+                    ]},
+                )
+                assert assign_resp.status_code == 200, assign_resp.text
+
+            from playreveal.pipeline.phase1 import Phase1Pipeline
+            with _patch.object(Phase1Pipeline, "run", _spy_run):
+                start_resp = await api_client.post(f"/games/{game_id}/analysis/start")
+                assert start_resp.status_code == 202, start_resp.text
+                # Allow background task to complete
+                for _ in range(40):
+                    await asyncio.sleep(0.05)
+                    s = await api_client.get(f"/games/{game_id}/analysis/status")
+                    if s.json()["status"] in ("DONE", "FAILED"):
+                        break
+
+            assert len(received_matrix) == 1, (
+                "Phase1Pipeline.run was not called, or called multiple times"
+            )
+            injected = received_matrix[0]
+            assert injected is not None, (
+                "_run_pipeline_task must pass the DB homography_matrix to "
+                "Phase1Pipeline.run(); got None"
+            )
+            assert hasattr(injected, "shape") and injected.shape == (3, 3), (
+                f"Injected matrix must be a 3×3 numpy array, got {type(injected)}"
+            )
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ---------------------------------------------------------------------------
+# BUG-02 — quality report never reached Report.tsx
+#
+# Symptom: Report.tsx showed "—" for all quality metrics because
+#   AnalysisStatusResponse did not include the quality_report data
+#   and there was no dedicated endpoint to serve quality_report.json.
+#
+# Fix: add GET /games/{id}/analysis/quality-report endpoint that reads
+#   game.quality_report_path from the DB and returns the JSON. The frontend
+#   Report.tsx uses a separate useQuery to fetch this endpoint.
+# ---------------------------------------------------------------------------
+
+
+class TestQualityReportEndpoint:
+    """BUG-02: GET /games/{id}/analysis/quality-report must return the
+    quality metrics stored in quality_report.json."""
+
+    def test_quality_report_endpoint_returns_404_when_no_report(
+        self, sample_config, api_client
+    ) -> None:
+        """Before analysis runs, the endpoint must return 404."""
+        import asyncio
+        from unittest.mock import patch as _patch
+
+        async def _run() -> None:
+            dummy_video = b"\x00" * 64
+            dest_path = sample_config.output_dir / "gbug02a" / "video.mp4"
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+            with (
+                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
+            ):
+                create_resp = await api_client.post(
+                    "/games",
+                    data={"name": "BUG-02 test no report", "analyzed_team": "BOTH"},
+                    files={"video": ("clip.mp4", dummy_video, "video/mp4")},
+                )
+            assert create_resp.status_code == 201, create_resp.text
+            game_id = create_resp.json()["id"]
+
+            resp = await api_client.get(f"/games/{game_id}/analysis/quality-report")
+            assert resp.status_code == 404, (
+                f"Expected 404 when no quality report exists, got {resp.status_code}"
+            )
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_quality_report_endpoint_returns_metrics_after_analysis(
+        self, sample_config, api_client
+    ) -> None:
+        """After analysis completes, GET /analysis/quality-report must return
+        the exact quality metrics written to quality_report.json."""
+        import asyncio
+        import json as _json
+        from unittest.mock import patch as _patch
+
+        quality_data = {
+            "total_frames": 300,
+            "avg_detections_per_frame": 8.5,
+            "avg_track_confidence": 0.87,
+            "ball_visibility_ratio": 0.62,
+            "lost_track_ratio": 0.04,
+            "track_id_switch_count": 2,
+        }
+
+        async def _run() -> None:
+            dummy_video = b"\x00" * 64
+            dest_path = sample_config.output_dir / "gbug02b" / "video.mp4"
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+            with (
+                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
+            ):
+                create_resp = await api_client.post(
+                    "/games",
+                    data={"name": "BUG-02 test with report", "analyzed_team": "BOTH"},
+                    files={"video": ("clip.mp4", dummy_video, "video/mp4")},
+                )
+            assert create_resp.status_code == 201, create_resp.text
+            game_id = create_resp.json()["id"]
+
+            # Ensure cfg.game_dir(game_id) exists so quality_report.json can be written.
+            (sample_config.output_dir / game_id).mkdir(parents=True, exist_ok=True)
+
+            # Write a quality_report.json directly and set quality_report_path in DB
+            qr_path = dest_path.parent / "quality_report.json"
+            qr_path.write_text(_json.dumps(quality_data))
+
+            # Update the game's quality_report_path directly via the DB
+
+            # We need to update the record in the test DB, not the production one.
+            # Use the override that api_client established.
+            # Patch _run_pipeline_task to set the path directly.
+            from playreveal.pipeline.phase1 import Phase1Pipeline, Phase1Result
+
+            fake_timeline = dest_path.parent / "timeline.json"
+            fake_timeline.write_text("{}")
+
+            def _fake_run(self, video_path, homography_matrix=None, progress_cb=None):
+                return Phase1Result(
+                    success=True,
+                    timeline_path=fake_timeline,
+                    quality_report=None,  # triggers the path-write branch via qr_path
+                )
+
+            # Instead: set quality_report_path by patching QualityReport writing in router
+
+            from playreveal.metrics.quality import QualityReport as _QRBase  # noqa: N814
+
+            class _FakeQR(_QRBase):
+                def model_dump_json(self, **kw) -> str:
+                    return _json.dumps(quality_data)
+
+            fake_qr = _FakeQR(
+                video_path="fake.mp4",
+                total_frames=300,
+                avg_detections_per_frame=8.5,
+                avg_track_confidence=0.87,
+                ball_visibility_ratio=0.62,
+                lost_track_ratio=0.04,
+                track_id_switch_count=2,
+                frames_below_min_players=5,
+            )
+
+            def _fake_run_with_qr(self, video_path, homography_matrix=None, progress_cb=None):
+                return Phase1Result(
+                    success=True,
+                    timeline_path=fake_timeline,
+                    quality_report=fake_qr,
+                )
+
+            with (
+                _patch(
+                    "playreveal.api.routers.teams._extract_colors_with_detection",
+                    return_value=[[10.0, 200.0, 180.0], [20.0, 150.0, 200.0], [5.0, 100.0, 220.0]],
+                ),
+                _patch(
+                    "playreveal.api.routers.calibration._extract_frame",
+                    return_value=np.zeros((100, 200, 3), dtype=np.uint8),
+                ),
+            ):
+                cps_payload = {
+                    "points": [
+                        {"pixel_x": px, "pixel_y": py, "court_x_m": mx, "court_y_m": my}
+                        for (px, py), (mx, my) in [
+                            ((100, 100), (0.0, 0.0)),
+                            ((1180, 100), (28.0, 0.0)),
+                            ((1180, 620), (28.0, 15.0)),
+                            ((100, 620), (0.0, 15.0)),
+                            ((640, 360), (14.0, 7.5)),
+                            ((640, 100), (14.0, 0.0)),
+                        ]
+                    ]
+                }
+                await api_client.post(
+                    f"/games/{game_id}/calibration/control-points", json=cps_payload
+                )
+
+                extract_resp = await api_client.post(f"/games/{game_id}/teams/extract")
+                assert extract_resp.status_code == 202
+                for _ in range(40):
+                    s = await api_client.get(f"/games/{game_id}/teams/extract-status")
+                    if s.json()["extraction_status"] in ("DONE", "ERROR"):
+                        break
+                    await asyncio.sleep(0.1)
+
+                await api_client.post(
+                    f"/games/{game_id}/teams/assign",
+                    json={"assignments": [
+                        {"cluster_index": 0, "label": "TEAM_A"},
+                        {"cluster_index": 1, "label": "TEAM_B"},
+                        {"cluster_index": 2, "label": "REFEREE"},
+                    ]},
+                )
+
+            with _patch.object(Phase1Pipeline, "run", _fake_run_with_qr):
+                start_resp = await api_client.post(f"/games/{game_id}/analysis/start")
+                assert start_resp.status_code == 202, start_resp.text
+                for _ in range(40):
+                    await asyncio.sleep(0.05)
+                    s = await api_client.get(f"/games/{game_id}/analysis/status")
+                    if s.json()["status"] in ("DONE", "FAILED"):
+                        break
+
+            resp = await api_client.get(f"/games/{game_id}/analysis/quality-report")
+            assert resp.status_code == 200, (
+                f"Expected 200 from quality-report endpoint, got {resp.status_code}: {resp.text}"
+            )
+            data = resp.json()
+            assert data["total_frames"] == 300, f"total_frames mismatch: {data}"
+            assert abs(data["avg_detections_per_frame"] - 8.5) < 0.01
+            assert data["track_id_switch_count"] == 2
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ---------------------------------------------------------------------------
+# Bug: _candidate_seconds returned frames too close together for short videos.
+#
+# Symptom: for a 60-second video, 6 candidate frames were spaced only ~9 s apart
+# and all showed the same court area, making it impossible to select distinct
+# calibration landmarks across frames.
+#
+# Fix: _candidate_seconds enforces _MIN_CANDIDATE_GAP_S (30 s) between
+# consecutive timestamps and reduces the candidate count for videos that are
+# too short to accommodate the full set at that gap.
+# ---------------------------------------------------------------------------
+
+
+class TestCandidateFramesMinimumGap:
+    """_candidate_seconds: gap constraint applies only to long videos; short videos
+    always return up to _CANDIDATE_COUNT frames evenly distributed."""
+
+    @staticmethod
+    def _make_cap_mock(duration_s: float, fps: float = 25.0) -> MagicMock:
+        """Return a mock cv2.VideoCapture that reports the given video duration."""
+        import cv2
+
+        total_frames = duration_s * fps
+        cap = MagicMock()
+
+        def _get(prop: int) -> float:
+            if prop == cv2.CAP_PROP_FPS:
+                return fps
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return total_frames
+            if prop == cv2.CAP_PROP_POS_MSEC:
+                return duration_s * 1000.0
+            return 0.0
+
+        cap.get.side_effect = _get
+        return cap
+
+    def test_short_video_returns_full_candidate_count(self) -> None:
+        """Bug: short video (≤2×gap) was returning only 1 candidate frame.
+        Fix: gap constraint only applied when video > 2×_MIN_CANDIDATE_GAP_S,
+        so short videos always return up to _CANDIDATE_COUNT frames."""
+        cap_mock = self._make_cap_mock(60.0)
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            secs = _candidate_seconds("fake.mp4")
+        assert len(secs) == _CANDIDATE_COUNT, (
+            f"Expected {_CANDIDATE_COUNT} candidate frames for a 60 s video, "
+            f"got {len(secs)}: {secs}"
+        )
+
+    def test_short_video_frames_are_unique_and_in_order(self) -> None:
+        """Short video frames must still be unique and monotonically increasing."""
+        cap_mock = self._make_cap_mock(30.0)
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            secs = _candidate_seconds("fake.mp4")
+        assert len(secs) == len(set(secs)), f"Duplicate timestamps: {secs}"
+        assert secs == sorted(secs), f"Timestamps not sorted: {secs}"
+
+    def test_long_video_returns_full_count_with_large_gaps(self) -> None:
+        """10-minute video: full _CANDIDATE_COUNT frames, all spaced >= _MIN_CANDIDATE_GAP_S apart."""
+        cap_mock = self._make_cap_mock(600.0)
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            secs = _candidate_seconds("fake.mp4")
+        assert len(secs) == _CANDIDATE_COUNT
+        for i in range(len(secs) - 1):
+            gap = secs[i + 1] - secs[i]
+            assert gap >= _MIN_CANDIDATE_GAP_S, (
+                f"Gap {gap} s between {secs[i]} s and {secs[i+1]} s is below minimum. "
+                f"Full list: {secs}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Bug: color extraction froze at 4% on a 160-frame test video.
+#
+# Symptom A: With total_frames=160 and color_sample_frames=150, sample_every=1
+#   → YOLO ran on every single frame; at ~2-3 s/frame CPU = 6-7 min total.
+# Symptom B: _extract_colors_with_detection used VideoReader.frames() which
+#   decodes every frame sequentially even when sample_every=900 (long videos).
+# Symptom C: Chromatic-jersey path in _dominant_hsv() ran KMeans(k=2) per crop
+#   (up to 2 400 fits per extraction run).
+# Symptom D: No way to cancel a running extraction without restarting the server.
+#
+# Fix A: _compute_n_samples() caps samples at max(20, total_frames//2).
+# Fix B: Refactored to seek directly to target frame indices via cv2.VideoCapture.
+# Fix C: Replaced KMeans with saturation-weighted median (pure numpy, O(N)).
+# Fix D: Added extraction_cancel_requested flag + POST /teams/extract-cancel endpoint.
+# ---------------------------------------------------------------------------
+
+
+class TestColorSampleFramesCapped:
+    """_compute_n_samples must never request more than half the video frames."""
+
+    def test_short_video_caps_samples(self) -> None:
+        """160-frame video with color_sample_frames=150 must yield n_samples <= 80."""
+        from playreveal.api.routers.teams import _compute_n_samples
+
+        n = _compute_n_samples(total_frames=160, color_sample_frames=150)
+        assert n <= 80, (
+            f"_compute_n_samples(160, 150) = {n}; expected <= 80 (half of total_frames)"
+        )
+
+    def test_short_video_respects_min_of_20(self) -> None:
+        """Very short video (30 frames) must still return at least 20 samples."""
+        from playreveal.api.routers.teams import _compute_n_samples
+
+        n = _compute_n_samples(total_frames=30, color_sample_frames=150)
+        assert n >= 20, f"n_samples={n} is below the minimum of 20"
+
+    def test_long_video_uses_config_cap(self) -> None:
+        """Long video (10 000 frames) must not exceed color_sample_frames."""
+        from playreveal.api.routers.teams import _compute_n_samples
+
+        n = _compute_n_samples(total_frames=10_000, color_sample_frames=150)
+        assert n <= 150, f"n_samples={n} exceeds color_sample_frames=150"
+
+    def test_unknown_length_returns_config_value(self) -> None:
+        """total_frames=0 (unknown container) must pass through config value unchanged."""
+        from playreveal.api.routers.teams import _compute_n_samples
+
+        n = _compute_n_samples(total_frames=0, color_sample_frames=150)
+        assert n == 150
+
+
+class TestColorExtractionSeekBased:
+    """_extract_colors_with_detection must seek to target frames, not iterate sequentially.
+
+    Before fix: VideoReader.frames() was used, decoding every frame even when
+    sample_every=900. After fix: cv2.VideoCapture.set(POS_FRAMES) jumps directly.
+    """
+
+    @staticmethod
+    def _blank_frame() -> np.ndarray:
+        return np.zeros((72, 128, 3), dtype=np.uint8)
+
+    @staticmethod
+    def _make_cap_mock(total_frames: int = 160, fps: float = 25.0) -> MagicMock:
+        import cv2
+
+        cap = MagicMock()
+
+        def _get(prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return float(total_frames)
+            if prop == cv2.CAP_PROP_FPS:
+                return fps
+            return 0.0
+
+        cap.get.side_effect = _get
+        cap.set.return_value = True
+        cap.read.return_value = (True, np.zeros((72, 128, 3), dtype=np.uint8))
+        return cap
+
+    def test_video_reader_not_used_in_extraction(self) -> None:
+        """After fix, VideoReader must not be instantiated inside _extract_colors_with_detection."""
+
+        from playreveal.api.routers.teams import _extract_colors_with_detection
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config(color_sample_frames=150)
+        cap_mock = self._make_cap_mock(160)
+
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+                mock_det = MagicMock()
+                mock_det.detect.return_value.players.return_value = []
+                mock_det.detect.return_value.referees.return_value = []
+                MockDet.return_value = mock_det
+                _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+
+        import playreveal.api.routers.teams as _teams_mod
+        assert not hasattr(_teams_mod, "VideoReader"), (
+            "VideoReader must not be importable from the teams router; "
+            "seek-based extraction must use cv2.VideoCapture directly"
+        )
+
+    def test_read_called_at_most_n_samples_times(self) -> None:
+        """cap.read() must be called at most n_samples times, not total_frames times."""
+
+        from playreveal.api.routers.teams import _compute_n_samples, _extract_colors_with_detection
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config(color_sample_frames=150)
+        total_frames = 160
+        cap_mock = self._make_cap_mock(total_frames)
+
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+                mock_det = MagicMock()
+                mock_det.detect.return_value.players.return_value = []
+                mock_det.detect.return_value.referees.return_value = []
+                MockDet.return_value = mock_det
+                # Patch the fallback so it doesn't trigger extra cap.read() calls
+                with patch(
+                    "playreveal.api.routers.teams._sample_jersey_colors",
+                    return_value=[[10.0, 200.0, 180.0]] * 3,
+                ):
+                    _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+
+        expected_max = _compute_n_samples(total_frames, cfg.color_sample_frames)
+        assert cap_mock.read.call_count <= expected_max, (
+            f"cap.read() called {cap_mock.read.call_count} times; "
+            f"expected at most {expected_max} for a {total_frames}-frame video"
+        )
+
+    def test_seeks_to_target_indices(self) -> None:
+        """cap.set(CAP_PROP_POS_FRAMES, ...) must be called for every target frame."""
+        import cv2
+
+        from playreveal.api.routers.teams import _extract_colors_with_detection
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config(color_sample_frames=150)
+        cap_mock = self._make_cap_mock(160)
+
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+                mock_det = MagicMock()
+                mock_det.detect.return_value.players.return_value = []
+                mock_det.detect.return_value.referees.return_value = []
+                MockDet.return_value = mock_det
+                _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+
+        pos_frame_sets = [
+            c for c in cap_mock.set.call_args_list
+            if len(c[0]) >= 1 and c[0][0] == cv2.CAP_PROP_POS_FRAMES
+        ]
+        assert len(pos_frame_sets) > 0, (
+            "cap.set(CAP_PROP_POS_FRAMES, ...) was never called — "
+            "seek-based extraction must jump directly to target frame indices"
+        )
+
+
+class TestDominantHSVNoKMeans:
+    """_dominant_hsv must not call KMeans for chromatic regions after fix.
+
+    Before fix: KMeans(k=2, n_init=3) was called for every player crop whose
+    jersey fell into Priority-3 (chromatic/coloured). With ~2 400 crops per
+    extraction run this dominated CPU time.
+
+    After fix: top-50%-by-saturation weighted median replaces KMeans entirely.
+    """
+
+    @staticmethod
+    def _chromatic_region() -> np.ndarray:
+        """Return a small BGR region with high-saturation blue pixels (coloured jersey)."""
+        # Pure blue in BGR → HSV H≈120, S≈255, V≈255 (high saturation, chromatic)
+        return np.full((20, 10, 3), [255, 0, 0], dtype=np.uint8)
+
+    def test_priority3_does_not_use_sklearn_kmeans(self) -> None:
+        """Chromatic region must return a JerseyColor without instantiating KMeans."""
+        from playreveal.identification.color_extractor import JerseyColorExtractor
+
+        extractor = JerseyColorExtractor()
+        region = self._chromatic_region()
+
+        with patch("sklearn.cluster.KMeans") as MockKMeans:  # noqa: N806
+            result = extractor._dominant_hsv(region)
+
+        assert MockKMeans.call_count == 0, (
+            f"sklearn.cluster.KMeans was instantiated {MockKMeans.call_count} time(s); "
+            "priority-3 color extraction must use pure-numpy weighted median"
+        )
+        # Result must be a valid JerseyColor
+        from playreveal.identification.models import JerseyColor
+        assert isinstance(result, JerseyColor)
+        assert 0.0 <= result.s_mean <= 255.0
+
+    def test_priority1_white_still_works(self) -> None:
+        """Priority-1 (white jersey) must still function after the refactor."""
+        from playreveal.identification.color_extractor import JerseyColorExtractor
+
+        extractor = JerseyColorExtractor()
+        # Pure white in BGR
+        white_region = np.full((20, 10, 3), [255, 255, 255], dtype=np.uint8)
+        result = extractor._dominant_hsv(white_region)
+        from playreveal.identification.models import JerseyColor
+        assert isinstance(result, JerseyColor)
+        assert result.v_mean > 180, "White jersey must have high V value"
+
+
+class TestCancelExtraction:
+    """POST /games/{id}/teams/extract-cancel must set flag and background task must respect it.
+
+    Before fix: no cancel endpoint existed; the only way to stop extraction was
+    to restart the server, forcing users to wait for the full pipeline.
+
+    After fix: endpoint sets extraction_cancel_requested=True; the background
+    task checks the flag every 10 frames and exits with status='CANCELLED'.
+    """
+
+    def test_cancel_endpoint_returns_200_and_sets_flag(self, api_client) -> None:
+        """POST /teams/extract-cancel must return 200 and set extraction_cancel_requested."""
+        import asyncio
+        import io
+
+        async def _run() -> None:
+            dummy_video = io.BytesIO(b"\x00" * 1024)
+            with patch("playreveal.api.routers.games._save_video"):
+                create_resp = await api_client.post(
+                    "/games",
+                    data={"name": "cancel_test", "analyzed_team": "BOTH"},
+                    files={"video": ("test.mp4", dummy_video, "video/mp4")},
+                )
+            assert create_resp.status_code == 201, create_resp.text
+            game_id = create_resp.json()["id"]
+
+            resp = await api_client.post(f"/games/{game_id}/teams/extract-cancel")
+            assert resp.status_code == 200, (
+                f"Expected 200 from extract-cancel, got {resp.status_code}: {resp.text}"
+            )
+
+            # Verify flag in DB
+            from playreveal.db.session import SessionLocal
+            with SessionLocal() as _s:
+                from playreveal.db.models import GameSession
+                game = _s.get(GameSession, game_id)
+                assert game is not None
+                assert game.extraction_cancel_requested is True, (
+                    "extraction_cancel_requested must be True after cancel endpoint"
+                )
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_extraction_stops_when_cancel_callable_returns_true(self) -> None:
+        """_extract_colors_with_detection must raise _ExtractionCancelledError when cancel_check() is True."""
+        import cv2
+        import pytest
+
+        from playreveal.api.routers.teams import (
+            _extract_colors_with_detection,
+            _ExtractionCancelledError,
+        )
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config(color_sample_frames=150)
+
+        cap_mock = MagicMock()
+
+        def _get(prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return 160.0
+            if prop == cv2.CAP_PROP_FPS:
+                return 25.0
+            return 0.0
+
+        cap_mock.get.side_effect = _get
+        cap_mock.set.return_value = True
+        cap_mock.read.return_value = (True, np.zeros((72, 128, 3), dtype=np.uint8))
+
+        with patch("cv2.VideoCapture", return_value=cap_mock):
+            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+                mock_det = MagicMock()
+                mock_det.detect.return_value.players.return_value = []
+                mock_det.detect.return_value.referees.return_value = []
+                MockDet.return_value = mock_det
+                with pytest.raises(_ExtractionCancelledError):
+                    _extract_colors_with_detection(
+                        "fake.mp4",
+                        cfg,
+                        lambda _: None,
+                        cancel_check=lambda: True,  # always cancel
+                    )

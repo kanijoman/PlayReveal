@@ -28,6 +28,9 @@ def init_db() -> None:
         for stmt in (
             "ALTER TABLE game_sessions ADD COLUMN extraction_progress_pct REAL NOT NULL DEFAULT 0.0",
             "ALTER TABLE game_sessions ADD COLUMN extraction_status VARCHAR(20) NOT NULL DEFAULT 'IDLE'",
+            "ALTER TABLE game_sessions ADD COLUMN extraction_cancel_requested INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE game_sessions ADD COLUMN team_a_name VARCHAR(255)",
+            "ALTER TABLE game_sessions ADD COLUMN team_b_name VARCHAR(255)",
         ):
             try:
                 conn.execute(__import__('sqlalchemy').text(stmt))

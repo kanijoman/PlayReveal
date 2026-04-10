@@ -1,0 +1,1647 @@
+INFO:     Will watch for changes in these directories: ['c:\\Users\\Manuel Herman\\source\\repos\\PlayReveal']
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [72324] using WatchFiles
+INFO:     Started server process [71588]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:52472 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52473 - "DELETE /games/7f28b374-c959-487e-b75b-9aa2a19ef811 HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:52474 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59236 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64613 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58053 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:62476 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54087 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64131 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64012 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56433 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53082 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62765 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50493 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50492 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50494 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50761 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50984 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65290 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55517 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54483 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49683 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55768 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-cancel HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61437 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61438 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58186 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53774 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61308 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62944 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:58684 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54484 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61884 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64037 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59055 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61164 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57992 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51421 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50124 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65093 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+Roboflow inference failed on frame 8 — returning empty batch
+Roboflow inference failed on frame 8 — returning empty batch
+Roboflow inference failed on frame 10 — returning empty batch
+Roboflow inference failed on frame 10 — returning empty batch
+Roboflow inference failed on frame 12 — returning empty batch
+Roboflow inference failed on frame 12 — returning empty batch
+Roboflow inference failed on frame 13 — returning empty batch
+Roboflow inference failed on frame 13 — returning empty batch
+Roboflow inference failed on frame 15 — returning empty batch
+Roboflow inference failed on frame 15 — returning empty batch
+Roboflow inference failed on frame 17 — returning empty batch
+Roboflow inference failed on frame 17 — returning empty batch
+Roboflow inference failed on frame 19 — returning empty batch
+INFO:     127.0.0.1:62475 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62476 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+Roboflow inference failed on frame 19 — returning empty batch
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[ WARN:0@1991.110] global cap_ffmpeg_impl.hpp:453 _opencv_ffmpeg_interrupt_callback Stream timeout triggered after 1831684.893000 ms
+Roboflow inference failed on frame 21 — returning empty batch
+Roboflow inference failed on frame 21 — returning empty batch
+Roboflow inference failed on frame 23 — returning empty batch
+Roboflow inference failed on frame 23 — returning empty batch
+Roboflow inference failed on frame 24 — returning empty batch
+Roboflow inference failed on frame 24 — returning empty batch
+Roboflow inference failed on frame 26 — returning empty batch
+Roboflow inference failed on frame 26 — returning empty batch
+Roboflow inference failed on frame 28 — returning empty batch
+Roboflow inference failed on frame 28 — returning empty batch
+Roboflow inference failed on frame 30 — returning empty batch
+Roboflow inference failed on frame 30 — returning empty batch
+Roboflow inference failed on frame 32 — returning empty batch
+Roboflow inference failed on frame 32 — returning empty batch
+Roboflow inference failed on frame 34 — returning empty batch
+Roboflow inference failed on frame 34 — returning empty batch
+Roboflow inference failed on frame 35 — returning empty batch
+Roboflow inference failed on frame 35 — returning empty batch
+Roboflow inference failed on frame 37 — returning empty batch
+Roboflow inference failed on frame 37 — returning empty batch
+Roboflow inference failed on frame 39 — returning empty batch
+Roboflow inference failed on frame 39 — returning empty batch
+Roboflow inference failed on frame 41 — returning empty batch
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[ WARN:0@56603.264] global cap_ffmpeg_impl.hpp:453 _opencv_ffmpeg_interrupt_callback Stream timeout triggered after 54602305.273000 ms
+[ WARN:1@56603.264] global cap_ffmpeg_impl.hpp:453 _opencv_ffmpeg_interrupt_callback Stream timeout triggered after 54607974.533000 ms
+[NULL @ 0000018e40ae1c00] Error parsing Ogg TS header.
+[ WARN:0@56603.350] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+INFO:     127.0.0.1:60629 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60630 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+[h264 @ 0000018e40ae3c00] error while decoding MB 32 35, bytestream -16
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e406ba640] Missing reference picture, default is 0
+[h264 @ 0000018e406ba640] decode_slice_header error
+[h264 @ 0000018e40b2b8c0] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e40ae2500] Missing reference picture, default is 0
+[h264 @ 0000018e40ae2500] decode_slice_header error
+[h264 @ 0000018e474fe840] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406b1b80] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3740] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e406ba640] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae2500] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e406ba640] Missing reference picture, default is 0
+[h264 @ 0000018e406ba640] decode_slice_header error
+[h264 @ 0000018e40b2b8c0] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e40ae2500] Missing reference picture, default is 0
+[h264 @ 0000018e40ae2500] decode_slice_header error
+[h264 @ 0000018e474fe840] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406b1b80] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3740] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e406b1700] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae29c0] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e40b2b400] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e474fd600] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406b1b80] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference INFO:     127.0.0.1:59676 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59675 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3740] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e406ba640] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae2500] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018eINFO:     127.0.0.1:62660 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:63817 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e40b2b400] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018eINFO:     127.0.0.1:55540 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50487 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63069 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+2a118d00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e474fd600] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e406b1700] Missing reference picture, default is 65562
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae29c0] Missing reference picture, default is 65562
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780INFO:     127.0.0.1:63727 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54183 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e40b2b400] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e406b1700] Missing reference picture, default is 65554
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e474fd600] Missing reference picture, default is 65554
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae29c0] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[ WARN:1@56700.075] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[ WARN:1@56700.612] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[ WARN:1@56701.137] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[ WARN:1@56701.219] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56701.247] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] co located POCs unavailable
+[ WARN:1@56701.293] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56701.373] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[ WARN:1@56701.397] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[ WARN:0@56701.449] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[ WARN:1@56701.453] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56701.528] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e2a118d00] Missing reference picture, default is 0
+[h264 @ 0000018e2a118d00] decode_slice_header error
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[h264 @ 0000018e406ba1c0] decode_slice_header error
+[h264 @ 0000018e40b2b400] Missing reference picture, default is 65554
+[ WARN:1@56701.615] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56701.644] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56701.711] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[ WARN:1@56701.780] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] Missing reference picture, default is 0
+[h264 @ 0000018e2a1fe840] decode_slice_header error
+[h264 @ 0000018e406b1700] Missing reference picture, default is 65554
+[ WARN:1@56701.901] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[ WARN:1@56701.923] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[ WARN:1@56702.005] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56702.007] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[ WARN:1@56702.116] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e2a1fe840] co located POCs unavailable
+[h264 @ 0000018e2a118d00] co located POCs unavailable
+[h264 @ 0000018e406ba1c0] Missing reference picture, default is 0
+[ WARN:1@56702.247] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:1@56702.283] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[ WARN:0@56702.649] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[ WARN:0@56702.729] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56702.749] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] co located POCs unavailable
+[ WARN:0@56702.796] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56702.890] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56702.920] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[ WARN:0@56703.001] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56703.084] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae32c0] Missing reference picture, default is 0
+[h264 @ 0000018e40ae32c0] decode_slice_header error
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[h264 @ 0000018e40ae3c00] decode_slice_header error
+[h264 @ 0000018e474fd600] Missing reference picture, default is 65554
+[ WARN:0@56703.212] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56703.233] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[ WARN:0@56703.290] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[ WARN:0@56703.379] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] Missing reference picture, default is 0
+[h264 @ 0000018e40ae1780] decode_slice_header error
+[h264 @ 0000018e40ae29c0] Missing reference picture, default is 65554
+[ WARN:0@56703.504] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56703.530] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[ WARN:0@56703.599] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56703.687] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e40ae1780] co located POCs unavailable
+[h264 @ 0000018e40ae32c0] co located POCs unavailable
+[h264 @ 0000018e40ae3c00] Missing reference picture, default is 0
+[ WARN:0@56703.767] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[ WARN:0@56703.795] global cap_ffmpeg_impl.hpp:1541 grabFrame packet read max attempts exceeded, if your video have multiple streams (video, audio) try to increase attempt limit by setting environment variable OPENCV_FFMPEG_READ_ATTEMPTS (current value is 4096)
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e474fccc0] Missing reference picture, default is 0
+[h264 @ 0000018e474fccc0] decode_slice_header error
+[h264 @ 0000018e47502800] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47501a40] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fccc0] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e474fccc0] Missing reference picture, default is 0
+[h264 @ 0000018e474fccc0] decode_slice_header error
+[h264 @ 0000018e47502800] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47501a40] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47502380] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e475015c0] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47501a40] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fccc0] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e475015c0] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47502380] Missing reference picture, default is 65562
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavaiINFO:     127.0.0.1:51186 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54232 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54233 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57020 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55881 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/teams/assign HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61597 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55424 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63082 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63083 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/start HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:52068 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52069 - "POST /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/start HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55557 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64200 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56830 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51768 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56923 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56924 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51366 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57729 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57993 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64988 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63486 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63487 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61704 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61705 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50125 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50126 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59118 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59119 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53843 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53844 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'playreveal\api\schemas.py', 'playreveal\api\main.py', 'playreveal\api\routers\games.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [71588]
+lable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e475015c0] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47502380] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47500380] Missing reference picture, default is 0
+[h264 @ 0000018e47500380] decode_slice_header error
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+[h264 @ 0000018e47500800] decode_slice_header error
+[h264 @ 0000018e475015c0] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] Missing reference picture, default is 0
+[h264 @ 0000018e474fff00] decode_slice_header error
+[h264 @ 0000018e47502380] Missing reference picture, default is 65554
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e474fff00] co located POCs unavailable
+[h264 @ 0000018e47500380] co located POCs unavailable
+[h264 @ 0000018e47500800] Missing reference picture, default is 0
+INFO:     Started server process [64008]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'playreveal\pipeline\phase1.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [64008]
+WARNING:  WatchFiles detected changes in 'playreveal\api\routers\analysis.py'. Reloading...
+ INFO:     Started server process [1228]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1228]
+INFO:     Started server process [15696]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [15696]
+INFO:     Started server process [70568]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:55942 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55950 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55954 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59975 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65059 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59526 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55936 - "GET /media/e3cda3c5-d305-4e30-9727-77a078f3c942/video.ts HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:60784 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60783 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52743 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64534 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60051 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60052 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49710 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49708 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49709 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65117 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65118 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65119 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57372 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57371 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57373 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64256 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49675 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49676 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53436 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53435 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53437 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64650 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59163 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62003 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60667 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56570 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53733 - "GET /games/e3cda3c5-d305-4e30-9727-77a078f3c942/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53037 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52079 - "DELETE /games/e3cda3c5-d305-4e30-9727-77a078f3c942 HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:56526 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61299 - "POST /games HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54883 - "GET /games/968827a1-3dd3-4345-98db-3bd5f2907093 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64881 - "GET /calibration-profiles HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64880 - "GET /games/968827a1-3dd3-4345-98db-3bd5f2907093/calibration/frames HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64882 - "GET /games/968827a1-3dd3-4345-98db-3bd5f2907093/calibration/frame?second=30 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63436 - "GET /games/968827a1-3dd3-4345-98db-3bd5f2907093/calibration/frame?second=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57774 - "POST /games/968827a1-3dd3-4345-98db-3bd5f2907093/calibration/control-points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64482 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62782 - "DELETE /games/968827a1-3dd3-4345-98db-3bd5f2907093 HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53869 - "GET /games HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55791 - "GET /games HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'playreveal\api\routers\calibration.py'. Reloading...
+ INFO:     127.0.0.1:62297 - "POST /games HTTP/1.1" 201 Created
+INFO:     127.0.0.1:65417 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64257 - "GET /calibration-profiles HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     127.0.0.1:62729 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frames HTTP/1.1" 200 OK
+INFO:     Waiting for connections to close. (CTRL+C to force quit)
+INFO:     127.0.0.1:64258 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=30 HTTP/1.1" 200 OK
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [70568]
+INFO:     Started server process [28260]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:50870 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=0 HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [28260]
+INFO:     Started server process [21136]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:55269 - "GET /calibration-profiles HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51383 - "GET /calibration-profiles HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51384 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=30 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51382 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frames HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51385 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51386 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64367 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59856 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64558 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55743 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56076 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60818 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53076 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58537 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63513 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60447 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/frame?second=1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54239 - "POST /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/calibration/control-points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59315 - "POST /calibration-profiles HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56641 - "GET /calibration-profiles HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64427 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64428 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59604 - "POST /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams/extract HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:58992 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60521 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61615 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50381 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63228 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams/extract-status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61400 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50499 - "POST /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/teams/assign HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59346 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51043 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51213 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51214 - "POST /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/start HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:50946 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50947 - "POST /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/start HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:51632 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51016 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61561 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61334 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56664 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59302 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61569 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58257 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58256 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60919 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63388 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63389 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63390 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56975 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53432 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62998 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62999 - "GET /media/da396f9d-1513-4975-9e09-3fb825a6fb9b/video.mp4 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:53366 - "GET /media/da396f9d-1513-4975-9e09-3fb825a6fb9b/video.mp4 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:52428 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52429 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52430 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62014 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55629 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51127 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50591 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54306 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60528 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64712 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63004 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63005 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63016 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62672 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49718 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64778 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52738 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64163 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55087 - "GET /media/da396f9d-1513-4975-9e09-3fb825a6fb9b/video.mp4 HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:56599 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56600 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56601 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59266 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59267 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59268 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58992 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56087 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56332 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65198 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59326 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60447 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60091 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52737 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60012 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py', 'playreveal\api\routers\games.py', 'playreveal\api\routers\teams.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [21136]
+INFO:     Started server process [62840]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:62475 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56959 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56960 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62224 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54082 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/quality-report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54083 - "GET /games/da396f9d-1513-4975-9e09-3fb825a6fb9b/analysis/report HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py', 'playreveal\api\routers\teams.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [62840]
+WARNING:  WatchFiles detected changes in 'playreveal\api\routers\teams.py'. Reloading...
+ INFO:     Started server process [44948]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [44948]
+INFO:     Started server process [21736]
+INFO:     Waiting for application startup.
+WARNING:  WatchFiles detected changes in 'playreveal\api\routers\teams.py'. Reloading...
+ INFO:     Application startup complete.
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [21736]
+INFO:     Started server process [67500]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [67500]
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ INFO:     Started server process [73648]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [73648]
+INFO:     Started server process [62608]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [62608]
+INFO:     Started server process [5544]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests\unit\test_calibration_regression.py'. Reloading...
+ 

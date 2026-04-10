@@ -7,9 +7,11 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
@@ -42,22 +44,40 @@ class Phase1Pipeline:
     def __init__(self, config: Phase1Config) -> None:
         self._config = config
 
-    def run(self, video_path: Path) -> Phase1Result:
+    def run(
+        self,
+        video_path: Path,
+        homography_matrix: np.ndarray | None = None,
+        progress_cb: Callable[[float, str], None] | None = None,
+    ) -> Phase1Result:
         errors: list[str] = []
         try:
-            return self._execute(video_path, errors)
+            return self._execute(
+                video_path, errors,
+                homography_matrix=homography_matrix,
+                progress_cb=progress_cb,
+            )
         except Exception as exc:  # noqa: BLE001
             logger.exception("Fatal pipeline error for %s", video_path)
             errors.append(str(exc))
             return Phase1Result(success=False, errors=errors)
 
-    def _execute(self, video_path: Path, errors: list[str]) -> Phase1Result:
+    def _execute(
+        self,
+        video_path: Path,
+        errors: list[str],
+        homography_matrix: np.ndarray | None = None,
+        progress_cb: Callable[[float, str], None] | None = None,
+    ) -> Phase1Result:
         cfg = self._config
         reader, preprocessor, detector, tracker, derivator, transformer, exporter = (
-            self._build_components(video_path)
+            self._build_components(video_path, homography_matrix=homography_matrix)
         )
         if transformer is None:
             errors.append("No homography available — skipping court coordinate transform")
+
+        _cb = progress_cb or (lambda _pct, _step: None)
+        _cb(5.0, "Cargando vídeo")
 
         records: list[EnrichedTrackRecord] = []
         proximity_records: list[ProximityRecord] = []
@@ -101,6 +121,13 @@ class Phase1Pipeline:
                 for pair in pairs:
                     proximity_records.append(ProximityRecord.from_pair(pair, frame.timestamp_ms))
 
+            if total_frames > 0:
+                frame_pct = frame.index / total_frames
+                # Scale detection phase to 5–80%
+                _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
+
+        _cb(82.0, "Calculando señales")
+
         timeline = GameTimeline(
             video_path=str(video_path),
             processed_at=datetime.now(UTC),
@@ -109,13 +136,16 @@ class Phase1Pipeline:
             records=records,
             proximity_records=proximity_records,
         )
+        _cb(88.0, "Exportando resultados")
         timeline_path = exporter.export_json(timeline)
         exporter.export_csv(timeline)
 
+        _cb(95.0, "Calculando calidad")
         analyzer = VideoQualityAnalyzer()
         report = analyzer.analyze(timeline, cfg)
         logger.info("Phase1 complete: %s", report.summary())
 
+        _cb(100.0, "Completado")
         return Phase1Result(
             success=True,
             quality_report=report,
@@ -124,7 +154,7 @@ class Phase1Pipeline:
         )
 
     def _build_components(
-        self, video_path: Path
+        self, video_path: Path, homography_matrix: np.ndarray | None = None
     ) -> tuple[
         VideoReader,
         FramePreprocessor,
@@ -168,12 +198,18 @@ class Phase1Pipeline:
             fps=cfg.target_fps,
             stationary_threshold_ms=cfg.stationary_threshold_ms,
         )
-        transformer = self._load_transformer(cfg)
+        transformer = self._load_transformer(cfg, homography_matrix=homography_matrix)
         game_dir = cfg.game_dir(video_path.parent.name)
         exporter = TrackExporter(output_dir=game_dir)
         return reader, preprocessor, detector, tracker, derivator, transformer, exporter
 
-    def _load_transformer(self, cfg: Phase1Config) -> CourtCoordinateTransformer | None:
+    def _load_transformer(
+        self, cfg: Phase1Config, homography_matrix: np.ndarray | None = None
+    ) -> CourtCoordinateTransformer | None:
+        if homography_matrix is not None:
+            from playreveal.court.models import HomographyMatrix
+
+            return CourtCoordinateTransformer(HomographyMatrix(matrix=homography_matrix))
         if cfg.homography_points_path is None:
             return None
         try:

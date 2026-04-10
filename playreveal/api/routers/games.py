@@ -18,6 +18,7 @@ from playreveal.api.schemas import (
 )
 from playreveal.config import Phase1Config
 from playreveal.db.models import ControlPointSet, GameSession, TeamCluster, TeamScope
+from playreveal.utils.serialization import parse_hsv as _parse_hsv
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -47,21 +48,6 @@ def _save_video(upload: UploadFile, dest: Path, max_bytes: int) -> None:
             out.write(chunk)
 
 
-def _parse_hsv(raw: str | None) -> list[float]:
-    """Parse stored dominant_color_hsv JSON string into a [H, S, V] float list."""
-    if not raw:
-        return [0.0, 0.0, 0.0]
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return [float(v) for v in parsed[:3]]
-        if isinstance(parsed, dict):
-            return [float(parsed.get("h", 0)), float(parsed.get("s", 0)), float(parsed.get("v", 0))]
-    except (json.JSONDecodeError, TypeError, ValueError):
-        pass
-    return [0.0, 0.0, 0.0]
-
-
 def _build_cluster_response(cluster: TeamCluster, game_id: str) -> TeamClusterResponse:
     try:
         thumbnails: list[str] = json.loads(cluster.thumbnail_paths)
@@ -80,6 +66,8 @@ def _build_cluster_response(cluster: TeamCluster, game_id: str) -> TeamClusterRe
 async def create_game(
     name: str = Form(..., min_length=1, max_length=255),
     analyzed_team: TeamScope = Form(...),
+    team_a_name: str | None = Form(None, max_length=255),
+    team_b_name: str | None = Form(None, max_length=255),
     video: UploadFile = ...,  # type: ignore[assignment]
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
@@ -104,6 +92,8 @@ async def create_game(
         name=name,
         video_path=str(dest),
         analyzed_team=analyzed_team,
+        team_a_name=team_a_name or None,
+        team_b_name=team_b_name or None,
     )
     session.add(game)
     session.commit()
@@ -126,6 +116,8 @@ def get_game(game_id: str, session: Session = Depends(db_session)) -> GameDetail
         name=game.name,
         status=game.status,
         analyzed_team=game.analyzed_team,
+        team_a_name=game.team_a_name,
+        team_b_name=game.team_b_name,
         created_at=game.created_at,
         control_point_set=(
             None
@@ -135,6 +127,7 @@ def get_game(game_id: str, session: Session = Depends(db_session)) -> GameDetail
         team_clusters=clusters,
         timeline_path=game.timeline_path,
         quality_report_path=game.quality_report_path,
+        video_filename=Path(game.video_path).name if game.video_path else None,
     )
 
 

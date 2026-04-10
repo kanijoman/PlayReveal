@@ -45,7 +45,7 @@ class TeamClusterer:
         km = KMeans(
             n_clusters=self._n_clusters,
             random_state=self._random_state,
-            n_init=10,
+            n_init=3,  # 3 restarts sufficient for k=3 on small HSV datasets
         )
         km.fit(features)
         centers = [

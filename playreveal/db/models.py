@@ -62,11 +62,14 @@ class GameSession(Base):
         Enum(GameStatus), default=GameStatus.UPLOADED, nullable=False
     )
     analyzed_team: Mapped[TeamScope] = mapped_column(Enum(TeamScope), nullable=False)
+    team_a_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    team_b_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     analysis_progress_pct: Mapped[float] = mapped_column(default=0.0, nullable=False)
     analysis_current_step: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     analysis_errors: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     extraction_progress_pct: Mapped[float] = mapped_column(default=0.0, nullable=False)
     extraction_status: Mapped[str] = mapped_column(String(20), default="IDLE", nullable=False)
+    extraction_cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     timeline_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     quality_report_path: Mapped[str | None] = mapped_column(Text, nullable=True)
 

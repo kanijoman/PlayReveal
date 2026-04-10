@@ -11,11 +11,13 @@ export default function NewGame() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [team, setTeam] = useState<TeamScope>('BOTH');
+  const [teamAName, setTeamAName] = useState('');
+  const [teamBName, setTeamBName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const { mutate, isPending } = useMutation({
-    mutationFn: (vars: { file: File; name: string; team: TeamScope }) =>
-      createGame(vars.file, vars.name, vars.team),
+    mutationFn: (vars: { file: File; name: string; team: TeamScope; teamAName: string; teamBName: string }) =>
+      createGame(vars.file, vars.name, vars.team, vars.teamAName || undefined, vars.teamBName || undefined),
     onSuccess: (game) => navigate(`/games/${game.id}`),
     onError: (err: Error) => setError(err.message),
   });
@@ -26,7 +28,7 @@ export default function NewGame() {
     if (!file) return setError(t.selectFileFirst);
     if (!name.trim()) return setError(t.enterName);
     setError(null);
-    mutate({ file, name: name.trim(), team });
+    mutate({ file, name: name.trim(), team, teamAName: teamAName.trim(), teamBName: teamBName.trim() });
   }
 
   return (
@@ -43,6 +45,29 @@ export default function NewGame() {
             placeholder={t.gameNamePlaceholder}
             className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-medium mb-1">{t.teamAName}</label>
+            <input
+              type="text"
+              value={teamAName}
+              onChange={(e) => setTeamAName(e.target.value)}
+              placeholder={t.teamANamePlaceholder}
+              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">{t.teamBName}</label>
+            <input
+              type="text"
+              value={teamBName}
+              onChange={(e) => setTeamBName(e.target.value)}
+              placeholder={t.teamBNamePlaceholder}
+              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
+            />
+          </div>
         </div>
 
         <div>

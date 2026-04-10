@@ -37,6 +37,8 @@ class TeamAssignmentIn(BaseModel):
 class CreateGameRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     analyzed_team: TeamScope
+    team_a_name: str | None = Field(None, max_length=255)
+    team_b_name: str | None = Field(None, max_length=255)
 
 
 class SubmitControlPointsRequest(BaseModel):
@@ -57,6 +59,8 @@ class GameResponse(BaseModel):
     name: str
     status: GameStatus
     analyzed_team: TeamScope
+    team_a_name: str | None
+    team_b_name: str | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -83,11 +87,14 @@ class GameDetailResponse(BaseModel):
     name: str
     status: GameStatus
     analyzed_team: TeamScope
+    team_a_name: str | None
+    team_b_name: str | None
     created_at: datetime
     control_point_set: ControlPointSetResponse | None
     team_clusters: list[TeamClusterResponse]
     timeline_path: str | None
     quality_report_path: str | None
+    video_filename: str | None = None
 
     model_config = {"from_attributes": True}
 

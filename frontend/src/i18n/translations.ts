@@ -42,6 +42,12 @@ const es = {
   uploading: 'Subiendo…',
   upload: 'Subir',
 
+  // ── Team names ──────────────────────────────────────────────────────────
+  teamAName: 'Nombre del Equipo A',
+  teamBName: 'Nombre del Equipo B',
+  teamANamePlaceholder: 'p.ej. Lakers, CB Gijón…',
+  teamBNamePlaceholder: 'p.ej. Celtics, CB Coruña…',
+
   // ── Game detail ──────────────────────────────────────────────────────────
   gameNotFound: 'Partido no encontrado.',
   teamLabel: 'Equipo',
@@ -89,6 +95,7 @@ const es = {
   extractColors: 'Extraer colores',
   extracting: 'Extrayendo…',
   extractionProgress: 'Extrayendo con detección…',
+  cancelExtraction: 'Cancelar extracción',
   clusterLabel: 'Grupo',
   labelAll: 'Asigna una etiqueta a cada grupo.',
   saveAssignments: 'Guardar asignaciones',
@@ -119,6 +126,24 @@ const es = {
   lostTrackRatio: '% pistas perdidas',
   idSwitches: 'Cambios de ID',
   noReport: 'Informe no disponible todavía.',
+  videoPlayer: 'Vídeo',
+  videoNotSupported: 'Tu navegador no puede reproducir este formato. Descarga el archivo.',
+  downloadVideo: 'Descargar vídeo',
+  exportCsv: 'Exportar CSV',
+  trackBrowser: 'Trayectorias detectadas',
+  noTimeline: 'Sin datos de trayectorias disponibles.',
+  loadingTimeline: 'Cargando trayectorias…',
+  colTrackId: 'Track #',
+  colClass: 'Clase',
+  colFrames: 'Frames activo',
+  colAvgVelocity: 'Vel. media (m/s)',
+  colFirstSeen: 'Inicio (s)',
+  proximityEvents: 'Eventos de proximidad',
+  noProximity: 'Sin eventos cercanos.',
+  colTimestamp: 'Tiempo (s)',
+  colDistance: 'Distancia (m)',
+  colTracks: 'Tracks',
+  seekHint: 'Clic en fila para ir al segundo',
 };
 
 const en: typeof es = {
@@ -158,6 +183,11 @@ const en: typeof es = {
   enterName: 'Enter a game name.',
   uploading: 'Uploading…',
   upload: 'Upload',
+
+  teamAName: 'Team A Name',
+  teamBName: 'Team B Name',
+  teamANamePlaceholder: 'e.g. Lakers, CB Gijón…',
+  teamBNamePlaceholder: 'e.g. Celtics, CB Coruña…',
 
   gameNotFound: 'Game not found.',
   teamLabel: 'Team',
@@ -204,6 +234,7 @@ const en: typeof es = {
   extractColors: 'Extract Colours',
   extracting: 'Extracting…',
   extractionProgress: 'Extracting with detection…',
+  cancelExtraction: 'Cancel extraction',
   clusterLabel: 'Cluster',
   labelAll: 'Assign a label to every cluster.',
   saveAssignments: 'Save Assignments',
@@ -232,6 +263,24 @@ const en: typeof es = {
   lostTrackRatio: 'Lost Track Ratio',
   idSwitches: 'ID Switches',
   noReport: 'No quality report available yet.',
+  videoPlayer: 'Video',
+  videoNotSupported: 'Your browser cannot play this format. Download the file.',
+  downloadVideo: 'Download video',
+  exportCsv: 'Export CSV',
+  trackBrowser: 'Detected Tracks',
+  noTimeline: 'No track data available.',
+  loadingTimeline: 'Loading tracks…',
+  colTrackId: 'Track #',
+  colClass: 'Class',
+  colFrames: 'Active Frames',
+  colAvgVelocity: 'Avg Velocity (m/s)',
+  colFirstSeen: 'First seen (s)',
+  proximityEvents: 'Proximity Events',
+  noProximity: 'No proximity events.',
+  colTimestamp: 'Time (s)',
+  colDistance: 'Distance (m)',
+  colTracks: 'Tracks',
+  seekHint: 'Click a row to seek',
 };
 
 export const TRANSLATIONS: Record<Lang, typeof es> = { es, en };

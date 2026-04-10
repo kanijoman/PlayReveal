@@ -10,6 +10,7 @@ import type {
   TeamClusterResponse,
   AnalysisStatusResponse,
   ExtractionStatusResponse,
+  TimelineResponse,
   TeamLabel,
 } from './types';
 
@@ -29,11 +30,15 @@ export async function createGame(
   file: File,
   name: string,
   analyzedTeam: TeamScope,
+  teamAName?: string,
+  teamBName?: string,
 ): Promise<GameResponse> {
   const form = new FormData();
   form.append('video', file);
   form.append('name', name);
   form.append('analyzed_team', analyzedTeam);
+  if (teamAName) form.append('team_a_name', teamAName);
+  if (teamBName) form.append('team_b_name', teamBName);
   const res = await api.post<GameResponse>('/games', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
@@ -109,6 +114,10 @@ export async function extractTeams(id: string): Promise<void> {
   await api.post(`/games/${id}/teams/extract`);
 }
 
+export async function cancelExtraction(id: string): Promise<void> {
+  await api.post(`/games/${id}/teams/extract-cancel`);
+}
+
 export async function getExtractionStatus(id: string): Promise<ExtractionStatusResponse> {
   const res = await api.get<ExtractionStatusResponse>(`/games/${id}/teams/extract-status`);
   return res.data;
@@ -134,5 +143,15 @@ export async function startAnalysis(id: string): Promise<void> {
 
 export async function getAnalysisStatus(id: string): Promise<AnalysisStatusResponse> {
   const res = await api.get<AnalysisStatusResponse>(`/games/${id}/analysis/status`);
+  return res.data;
+}
+
+export async function getQualityReport(id: string): Promise<Record<string, unknown>> {
+  const res = await api.get<Record<string, unknown>>(`/games/${id}/analysis/quality-report`);
+  return res.data;
+}
+
+export async function getTimeline(id: string): Promise<TimelineResponse> {
+  const res = await api.get<TimelineResponse>(`/games/${id}/analysis/report`);
   return res.data;
 }

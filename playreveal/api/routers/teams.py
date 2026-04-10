@@ -21,12 +21,13 @@ from playreveal.db.session import SessionLocal
 # Actual heavy objects (cv2, sklearn, torch) are lazily imported inside functions.
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
 from playreveal.identification.color_extractor import JerseyColorExtractor
+from playreveal.identification.models import PlayerColorSample
 from playreveal.identification.team_clusterer import (
     InsufficientSamplesError,
     TeamClusterer,
 )
 from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.ingestion.video_reader import VideoReader
+from playreveal.utils.serialization import parse_hsv as _parse_hsv
 
 if TYPE_CHECKING:
     import numpy as np
@@ -36,26 +37,26 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/games/{game_id}/teams", tags=["teams"])
 
 
+class _ExtractionCancelledError(Exception):
+    """Raised by _extract_colors_with_detection when the cancel flag is set."""
+
+
+def _compute_n_samples(total_frames: int, color_sample_frames: int) -> int:
+    """Return frames to sample: capped at max(20, total_frames//2) to avoid over-processing.
+
+    For a 160-frame video with color_sample_frames=150 this returns 80 instead of 150,
+    preventing YOLO from running on every single frame.
+    """
+    if total_frames <= 0:
+        return color_sample_frames
+    return min(color_sample_frames, max(20, total_frames // 2))
+
+
 def _get_game_or_404(game_id: str, session: Session) -> GameSession:
     game = session.get(GameSession, game_id)
     if game is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
     return game
-
-
-def _parse_hsv(raw: str | None) -> list[float]:
-    """Parse the stored dominant_color_hsv JSON into a [H, S, V] list."""
-    if not raw:
-        return [0.0, 0.0, 0.0]
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return [float(v) for v in parsed[:3]]
-        if isinstance(parsed, dict):
-            return [float(parsed.get("h", 0)), float(parsed.get("s", 0)), float(parsed.get("v", 0))]
-    except (json.JSONDecodeError, TypeError, ValueError):
-        pass
-    return [0.0, 0.0, 0.0]
 
 
 def _kmeans_numpy(pixels: np.ndarray, n_clusters: int, max_iter: int = 100, n_init: int = 5) -> np.ndarray:
@@ -99,24 +100,84 @@ def _kmeans_numpy(pixels: np.ndarray, n_clusters: int, max_iter: int = 100, n_in
     return best_centers
 
 
+def _seek_targets(total_frames: int, n_samples: int) -> list[int]:
+    """Return frame indices evenly spread across 5%–95% of the video."""
+    if total_frames > 0 and n_samples > 1:
+        start_f = total_frames * 0.05
+        end_f = total_frames * 0.95
+        step = (end_f - start_f) / (n_samples - 1)
+        return [
+            max(0, min(total_frames - 1, round(start_f + i * step)))
+            for i in range(n_samples)
+        ]
+    return list(range(n_samples))
+
+
+def _collect_jersey_samples(
+    cap: object,
+    target_indices: list[int],
+    fps: float,
+    preprocessor: FramePreprocessor,
+    detector: PlayerDetector | RoboflowPlayerDetector,
+    extractor: JerseyColorExtractor,
+    progress_cb: Callable[[float], None],
+    cancel_check: Callable[[], bool] | None,
+) -> list[PlayerColorSample]:
+    """Iterate over target_indices, decode each frame, extract jersey HSV samples.
+
+    Raises _ExtractionCancelledError if cancel_check returns True.
+    """
+    import cv2  # lazy — already imported in caller, but needed for type narrowing
+
+    from playreveal.ingestion.video_reader import VideoFrame
+
+    n_samples = len(target_indices)
+    samples: list[PlayerColorSample] = []
+    for i, frame_idx in enumerate(target_indices):
+        if i % 10 == 0 and cancel_check is not None and cancel_check():
+            raise _ExtractionCancelledError()
+
+        cap.set(cv2.CAP_PROP_POS_FRAMES, float(frame_idx))  # type: ignore[attr-defined]
+        ok, bgr = cap.read()  # type: ignore[attr-defined]
+        if not ok:
+            continue
+
+        frame = VideoFrame(
+            index=frame_idx,
+            timestamp_ms=float(frame_idx * 1000.0 / fps),
+            bgr=bgr,
+        )
+        processed = preprocessor.process(frame)
+        batch = detector.detect(processed)
+        players = batch.players() + batch.referees()
+        if players:
+            samples.extend(extractor.extract_batch(frame, players))
+
+        if i % 10 == 0:
+            pct = round(100.0 * (i + 1) / n_samples, 1)
+            progress_cb(min(pct, 99.0))
+    return samples
+
+
 def _extract_colors_with_detection(
     video_path: str,
     cfg: Phase1Config,
     progress_cb: Callable[[float], None],
+    cancel_check: Callable[[], bool] | None = None,
 ) -> list[list[float]]:
     """Extract jersey HSV centroids using YOLO detections + JerseyColorExtractor.
 
-    Iterates over the video, runs PlayerDetector on each sampled frame, crops
-    the upper-torso region of each detected player with JerseyColorExtractor,
-    then clusters the resulting PlayerColorSamples with TeamClusterer.
+    Seeks directly to target frame indices (5%–95% of the video) so that only
+    n_samples frames are decoded — not the entire video.  On a 160-frame short
+    clip this caps processing at ~80 frames instead of 160; on a 90-minute match
+    at ~150 seeks instead of 135 000 sequential decodes.
 
     Falls back to _sample_jersey_colors when the detector finds no players.
+    Raises _ExtractionCancelledError if cancel_check() returns True.
     """
-    from pathlib import Path as _Path
+    import cv2  # lazy — heavy import, avoid at module-load time
 
-    samples = []
-    # Mirror Phase1Pipeline._build_components(): use Roboflow when configured,
-    # local YOLO weights otherwise.
+    # ── Detector setup (mirrors Phase1Pipeline._build_components) ──────────
     if cfg.roboflow_model_id:
         import os
 
@@ -140,41 +201,42 @@ def _extract_colors_with_detection(
         min_region_px=cfg.min_jersey_region_px,
     )
 
-    reader = VideoReader(_Path(video_path), target_fps=cfg.target_fps)
-    total_frames = reader.metadata.total_frames
-    # .ts and some live-recording containers return total_frames=0 via OpenCV.
-    # For unknown-length containers process every frame; break at the sample cap.
-    if total_frames > 0:
-        sample_every = max(1, total_frames // cfg.color_sample_frames)
-    else:
-        sample_every = 1  # unknown length – don't skip frames
-    frames_sampled = 0
+    # ── Video metadata ──────────────────────────────────────────────────────
+    cap = cv2.VideoCapture(video_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+    # .ts and live-recording containers often report total_frames=0 in OpenCV.
+    # Seek to the end to estimate duration, then rewind.
+    if total_frames <= 0:
+        cap.set(cv2.CAP_PROP_POS_AVI_RATIO, 1.0)
+        duration_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0.0)  # rewind to start
+        total_frames = max(0, int(duration_ms / 1000.0 * fps))
+
+    n_samples = _compute_n_samples(total_frames, cfg.color_sample_frames)
+    target_indices = _seek_targets(total_frames, n_samples)
+
     logger.debug(
-        "Color extraction: total_frames=%d sample_every=%d target=%d",
+        "Color extraction (seek-based): total_frames=%d n_samples=%d targets[0]=%s targets[-1]=%s",
         total_frames,
-        sample_every,
-        cfg.color_sample_frames,
+        n_samples,
+        target_indices[0] if target_indices else None,
+        target_indices[-1] if target_indices else None,
     )
 
-    for frame in reader.frames():
-        if frame.index % sample_every != 0:
-            continue
-        processed = preprocessor.process(frame)
-        batch = detector.detect(processed)
-        players = batch.players() + batch.referees()
-        if players:
-            new_samples = extractor.extract_batch(frame, players)
-            samples.extend(new_samples)
-        frames_sampled += 1
-        pct = round(100.0 * frames_sampled / cfg.color_sample_frames, 1)
-        progress_cb(min(pct, 99.0))
-        if frames_sampled >= cfg.color_sample_frames:
-            break  # enough samples collected; stop decoding
+    try:
+        samples = _collect_jersey_samples(
+            cap, target_indices, fps, preprocessor, detector, extractor,
+            progress_cb, cancel_check,
+        )
+    finally:
+        cap.release()
 
     if not samples:
         logger.warning("No player detections in %s; falling back to pixel sampling", video_path)
         result = _sample_jersey_colors(
-            video_path, n_frames=cfg.color_sample_frames, n_clusters=cfg.n_team_clusters
+            video_path, n_frames=n_samples, n_clusters=cfg.n_team_clusters
         )
         progress_cb(100.0)
         return result
@@ -187,7 +249,7 @@ def _extract_colors_with_detection(
     except InsufficientSamplesError:
         logger.warning("Insufficient samples for TeamClusterer; falling back to pixel sampling")
         result = _sample_jersey_colors(
-            video_path, n_frames=cfg.color_sample_frames, n_clusters=cfg.n_team_clusters
+            video_path, n_frames=n_samples, n_clusters=cfg.n_team_clusters
         )
         progress_cb(100.0)
         return result
@@ -267,6 +329,7 @@ def _run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config)
 
         game.extraction_status = "RUNNING"
         game.extraction_progress_pct = 0.0
+        game.extraction_cancel_requested = False  # reset any leftover flag
         session.commit()
 
         def _progress(pct: float) -> None:
@@ -276,8 +339,20 @@ def _run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config)
                     _g.extraction_progress_pct = pct
                     _s.commit()
 
+        def _cancel_check() -> bool:
+            with SessionLocal() as _s:
+                _g = _s.get(GameSession, game_id)
+                return _g is not None and bool(_g.extraction_cancel_requested)
+
         try:
-            centers = _extract_colors_with_detection(video_path, cfg, _progress)
+            centers = _extract_colors_with_detection(video_path, cfg, _progress, _cancel_check)
+        except _ExtractionCancelledError:
+            logger.info("Color extraction cancelled by user for game %s", game_id)
+            _g2 = session.get(GameSession, game_id)
+            if _g2 is not None:
+                _g2.extraction_status = "CANCELLED"
+                session.commit()
+            return
         except Exception:
             logger.exception("Detection-based extraction failed for game %s", game_id)
             centers = [[0.0, 0.0, 0.0]] * cfg.n_team_clusters
@@ -335,6 +410,18 @@ def extract_team_colors(
 
     background_tasks.add_task(_run_extraction_background, game_id, game.video_path, cfg)
     return {"message": "Extraction started"}
+
+
+@router.post("/extract-cancel", status_code=status.HTTP_200_OK)
+def cancel_extraction(
+    game_id: str,
+    session: Session = Depends(db_session),
+) -> dict[str, str]:
+    """Set extraction_cancel_requested so the background task stops at its next check."""
+    game = _get_game_or_404(game_id, session)
+    game.extraction_cancel_requested = True
+    session.commit()
+    return {"message": "Cancellation requested"}
 
 
 @router.get("/extract-status", response_model=ExtractionStatusResponse)

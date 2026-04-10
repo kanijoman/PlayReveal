@@ -18,6 +18,8 @@ export interface GameResponse {
   name: string;
   status: GameStatus;
   analyzed_team: TeamScope;
+  team_a_name: string | null;
+  team_b_name: string | null;
   created_at: string;
 }
 
@@ -32,11 +34,14 @@ export interface GameDetailResponse {
   name: string;
   status: GameStatus;
   analyzed_team: TeamScope;
+  team_a_name: string | null;
+  team_b_name: string | null;
   created_at: string;
   control_point_set: ControlPointSetResponse | null;
   team_clusters: TeamClusterResponse[];
   timeline_path: string | null;
   quality_report_path: string | null;
+  video_filename: string | null;
 }
 
 export interface ControlPointIn {
@@ -73,11 +78,57 @@ export interface TeamClusterResponse {
 export interface AnalysisStatusResponse {
   status: GameStatus;
   progress_pct: number;
+  current_step: string;
   errors: string[];
-  quality_report: Record<string, unknown> | null;
 }
 
 export interface ExtractionStatusResponse {
   extraction_status: 'IDLE' | 'RUNNING' | 'DONE' | 'ERROR';
   extraction_progress_pct: number;
+}
+
+// --- Timeline / Report ---
+
+export interface BoundingBox {
+  x_min: number;
+  y_min: number;
+  x_max: number;
+  y_max: number;
+}
+
+export interface CourtPos {
+  x_m: number;
+  y_m: number;
+}
+
+export interface TrackRecord {
+  track_id: number;
+  frame_idx: number;
+  timestamp_ms: number;
+  bbox: BoundingBox;
+  court_pos: CourtPos;
+  confidence: number;
+  track_state: string;
+  detection_class: string;
+  velocity_ms: number;
+  acceleration_ms2: number;
+  heading_deg: number;
+  is_stationary: boolean;
+}
+
+export interface ProximityRecord {
+  track_id_a: number;
+  track_id_b: number;
+  frame_idx: number;
+  timestamp_ms: number;
+  distance_m: number;
+}
+
+export interface TimelineResponse {
+  video_path: string;
+  processed_at: string;
+  fps: number;
+  total_frames: number;
+  records: TrackRecord[];
+  proximity_records: ProximityRecord[];
 }

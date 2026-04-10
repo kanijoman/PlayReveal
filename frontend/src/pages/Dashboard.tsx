@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { listGames, deleteGame } from '../api/games';
@@ -17,9 +18,11 @@ const STATUS_BADGE: Record<string, string> = {
 function GameRow({ game }: { game: GameResponse }) {
   const t = useT();
   const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
   const { mutate: remove } = useMutation({
     mutationFn: () => deleteGame(game.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['games'] }),
+    onError: (err: Error) => setError(err.message),
   });
 
   const statusLabel: Record<string, string> = {
@@ -32,12 +35,16 @@ function GameRow({ game }: { game: GameResponse }) {
     FAILED: t.statusFailed,
   };
 
+  const teamNames = [game.team_a_name, game.team_b_name].filter(Boolean).join(' vs ');
+
   return (
     <tr className="border-b border-gray-700">
       <td className="py-2 px-3">
         <Link to={`/games/${game.id}`} className="text-blue-400 hover:underline">
           {game.name}
         </Link>
+        {teamNames && <p className="text-xs text-gray-500 mt-0.5">{teamNames}</p>}
+        {error && <p className="text-xs text-red-400 mt-0.5">{error}</p>}
       </td>
       <td className="py-2 px-3">
         <span className={`rounded px-2 py-0.5 text-xs text-white ${STATUS_BADGE[game.status] ?? 'bg-gray-600'}`}>

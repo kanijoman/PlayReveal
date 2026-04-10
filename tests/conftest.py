@@ -235,19 +235,23 @@ def api_client(sample_config: Phase1Config, tmp_path: Path):
             s.close()
 
     app.dependency_overrides[db_session] = _override_db
-    # Background tasks in teams.py create their own SessionLocal instances that
-    # bypass FastAPI's dependency injection.  Redirect these to the test DB so
-    # that background-task writes land in the same isolated database.
+    # Background tasks in teams.py and analysis.py create their own SessionLocal
+    # instances that bypass FastAPI's dependency injection.  Redirect these to
+    # the test DB so that background-task writes land in the same isolated DB.
     import playreveal.api.routers.teams as _teams_module
-    _orig_session_local = _teams_module.SessionLocal
+    import playreveal.db.session as _db_session_module
+    _orig_session_local_teams = _teams_module.SessionLocal
+    _orig_session_local_global = _db_session_module.SessionLocal
     _teams_module.SessionLocal = _session_factory
+    _db_session_module.SessionLocal = _session_factory
 
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
     yield client
 
     asyncio.get_event_loop().run_until_complete(client.aclose())
-    _teams_module.SessionLocal = _orig_session_local
+    _teams_module.SessionLocal = _orig_session_local_teams
+    _db_session_module.SessionLocal = _orig_session_local_global
     app.dependency_overrides.pop(db_session, None)
     Base.metadata.drop_all(bind=test_engine)
     test_engine.dispose()

@@ -1,16 +1,20 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getTeams, extractTeams, assignTeams, getExtractionStatus } from '../api/games';
+import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtractionStatus } from '../api/games';
 import type { TeamLabel, TeamClusterResponse } from '../api/types';
 import { useT } from '../i18n';
 
 const LABEL_OPTIONS: TeamLabel[] = ['TEAM_A', 'TEAM_B', 'REFEREE', 'OTHER'];
 
-function labelMap(t: ReturnType<typeof useT>): Record<TeamLabel, string> {
+function labelMap(
+  t: ReturnType<typeof useT>,
+  teamAName?: string | null,
+  teamBName?: string | null,
+): Record<TeamLabel, string> {
   return {
-    TEAM_A: t.labelTeamA,
-    TEAM_B: t.labelTeamB,
+    TEAM_A: teamAName || t.labelTeamA,
+    TEAM_B: teamBName || t.labelTeamB,
     REFEREE: t.labelReferee,
     OTHER: t.labelOther,
   };
@@ -32,6 +36,12 @@ export default function TeamAssign() {
   const [assignments, setAssignments] = useState<Record<number, TeamLabel>>({});
   const [error, setError] = useState<string | null>(null);
   const [pollingActive, setPollingActive] = useState(false);
+
+  const { data: game } = useQuery({
+    queryKey: ['games', id],
+    queryFn: () => getGame(id!),
+    enabled: !!id,
+  });
 
   const { data: clusters, isLoading } = useQuery({
     queryKey: ['teams', id],
@@ -78,6 +88,12 @@ export default function TeamAssign() {
     onError: (err: Error) => setError(err.message),
   });
 
+  const { mutate: cancel } = useMutation({
+    mutationFn: () => cancelExtraction(id!),
+    onSuccess: () => setPollingActive(false),
+    onError: (err: Error) => setError(err.message),
+  });
+
   const { mutate: assign, isPending: assigning } = useMutation({
     mutationFn: () => {
       const list = Object.entries(assignments).map(([idx, label]) => ({
@@ -116,7 +132,15 @@ export default function TeamAssign() {
                   style={{ width: `${extractionStatus?.extraction_progress_pct ?? 0}%` }}
                 />
               </div>
-              <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
+              <div className="flex items-center gap-3">
+                <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
+                <button
+                  onClick={() => cancel()}
+                  className="text-xs text-red-400 hover:text-red-300 underline"
+                >
+                  {t.cancelExtraction}
+                </button>
+              </div>
             </div>
           ) : (
             <button
@@ -150,7 +174,7 @@ export default function TeamAssign() {
               >
                 <option value="" disabled>{t.assignPlaceholder}</option>
                 {LABEL_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>{labelMap(t)[opt]}</option>
+                  <option key={opt} value={opt}>{labelMap(t, game?.team_a_name, game?.team_b_name)[opt]}</option>
                 ))}
               </select>
             </div>
@@ -167,7 +191,15 @@ export default function TeamAssign() {
                   style={{ width: `${extractionStatus?.extraction_progress_pct ?? 0}%` }}
                 />
               </div>
-              <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
+              <div className="flex items-center gap-3">
+                <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
+                <button
+                  onClick={() => cancel()}
+                  className="text-xs text-red-400 hover:text-red-300 underline"
+                >
+                  {t.cancelExtraction}
+                </button>
+              </div>
             </div>
           )}
 

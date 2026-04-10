@@ -10,6 +10,23 @@ from pathlib import Path
 from pydantic import BaseModel, Field, field_validator
 
 
+def _auto_device() -> str:
+    """Return the best available compute device: 'cuda' > 'mps' > 'cpu'.
+
+    Imports torch lazily so missing torch doesn't crash config load.
+    """
+    try:
+        import torch  # noqa: PLC0415
+
+        if torch.cuda.is_available():
+            return "cuda"
+        if torch.backends.mps.is_available():
+            return "mps"
+    except ImportError:
+        pass
+    return "cpu"
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -17,7 +34,7 @@ class Phase1Config(BaseModel):
 
     # --- Model ---
     model_path: Path = Path("models/basketball.pt")
-    device: str = "cpu"
+    device: str = Field(default_factory=_auto_device)
     confidence_threshold: float = Field(0.45, ge=0.0, le=1.0)
 
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
