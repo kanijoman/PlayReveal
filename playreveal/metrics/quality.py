@@ -67,7 +67,10 @@ class VideoQualityAnalyzer:
                 lost_track_ratio=0.0,
             )
 
-        player_records = [r for r in records if r.detection_class == DetectionClass.PLAYER]
+        player_records = [
+            r for r in records
+            if r.detection_class == DetectionClass.PLAYER and r.is_in_court
+        ]
         frames_with_records: Counter[int] = Counter(r.frame_idx for r in player_records)
         frames_below = sum(
             1 for c in frames_with_records.values() if c < config.min_players_per_frame

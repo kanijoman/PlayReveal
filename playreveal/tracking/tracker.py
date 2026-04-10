@@ -17,9 +17,10 @@ from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
 
 @dataclass(frozen=True)
 class TrackerConfig:
-    max_age: int = 30
+    max_age: int = 60
     min_hits: int = 3
-    iou_threshold: float = 0.3
+    iou_threshold: float = 0.4
+    track_activation_threshold: float = 0.45
 
 
 class MultiObjectTracker:
@@ -28,7 +29,7 @@ class MultiObjectTracker:
     def __init__(self, config: TrackerConfig = TrackerConfig()) -> None:
         self._config = config
         self._tracker = sv.ByteTrack(
-            track_activation_threshold=0.25,
+            track_activation_threshold=config.track_activation_threshold,
             lost_track_buffer=config.max_age,
             minimum_matching_threshold=config.iou_threshold,
             frame_rate=25,
@@ -40,7 +41,7 @@ class MultiObjectTracker:
     def reset(self) -> None:
         """Reset tracker state. Call at the start of each new video."""
         self._tracker = sv.ByteTrack(
-            track_activation_threshold=0.25,
+            track_activation_threshold=self._config.track_activation_threshold,
             lost_track_buffer=self._config.max_age,
             minimum_matching_threshold=self._config.iou_threshold,
             frame_rate=25,

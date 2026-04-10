@@ -47,9 +47,10 @@ class Phase1Config(BaseModel):
     target_frame_size: tuple[int, int] = (1280, 720)
 
     # --- Tracking ---
-    tracker_max_age: int = Field(30, gt=0)
+    tracker_max_age: int = Field(60, gt=0)
     tracker_min_hits: int = Field(3, gt=0)
-    tracker_iou_threshold: float = Field(0.3, ge=0.0, le=1.0)
+    tracker_iou_threshold: float = Field(0.4, ge=0.0, le=1.0)
+    track_activation_threshold: float = Field(0.45, ge=0.0, le=1.0)
     max_lost_frames: int = Field(30, gt=0)
 
     # --- Court calibration ---
@@ -64,6 +65,9 @@ class Phase1Config(BaseModel):
     stationary_threshold_ms: float = Field(0.3, ge=0.0)
     proximity_max_distance_m: float = Field(4.0, gt=0.0)
     min_stationary_frames: int = Field(8, gt=0)
+
+    # --- Tracking quality ---
+    min_track_frames: int = Field(10, gt=0)
 
     # --- Team identification ---
     color_sample_frames: int = Field(150, gt=0)

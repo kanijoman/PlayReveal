@@ -42,6 +42,9 @@ class EnrichedTrackRecord(BaseModel):
     acceleration_ms2: float
     heading_deg: float
     is_stationary: bool
+    # True when court_pos is within FIBA court bounds (or no homography available).
+    # Out-of-court records are kept in the timeline for Ola 3 event detection.
+    is_in_court: bool = True
 
 
 class ProximityRecord(BaseModel):
@@ -89,6 +92,7 @@ class GameTimeline(BaseModel):
                     "acceleration_ms2": r.acceleration_ms2,
                     "heading_deg": r.heading_deg,
                     "is_stationary": r.is_stationary,
+                    "is_in_court": r.is_in_court,
                     "confidence": r.confidence,
                     "track_state": r.track_state.value,
                     "detection_class": r.detection_class.value,

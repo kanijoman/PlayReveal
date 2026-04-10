@@ -29,6 +29,113 @@ from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 logger = logging.getLogger(__name__)
 
 
+def interpolate_ball_positions(
+    records: list[EnrichedTrackRecord],
+    fps: float,
+    max_velocity_m_per_s: float = 20.0,
+    max_gap_frames: int = 60,
+) -> list[EnrichedTrackRecord]:
+    """Return *records* extended with synthetic BALL entries for frames between detections.
+
+    For each consecutive pair of real BALL detections the gap is filled with
+    linearly-interpolated court positions, provided:
+      • the gap is ≤ *max_gap_frames*
+      • the implied velocity is ≤ *max_velocity_m_per_s*
+
+    The function is pure — it never mutates the input list.
+    """
+    import math
+
+    import pandas as pd
+
+    from playreveal.court.models import CourtPoint
+    from playreveal.detection.models import DetectionClass
+    from playreveal.tracking.models import TrackState
+
+    ball_records = sorted(
+        (r for r in records if r.detection_class == DetectionClass.BALL),
+        key=lambda r: r.frame_idx,
+    )
+    if len(ball_records) < 2:
+        return records
+
+    all_frame_indices = sorted({r.frame_idx for r in records})
+    existing_ball_frames = {r.frame_idx for r in ball_records}
+
+    x_series = pd.Series({r.frame_idx: r.court_pos.x_m for r in ball_records})
+    y_series = pd.Series({r.frame_idx: r.court_pos.y_m for r in ball_records})
+    x_interp = x_series.reindex(all_frame_indices).interpolate(method="linear")
+    y_interp = y_series.reindex(all_frame_indices).interpolate(method="linear")
+
+    synthetic: list[EnrichedTrackRecord] = []
+    for i in range(len(ball_records) - 1):
+        anchor = ball_records[i]
+        next_det = ball_records[i + 1]
+        gap = next_det.frame_idx - anchor.frame_idx
+        if gap > max_gap_frames:
+            continue
+        dist_m = math.hypot(
+            next_det.court_pos.x_m - anchor.court_pos.x_m,
+            next_det.court_pos.y_m - anchor.court_pos.y_m,
+        )
+        dt_s = gap / fps
+        if dt_s > 0 and dist_m / dt_s > max_velocity_m_per_s:
+            continue
+        for fi in range(anchor.frame_idx + 1, next_det.frame_idx):
+            if fi not in all_frame_indices or fi in existing_ball_frames:
+                continue
+            x_val = x_interp.get(fi)
+            y_val = y_interp.get(fi)
+            if x_val is None or y_val is None or pd.isna(x_val) or pd.isna(y_val):
+                continue
+            synthetic.append(
+                EnrichedTrackRecord(
+                    track_id=anchor.track_id,
+                    frame_idx=fi,
+                    timestamp_ms=fi * (1000.0 / fps),
+                    bbox=anchor.bbox,
+                    court_pos=CourtPoint(x_m=float(x_val), y_m=float(y_val)),
+                    confidence=0.5,
+                    track_state=TrackState.CONFIRMED,
+                    detection_class=DetectionClass.BALL,
+                    velocity_ms=dist_m / dt_s if dt_s > 0 else 0.0,
+                    acceleration_ms2=0.0,
+                    heading_deg=0.0,
+                    is_stationary=False,
+                    is_in_court=True,
+                )
+            )
+
+    return records + synthetic
+
+
+def _compute_is_in_court(court_pos: "CourtPoint", has_homography: bool) -> bool:  # noqa: F821
+    """Return True if *court_pos* lies within FIBA court bounds, or if no
+    homography is available (so all records default to in-court)."""
+    from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+
+    if not has_homography:
+        return True
+    return (
+        0.0 <= court_pos.x_m <= COURT_LENGTH_M
+        and 0.0 <= court_pos.y_m <= COURT_WIDTH_M
+    )
+
+
+def filter_short_tracks(
+    records: list[EnrichedTrackRecord], min_track_frames: int
+) -> list[EnrichedTrackRecord]:
+    """Return *records* with tracks appearing fewer than *min_track_frames*
+    times removed. Pure function — the input list is never mutated."""
+    if min_track_frames <= 0:
+        return records
+    from collections import Counter
+
+    counts: Counter[int] = Counter(r.track_id for r in records)
+    keep = {tid for tid, n in counts.items() if n >= min_track_frames}
+    return [r for r in records if r.track_id in keep]
+
+
 class Phase1Result(BaseModel):
     success: bool
     quality_report: QualityReport | None = None
@@ -96,6 +203,7 @@ class Phase1Pipeline:
 
                     court_pos = CourtPoint(x_m=0.0, y_m=0.0)
 
+                in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
                 signal = derivator.update(snap.track_id, frame.index, court_pos)
                 records.append(
                     EnrichedTrackRecord(
@@ -111,6 +219,7 @@ class Phase1Pipeline:
                         acceleration_ms2=signal.acceleration_ms2,
                         heading_deg=signal.heading_deg,
                         is_stationary=signal.is_stationary,
+                        is_in_court=in_court,
                     )
                 )
 
@@ -127,6 +236,9 @@ class Phase1Pipeline:
                 _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
 
         _cb(82.0, "Calculando señales")
+
+        records = interpolate_ball_positions(records, fps=reader.metadata.fps)
+        records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
 
         timeline = GameTimeline(
             video_path=str(video_path),
@@ -192,6 +304,7 @@ class Phase1Pipeline:
                 max_age=cfg.tracker_max_age,
                 min_hits=cfg.tracker_min_hits,
                 iou_threshold=cfg.tracker_iou_threshold,
+                track_activation_threshold=cfg.track_activation_threshold,
             )
         )
         derivator = SignalDerivator(

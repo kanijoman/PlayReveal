@@ -40,6 +40,19 @@ def test_pipeline_smoke_real_video(sample_config) -> None:
     report = result.quality_report
     # A real game video should have detections in at least 30% of frames
     assert report.avg_detections_per_frame >= 0.0  # bare minimum: no crash
+    # TRACK-01: when the ball is detected in ≥2 frames, interpolation must bring
+    # ball_visibility_ratio to ≥ 50%.  If the model finds no ball at all we skip
+    # (interpolation has no anchor points to work from).
+    if report.ball_visibility_ratio > 0.0:
+        assert report.ball_visibility_ratio >= 0.50, (
+            f"ball_visibility_ratio={report.ball_visibility_ratio:.2%} — "
+            "interpolation should lift this above 50% when ball detections exist"
+        )
+    # TRACK-02: tuned thresholds must keep ID switches below baseline (191)
+    assert report.track_id_switch_count < 115, (
+        f"track_id_switch_count={report.track_id_switch_count} — "
+        "tuned ByteTrack thresholds should reduce switches by ≥40% vs baseline 191"
+    )
 
 
 def test_video_reader_smoke_real_video() -> None:

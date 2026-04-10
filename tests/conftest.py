@@ -172,6 +172,7 @@ def sample_config(tmp_path: Path) -> Phase1Config:
         output_dir=tmp_path,
         color_sample_frames=10,
         target_fps=5.0,
+        min_track_frames=1,  # synthetic tests produce very short tracks
     )
     set_config(cfg)
     return cfg

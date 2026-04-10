@@ -1722,3 +1722,551 @@ class TestCalibrationProfilesCRUD:
             assert resp.status_code == 404, resp.text
 
         asyncio.get_event_loop().run_until_complete(_run())
+
+# ---------------------------------------------------------------------------
+# TRACK-02 — ByteTrack threshold tuning
+#
+# Symptom: track_activation_threshold=0.25 created many noisy tentative
+#   tracks; lost_track_buffer=30 (1.2 s) was too short to re-link after
+#   occlusions; minimum_matching_threshold=0.3 caused spurious re-assignments.
+#   Together they produced ~191 ID switches per 157-frame clip.
+#
+# Fix: raised thresholds in Phase1Config and wired them through TrackerConfig
+#   into sv.ByteTrack so every pipeline run uses the tuned values by default.
+#   track_activation_threshold: 0.25 → 0.45
+#   tracker_max_age (lost_track_buffer): 30 → 60
+#   tracker_iou_threshold (minimum_matching_threshold): 0.3 → 0.4
+# ---------------------------------------------------------------------------
+
+
+class TestByteTrackThresholdTuning:
+    """TRACK-02: tuned ByteTrack thresholds must be encoded in Phase1Config and
+    passed through to sv.ByteTrack by MultiObjectTracker."""
+
+    def test_track_activation_threshold_default_is_45pct(self) -> None:
+        """Phase1Config must expose track_activation_threshold defaulting to 0.45."""
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config()
+        assert hasattr(cfg, "track_activation_threshold"), (
+            "Phase1Config is missing field 'track_activation_threshold'"
+        )
+        assert cfg.track_activation_threshold == 0.45, (
+            f"Expected 0.45, got {cfg.track_activation_threshold}"
+        )
+
+    def test_lost_track_buffer_default_is_60_frames(self) -> None:
+        """tracker_max_age (used as lost_track_buffer) must default to 60."""
+        from playreveal.config import Phase1Config
+
+        assert Phase1Config().tracker_max_age == 60, (
+            f"Expected 60, got {Phase1Config().tracker_max_age}"
+        )
+
+    def test_minimum_matching_threshold_default_is_40pct(self) -> None:
+        """tracker_iou_threshold (used as minimum_matching_threshold) must default to 0.4."""
+        from playreveal.config import Phase1Config
+
+        assert Phase1Config().tracker_iou_threshold == 0.4, (
+            f"Expected 0.4, got {Phase1Config().tracker_iou_threshold}"
+        )
+
+    def test_tracker_config_has_activation_threshold_field(self) -> None:
+        """TrackerConfig must include track_activation_threshold so the value
+        flows from Phase1Config through to sv.ByteTrack."""
+        from playreveal.tracking.tracker import TrackerConfig
+
+        tc = TrackerConfig()
+        assert hasattr(tc, "track_activation_threshold"), (
+            "TrackerConfig is missing field 'track_activation_threshold'"
+        )
+        assert tc.track_activation_threshold == 0.45
+
+    def test_bytetrack_instantiated_with_tuned_activation_threshold(self) -> None:
+        """MultiObjectTracker must create sv.ByteTrack with the configured
+        track_activation_threshold, not the hardcoded 0.25."""
+        from unittest.mock import MagicMock, patch
+
+        from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
+
+        with patch("playreveal.tracking.tracker.sv.ByteTrack") as mock_bt:
+            mock_bt.return_value = MagicMock()
+            MultiObjectTracker(TrackerConfig(track_activation_threshold=0.45))
+            call_kwargs = mock_bt.call_args.kwargs
+            assert call_kwargs.get("track_activation_threshold") == 0.45, (
+                f"sv.ByteTrack was called with {call_kwargs}, expected "
+                "track_activation_threshold=0.45"
+            )
+
+
+# ---------------------------------------------------------------------------
+# TRACK-01 — Ball position interpolation
+#
+# Symptom: ball_visibility_ratio was ~1.27% because YOLO rarely detected
+#   the ball, leaving it absent in 98%+ of frames.
+#
+# Fix: added interpolate_ball_positions() as a pure module-level function in
+#   phase1.py. After the main detection loop it linearly fills positions for
+#   frames between consecutive ball detections where:
+#     • the gap is ≤ max_gap_frames (default 60)
+#     • the implied velocity is ≤ max_velocity_m_per_s (default 20 m/s)
+#   Synthetic EnrichedTrackRecord entries are appended to the records list
+#   so VideoQualityAnalyzer counts them in ball_visibility_ratio.
+# ---------------------------------------------------------------------------
+
+
+class TestBallPositionInterpolation:
+    """TRACK-01: interpolate_ball_positions must fill gaps between detected
+    ball positions and raise ball_visibility_ratio to ≥ 50%."""
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _make_bbox() -> "BoundingBox":  # noqa: F821
+        from playreveal.detection.models import BoundingBox
+
+        return BoundingBox(x_min=600.0, y_min=300.0, x_max=640.0, y_max=340.0)
+
+    @staticmethod
+    def _make_player_record(frame_idx: int) -> "EnrichedTrackRecord":  # noqa: F821
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        return EnrichedTrackRecord(
+            track_id=1,
+            frame_idx=frame_idx,
+            timestamp_ms=frame_idx * 40.0,
+            bbox=BoundingBox(x_min=100.0, y_min=100.0, x_max=160.0, y_max=220.0),
+            court_pos=CourtPoint(x_m=5.0, y_m=5.0),
+            confidence=0.9,
+            track_state=TrackState.CONFIRMED,
+            detection_class=DetectionClass.PLAYER,
+            velocity_ms=0.5,
+            acceleration_ms2=0.0,
+            heading_deg=0.0,
+            is_stationary=False,
+        )
+
+    @staticmethod
+    def _make_ball_record(
+        frame_idx: int, x_m: float, y_m: float, track_id: int = 99
+    ) -> "EnrichedTrackRecord":  # noqa: F821
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        return EnrichedTrackRecord(
+            track_id=track_id,
+            frame_idx=frame_idx,
+            timestamp_ms=frame_idx * 40.0,
+            bbox=BoundingBox(x_min=600.0, y_min=300.0, x_max=640.0, y_max=340.0),
+            court_pos=CourtPoint(x_m=x_m, y_m=y_m),
+            confidence=0.8,
+            track_state=TrackState.CONFIRMED,
+            detection_class=DetectionClass.BALL,
+            velocity_ms=1.0,
+            acceleration_ms2=0.0,
+            heading_deg=0.0,
+            is_stationary=False,
+        )
+
+    def _build_timeline(
+        self,
+        n_frames: int,
+        ball_detections: list[tuple[int, float, float]],
+        fps: float = 25.0,
+    ) -> "GameTimeline":  # noqa: F821
+        from datetime import UTC, datetime
+
+        from playreveal.export.models import GameTimeline
+
+        records = [self._make_player_record(fi) for fi in range(n_frames)]
+        for fi, x_m, y_m in ball_detections:
+            records.append(self._make_ball_record(fi, x_m, y_m))
+        return GameTimeline(
+            video_path="synthetic.mp4",
+            processed_at=datetime.now(UTC),
+            fps=fps,
+            total_frames=n_frames,
+            records=records,
+            proximity_records=[],
+        )
+
+    # ------------------------------------------------------------------
+    # Tests
+    # ------------------------------------------------------------------
+
+    def test_function_is_importable(self) -> None:
+        """interpolate_ball_positions must be a public module-level function."""
+        from playreveal.pipeline.phase1 import interpolate_ball_positions  # noqa: F401
+
+    def test_no_ball_records_returns_unchanged(self) -> None:
+        """When there are no BALL records the original list is returned unchanged."""
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        timeline = self._build_timeline(n_frames=50, ball_detections=[])
+        result = interpolate_ball_positions(timeline.records, fps=25.0)
+        assert result == timeline.records
+
+    def test_single_ball_record_returns_unchanged(self) -> None:
+        """With fewer than 2 ball detections interpolation has no anchor; list unchanged."""
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        timeline = self._build_timeline(n_frames=50, ball_detections=[(10, 5.0, 5.0)])
+        original_len = len(timeline.records)
+        result = interpolate_ball_positions(timeline.records, fps=25.0)
+        assert len(result) == original_len
+
+    def test_interpolated_records_are_ball_class(self) -> None:
+        """All records added by interpolation must have detection_class == BALL."""
+        from playreveal.detection.models import DetectionClass
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        timeline = self._build_timeline(
+            n_frames=100,
+            ball_detections=[(0, 0.0, 0.0), (50, 10.0, 5.0)],
+        )
+        original_ids = {id(r) for r in timeline.records}
+        result = interpolate_ball_positions(timeline.records, fps=25.0)
+        added = [r for r in result if id(r) not in original_ids]
+        assert len(added) > 0, "Interpolation should have added synthetic records"
+        assert all(r.detection_class == DetectionClass.BALL for r in added), (
+            "All interpolated records must have detection_class == BALL"
+        )
+
+    def test_ball_visibility_reaches_50pct(self) -> None:
+        """After interpolation VideoQualityAnalyzer must report ball_visibility_ratio >= 0.50.
+
+        Setup: 100 frames, BALL detected at frames 0 and 50 only (2% visibility).
+        Gap = 50 frames; velocity = ~11.2 m / 2 s = 5.6 m/s < 20 m/s limit.
+        Interpolation must fill frames 1–49 (49 synthetic records) → 51/100 = 51%.
+        """
+        from playreveal.config import Phase1Config
+        from playreveal.metrics.quality import VideoQualityAnalyzer
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        timeline = self._build_timeline(
+            n_frames=100,
+            ball_detections=[(0, 0.0, 0.0), (50, 10.0, 5.0)],
+        )
+        enriched = interpolate_ball_positions(timeline.records, fps=25.0)
+
+        from datetime import UTC, datetime
+
+        from playreveal.export.models import GameTimeline
+
+        enriched_timeline = GameTimeline(
+            video_path=timeline.video_path,
+            processed_at=datetime.now(UTC),
+            fps=timeline.fps,
+            total_frames=timeline.total_frames,
+            records=enriched,
+            proximity_records=[],
+        )
+        report = VideoQualityAnalyzer().analyze(enriched_timeline, Phase1Config())
+        assert report.ball_visibility_ratio >= 0.50, (
+            f"ball_visibility_ratio={report.ball_visibility_ratio:.2%} is below 0.50 "
+            "after interpolation with 50-frame gap at 5.6 m/s"
+        )
+
+    def test_fast_ball_gap_is_skipped(self) -> None:
+        """A gap where implied velocity exceeds max_velocity_m_per_s must not be interpolated."""
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        # ball at (0,0) frame 0 → (100,0) frame 1 → speed = 100/(1/25) = 2500 m/s → skip
+        timeline = self._build_timeline(
+            n_frames=50,
+            ball_detections=[(0, 0.0, 0.0), (1, 100.0, 0.0)],
+        )
+        original_len = len(timeline.records)
+        result = interpolate_ball_positions(timeline.records, fps=25.0, max_velocity_m_per_s=20.0)
+        assert len(result) == original_len, (
+            "No records should be added when implied velocity exceeds the limit"
+        )
+
+    def test_gap_exceeding_max_gap_frames_is_skipped(self) -> None:
+        """Gaps larger than max_gap_frames must not be interpolated."""
+        from playreveal.pipeline.phase1 import interpolate_ball_positions
+
+        timeline = self._build_timeline(
+            n_frames=200,
+            ball_detections=[(0, 0.0, 0.0), (150, 5.0, 0.0)],  # 150-frame gap
+        )
+        original_len = len(timeline.records)
+        result = interpolate_ball_positions(
+            timeline.records, fps=25.0, max_gap_frames=60
+        )
+        assert len(result) == original_len, (
+            "No records should be added for gaps > max_gap_frames"
+        )
+
+
+# ---------------------------------------------------------------------------
+# DETECT-01 — Court-boundary marking
+#
+# Symptom: tracks originating from spectators, bench players and coaches
+#   contaminate quality metrics and team colour clustering because
+#   EnrichedTrackRecord contained no information about whether a detection
+#   was physically inside the playing area.
+#
+# Fix: added is_in_court: bool to EnrichedTrackRecord. When a homography
+#   transformer is available the field is set by comparing court_pos against
+#   COURT_LENGTH_M × COURT_WIDTH_M. Without a homography it defaults to True
+#   so as not to discard data. VideoQualityAnalyzer uses only in-court player
+#   records for avg_detections_per_frame and track_id_switch_count metrics.
+#   The full record (including out-of-court) is preserved in the timeline so
+#   Ola 3 can detect "out-of-bounds" events.
+# ---------------------------------------------------------------------------
+
+
+class TestCourtBoundaryMarking:
+    """DETECT-01: is_in_court must be set correctly and used by QualityAnalyzer."""
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _make_record(
+        frame_idx: int,
+        x_m: float,
+        y_m: float,
+        track_id: int = 1,
+        is_in_court: bool = True,
+    ) -> "EnrichedTrackRecord":  # noqa: F821
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        return EnrichedTrackRecord(
+            track_id=track_id,
+            frame_idx=frame_idx,
+            timestamp_ms=frame_idx * 40.0,
+            bbox=BoundingBox(x_min=100.0, y_min=100.0, x_max=160.0, y_max=220.0),
+            court_pos=CourtPoint(x_m=x_m, y_m=y_m),
+            confidence=0.9,
+            track_state=TrackState.CONFIRMED,
+            detection_class=DetectionClass.PLAYER,
+            velocity_ms=0.5,
+            acceleration_ms2=0.0,
+            heading_deg=0.0,
+            is_stationary=False,
+            is_in_court=is_in_court,
+        )
+
+    def _make_timeline(
+        self, records: list, n_frames: int = 50
+    ) -> "GameTimeline":  # noqa: F821
+        from datetime import UTC, datetime
+
+        from playreveal.export.models import GameTimeline
+
+        return GameTimeline(
+            video_path="synthetic.mp4",
+            processed_at=datetime.now(UTC),
+            fps=25.0,
+            total_frames=n_frames,
+            records=records,
+            proximity_records=[],
+        )
+
+    # ------------------------------------------------------------------
+    # Field existence tests
+    # ------------------------------------------------------------------
+
+    def test_enriched_track_record_has_is_in_court_field(self) -> None:
+        """EnrichedTrackRecord must have an is_in_court boolean field."""
+        from playreveal.export.models import EnrichedTrackRecord
+        import inspect
+
+        fields = EnrichedTrackRecord.model_fields
+        assert "is_in_court" in fields, (
+            "EnrichedTrackRecord is missing field 'is_in_court'"
+        )
+
+    def test_is_in_court_defaults_to_true(self) -> None:
+        """When no homography is available is_in_court must default to True
+        so no data is discarded silently."""
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        record = EnrichedTrackRecord(
+            track_id=1, frame_idx=0, timestamp_ms=0.0,
+            bbox=BoundingBox(x_min=0.0, y_min=0.0, x_max=60.0, y_max=120.0),
+            court_pos=CourtPoint(x_m=0.0, y_m=0.0),
+            confidence=0.9, track_state=TrackState.CONFIRMED,
+            detection_class=DetectionClass.PLAYER,
+            velocity_ms=0.0, acceleration_ms2=0.0, heading_deg=0.0,
+            is_stationary=False,
+        )
+        assert record.is_in_court is True
+
+    # ------------------------------------------------------------------
+    # Quality analyzer uses only in-court records for metrics
+    # ------------------------------------------------------------------
+
+    def test_out_of_court_players_excluded_from_avg_detections(self) -> None:
+        """avg_detections_per_frame must count only is_in_court=True player records."""
+        from playreveal.config import Phase1Config
+        from playreveal.metrics.quality import VideoQualityAnalyzer
+
+        # 1 in-court + 1 out-of-court player per frame, 10 frames
+        records = []
+        for fi in range(10):
+            records.append(self._make_record(fi, x_m=5.0, y_m=5.0, track_id=1, is_in_court=True))
+            records.append(self._make_record(fi, x_m=-5.0, y_m=20.0, track_id=2, is_in_court=False))
+
+        timeline = self._make_timeline(records, n_frames=10)
+        report = VideoQualityAnalyzer().analyze(timeline, Phase1Config())
+        assert report.avg_detections_per_frame == 1.0, (
+            f"Expected 1.0 (only in-court players), got {report.avg_detections_per_frame}"
+        )
+
+    def test_out_of_court_records_preserved_in_timeline(self) -> None:
+        """Out-of-court records must remain in timeline.records (needed for
+        Ola 3 out-of-bounds event detection)."""
+        from playreveal.config import Phase1Config
+        from playreveal.metrics.quality import VideoQualityAnalyzer
+
+        records = [
+            self._make_record(0, x_m=5.0, y_m=5.0, is_in_court=True),
+            self._make_record(0, x_m=-3.0, y_m=20.0, is_in_court=False),
+        ]
+        timeline = self._make_timeline(records, n_frames=1)
+        # Analyzer must not mutate the timeline
+        VideoQualityAnalyzer().analyze(timeline, Phase1Config())
+        assert len(timeline.records) == 2, (
+            "VideoQualityAnalyzer must not remove out-of-court records from timeline"
+        )
+
+    def test_id_switches_counted_only_for_in_court_players(self) -> None:
+        """track_id_switch_count must ignore out-of-court tracks to avoid
+        inflating the metric with audience/bench churn."""
+        from playreveal.config import Phase1Config
+        from playreveal.metrics.quality import VideoQualityAnalyzer
+
+        # Two frames: track 1 in-court both, track 2 out-of-court flips to track 3 out-of-court
+        records = [
+            self._make_record(0, x_m=5.0, y_m=5.0, track_id=1, is_in_court=True),
+            self._make_record(0, x_m=-2.0, y_m=20.0, track_id=2, is_in_court=False),
+            self._make_record(1, x_m=5.5, y_m=5.0, track_id=1, is_in_court=True),
+            self._make_record(1, x_m=-2.0, y_m=20.0, track_id=3, is_in_court=False),  # "switch" outside
+        ]
+        timeline = self._make_timeline(records, n_frames=2)
+        report = VideoQualityAnalyzer().analyze(timeline, Phase1Config())
+        assert report.track_id_switch_count == 0, (
+            f"Expected 0 switches (only in-court tracks), got {report.track_id_switch_count}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# DETECT-02 — Minimum track length filter
+#
+# Symptom: tracks with very few appearances (< min_track_frames) are almost
+#   always noise: a person walking past the camera, a reflection, or an
+#   audience member briefly entering the frame. These inflate id switch counts
+#   and corrupt team colour clustering.
+#
+# Fix: added min_track_frames: int = 10 to Phase1Config. After the detection
+#   loop the pipeline excludes track_ids whose total frame count is below the
+#   threshold before building the GameTimeline.
+# ---------------------------------------------------------------------------
+
+
+class TestMinTrackLengthFilter:
+    """DETECT-02: tracks shorter than min_track_frames must be removed from
+    the timeline before quality analysis and export."""
+
+    def test_phase1_config_has_min_track_frames_field(self) -> None:
+        """Phase1Config must expose min_track_frames defaulting to 10."""
+        from playreveal.config import Phase1Config
+
+        cfg = Phase1Config()
+        assert hasattr(cfg, "min_track_frames"), (
+            "Phase1Config is missing field 'min_track_frames'"
+        )
+        assert cfg.min_track_frames == 10, (
+            f"Expected default 10, got {cfg.min_track_frames}"
+        )
+
+    def test_filter_short_tracks_removes_below_threshold(self) -> None:
+        """filter_short_tracks() must remove track_ids with fewer than
+        min_track_frames appearances."""
+        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
+            return EnrichedTrackRecord(
+                track_id=tid, frame_idx=fi, timestamp_ms=fi * 40.0,
+                bbox=BoundingBox(x_min=0.0, y_min=0.0, x_max=60.0, y_max=120.0),
+                court_pos=CourtPoint(x_m=5.0, y_m=5.0),
+                confidence=0.9, track_state=TrackState.CONFIRMED,
+                detection_class=DetectionClass.PLAYER,
+                velocity_ms=0.5, acceleration_ms2=0.0, heading_deg=0.0,
+                is_stationary=False, is_in_court=True,
+            )
+
+        # track 1: 15 frames (keep), track 2: 5 frames (discard with min=10)
+        records = [_rec(1, fi) for fi in range(15)] + [_rec(2, fi) for fi in range(5)]
+        result = filter_short_tracks(records, min_track_frames=10)
+
+        track_ids = {r.track_id for r in result}
+        assert 1 in track_ids, "track 1 (15 frames) should be kept"
+        assert 2 not in track_ids, "track 2 (5 frames) should be removed"
+
+    def test_filter_short_tracks_keeps_all_when_threshold_zero(self) -> None:
+        """min_track_frames=0 must keep every track (boundary case)."""
+        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
+            return EnrichedTrackRecord(
+                track_id=tid, frame_idx=fi, timestamp_ms=fi * 40.0,
+                bbox=BoundingBox(x_min=0.0, y_min=0.0, x_max=60.0, y_max=120.0),
+                court_pos=CourtPoint(x_m=5.0, y_m=5.0),
+                confidence=0.9, track_state=TrackState.CONFIRMED,
+                detection_class=DetectionClass.PLAYER,
+                velocity_ms=0.5, acceleration_ms2=0.0, heading_deg=0.0,
+                is_stationary=False, is_in_court=True,
+            )
+
+        records = [_rec(1, fi) for fi in range(2)]
+        result = filter_short_tracks(records, min_track_frames=0)
+        assert len(result) == 2
+
+    def test_filter_preserves_order_and_all_fields(self) -> None:
+        """filter_short_tracks must not mutate records — only remove entire tracks."""
+        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.court.models import CourtPoint
+        from playreveal.detection.models import BoundingBox, DetectionClass
+        from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.tracking.models import TrackState
+
+        def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
+            return EnrichedTrackRecord(
+                track_id=tid, frame_idx=fi, timestamp_ms=fi * 40.0,
+                bbox=BoundingBox(x_min=0.0, y_min=0.0, x_max=60.0, y_max=120.0),
+                court_pos=CourtPoint(x_m=5.0, y_m=5.0),
+                confidence=0.9, track_state=TrackState.CONFIRMED,
+                detection_class=DetectionClass.PLAYER,
+                velocity_ms=0.5, acceleration_ms2=0.0, heading_deg=0.0,
+                is_stationary=False, is_in_court=True,
+            )
+
+        records = [_rec(1, fi) for fi in range(12)]
+        result = filter_short_tracks(records, min_track_frames=10)
+        assert result == records, "No record should be mutated; surviving records must be identical objects"
