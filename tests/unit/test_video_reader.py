@@ -77,3 +77,72 @@ class TestVideoReader:
         from playreveal.ingestion.video_reader import VideoReadError
         with pytest.raises(VideoReadError):
             VideoReader(path=Path("nonexistent_file.mp4"), target_fps=25.0)
+
+
+class TestFramePreprocessor:
+    """FramePreprocessor must resize frames and compute accurate scale factors."""
+
+    def _make_video_frame(self, width: int = 1280, height: int = 720) -> object:
+        from playreveal.ingestion.video_reader import VideoFrame
+
+        return VideoFrame(
+            index=0,
+            timestamp_ms=0.0,
+            bgr=np.zeros((height, width, 3), dtype=np.uint8),
+        )
+
+    def test_process_resizes_to_target(self) -> None:
+        from playreveal.ingestion.preprocessor import FramePreprocessor
+
+        preprocessor = FramePreprocessor(target_size=(640, 360))
+        frame = self._make_video_frame(width=1280, height=720)
+
+        result = preprocessor.process(frame)
+
+        assert result.bgr_resized.shape == (360, 640, 3)
+
+    def test_process_scale_x_is_correct(self) -> None:
+        from playreveal.ingestion.preprocessor import FramePreprocessor
+
+        # source 1280 → target 640: scale_x = 1280/640 = 2.0
+        preprocessor = FramePreprocessor(target_size=(640, 360))
+        frame = self._make_video_frame(width=1280, height=720)
+
+        result = preprocessor.process(frame)
+
+        assert result.scale_x == pytest.approx(2.0)
+
+    def test_process_scale_y_is_correct(self) -> None:
+        from playreveal.ingestion.preprocessor import FramePreprocessor
+
+        # source 720 → target 360: scale_y = 720/360 = 2.0
+        preprocessor = FramePreprocessor(target_size=(640, 360))
+        frame = self._make_video_frame(width=1280, height=720)
+
+        result = preprocessor.process(frame)
+
+        assert result.scale_y == pytest.approx(2.0)
+
+    def test_process_preserves_source_frame(self) -> None:
+        from playreveal.ingestion.preprocessor import FramePreprocessor
+
+        preprocessor = FramePreprocessor(target_size=(640, 360))
+        frame = self._make_video_frame()
+
+        result = preprocessor.process(frame)
+
+        assert result.source_frame is frame
+
+    def test_process_non_standard_aspect_ratio(self) -> None:
+        """Scale factors must be computed independently for x and y."""
+        from playreveal.ingestion.preprocessor import FramePreprocessor
+
+        # source 1920×1080 → target 320×240 (different aspect ratio)
+        preprocessor = FramePreprocessor(target_size=(320, 240))
+        frame = self._make_video_frame(width=1920, height=1080)
+
+        result = preprocessor.process(frame)
+
+        assert result.scale_x == pytest.approx(1920 / 320)
+        assert result.scale_y == pytest.approx(1080 / 240)
+        assert result.bgr_resized.shape == (240, 320, 3)

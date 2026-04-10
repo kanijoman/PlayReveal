@@ -22,8 +22,6 @@
 
 **Objetivo**: producir un fichero `timeline.json` con trayectorias anotadas en coordenadas de cancha por frame, accesible desde la UI end-to-end.
 
-### Flujo de usuario completo
-
 ```
 [NewGame] → upload vídeo + nombre de partida + nombres de equipos
      ↓
@@ -36,125 +34,23 @@
 [Report] → métricas de calidad + timeline + exportar CSV
 ```
 
----
+**Funcionalidades completadas** (API, pipeline, frontend y tests): games CRUD, calibration flow, calibration profiles, team extraction + clustering + assignment, Phase1Pipeline (detection→tracking→signals→export), quality metrics, analysis progress polling, Report page completa (métricas, track browser, video player con seek, CSV export), i18n es/en, team names feature.
 
-### Funcionalidades implementadas ✅
-
-| Área | Detalle |
-|------|---------|
-| `POST /games` | Subida de vídeo, validación MIME, límite 4 GB |
-| `GET /games`, `GET /games/{id}` | Lista y detalle con clusters y calibración |
-| `DELETE /games/{id}` | Borrado de partida |
-| `GET /games/{id}/calibration/frames` | 6 thumbnails distribuidos al 5–95 % |
-| `GET /games/{id}/calibration/frame` | Frame full-res JPEG |
-| `POST /games/{id}/calibration/control-points` | Homografía, preview bird's-eye, error de reproyección |
-| `DELETE /games/{id}/calibration` | Reseteo de calibración |
-| Calibration profiles (bonus) | Guardar/aplicar/borrar perfiles reutilizables |
-| `POST /games/{id}/teams/extract` | Extracción de colores (202 + background task) |
-| `GET /games/{id}/teams/extract-status` | Polling de progreso de extracción |
-| `GET /games/{id}/teams` | Lista de clusters con HSV y thumbnails |
-| `POST /games/{id}/teams/assign` | Asignación de etiquetas por cluster |
-| `POST /games/{id}/analysis/start` | Lanza `Phase1Pipeline` |
-| `GET /games/{id}/analysis/status` | Polling de estado (0–100 %) |
-| `Phase1Pipeline.run()` | VideoReader → Detector → Tracker → SignalDerivator → Exporter |
-| `JerseyColorExtractor` | Prioridad: white > dark > cromático (KMeans k=2) |
-| `TeamClusterer` | KMeans k=3 en espacio HSV |
-| Frontend: Dashboard, NewGame, Calibrate, TeamAssign, Analyze | Implementados con i18n es/en |
-| i18n completo | Tipo inferido de `es`; `en` con claves idénticas |
-
----
-
-### Bugs críticos pendientes 🔴
-
-#### BUG-01: Pipeline ignora la homografía de la BD
-
-- **Síntoma**: el análisis produce trayectorias en píxeles (court_x=0, court_y=0) aunque el usuario haya calibrado la cancha.
-- **Causa**: `Phase1Pipeline._load_transformer()` lee `cfg.homography_points_path` (fichero de config global), no el `ControlPointSet` de la partida concreta en la BD.
-- **Estado**: ✅ RESUELTO (2026-04-09)
-- **Fix**:
-  1. Añadir parámetro `homography_matrix: np.ndarray | None = None` a `Phase1Pipeline.run()`.
-  2. En `_load_transformer`, usar la matriz inyectada si no es `None`.
-  3. En `analysis.py:_run_pipeline_task`, cargar `game.control_point_set.homography_matrix_json`, deserializarlo y pasarlo al pipeline.
-- **Test de regresión**: `TestHomographyInjectedIntoPipeline` en `tests/unit/test_calibration_regression.py`.
-
-#### BUG-02: Quality report no llega a la UI
-
-- **Síntoma**: `Report.tsx` muestra "—" para todas las métricas de calidad.
-- **Causa**: `AnalysisStatusResponse` no incluye `quality_report`; el fichero `quality_report.json` se guarda en disco pero no hay endpoint que lo sirva.
-- **Estado**: ✅ RESUELTO (2026-04-09)
-- **Fix**:
-  1. Añadir `GET /games/{id}/analysis/quality-report` que lea `game.quality_report_path` y devuelva el JSON.
-  2. En `Report.tsx`, hacer un `useQuery` separado contra el nuevo endpoint vía `getQualityReport(id)`.
-- **Test de regresión**: `TestQualityReportEndpoint` en `tests/unit/test_calibration_regression.py`.
-
----
-
-### Feature: nombres de equipo ✅ (2026-04-09)
-
-Añadir `team_a_name` / `team_b_name` para que las etiquetas sean descriptivas en toda la UI.
-
-| Capa | Cambio |
-|------|--------|
-| `playreveal/db/models.py` | `team_a_name: Mapped[str \| None]`, `team_b_name: Mapped[str \| None]` en `GameSession` |
-| `playreveal/db/session.py` | `init_db()`: `ALTER TABLE ... ADD COLUMN` con `try/except` por columna para idempotencia |
-| `playreveal/api/schemas.py` | Campos opcionales en `CreateGameRequest`, `GameResponse`, `GameDetailResponse` |
-| `playreveal/api/routers/games.py` | Mapear campos en POST y GET |
-| `frontend/src/api/types.ts` | `team_a_name?: string`, `team_b_name?: string` en `GameResponse`/`GameDetailResponse` |
-| `frontend/src/i18n/translations.ts` | Claves `teamAName`, `teamBName`, `teamANamePlaceholder`, `teamBNamePlaceholder` en `es` y `en` |
-| `frontend/src/pages/NewGame.tsx` | Dos inputs opcionales de texto (tras el nombre de partida) |
-| `frontend/src/pages/TeamAssign.tsx` | Etiquetar clusters con `game.team_a_name ?? t("teamA")` |
-| `frontend/src/pages/Dashboard.tsx` | Mostrar nombres de equipo bajo el nombre de partida |
-
----
-
-### Funcionalidades pendientes (spec Ola 1) 🟡
-
-#### Report page — incompleta
-
-El spec pedía: timeline scrollable, event list, clip player, exportación.
-
-| Elemento | Estado |
-|----------|--------|
-| Métricas de calidad | ✅ Resuelto (BUG-02) |
-| Lista de eventos con timestamps del `timeline.json` | ✅ Track browser + proximidad (2026-04-10) |
-| Reproductor de vídeo vinculado a timestamps | ✅ HTML5 video + seek on click (2026-04-10) |
-| Botón exportar CSV (`tracks.csv`) | ✅ Enlace de descarga (2026-04-10) |
-
-#### Progress tracking real
-
-`_run_pipeline_task` actualiza el progreso de 0 → 100 en pasos reales: carga (5%), detección frame a frame (5–80%), exportación (88%), calidad (95%), completado (100%). Umbral de throttle: commit cada 5 puntos.
-
----
-
-### Deuda técnica 🟢
+### Deuda técnica pendiente
 
 | # | Problema | Ficheros afectados |
 |---|----------|--------------------|
-| DRY-01 | `_parse_hsv` duplicado en `games.py` y `teams.py` | → extraer a `playreveal/utils/serialization.py` |
-| DRY-02 | `_kmeans_numpy` fallback dentro del router `teams.py` | → mover a `playreveal/utils/numpy_fallbacks.py` |
-| CONV-01 | `cv2` importado a nivel de módulo en `calibration.py` | `playreveal/api/routers/calibration.py` |
-| CONV-02 | `Analyze.tsx`: mutación `startAnalysis` sin `onError` | `frontend/src/pages/Analyze.tsx` |
-| CONV-03 | `Dashboard.tsx`: mutación `deleteGame` sin `onError` | `frontend/src/pages/Dashboard.tsx` |
-
----
-
-### Mejoras de baja prioridad 🔵
-
-#### VIDEO-01: Transcodificación automática a MP4
-
-- **Motivación**: el navegador solo puede reproducir H.264/MP4 y WebM de forma nativa. Archivos `.ts` (MPEG-TS) o `.mkv` no son reproducibles en la UI sin conversión previa.
-- **Recomendación actual**: subir siempre archivos en `.mp4` o `.webm`. El pipeline los procesa y la UI los reproduce correctamente.
-- **Implementación futura** (cuando sea necesario): llamar a `ffmpeg` vía `subprocess` en `_save_video` para transcodificar cualquier formato a H.264/AAC MP4. Requiere `ffmpeg` instalado en el sistema (`shutil.which("ffmpeg")` al arrancar para detectar disponibilidad). ~20 líneas en `playreveal/api/routers/games.py`.
-- **Estado**: ⏸ Pospuesto — sin prioridad mientras se use MP4 como formato de entrada.
-
----
+| DRY-02 | `_kmeans_numpy` definida en el router `teams.py` | → extraer a `playreveal/utils/numpy_fallbacks.py` |
+| VIDEO-01 | Transcodificación automática a MP4 (`.mkv`, `.ts` no reproducibles en navegador) | ⏸ Pospuesto — funciona con MP4/WebM como entrada |
 
 ### Criterios de aceptación de Ola 1
 
-- [ ] `pytest tests/ -q --no-cov` — todos los tests pasan
-- [ ] `npm run build` en `frontend/` — sin errores de tipos
-- [ ] Flujo end-to-end: crear partida con nombres de equipo → calibrar → asignar colores → analizar → ver métricas reales
-- [ ] `timeline.json` contiene `court_x` / `court_y` con valores reales cuando se ha calibrado (no 0.0/0.0)
+- [x] `pytest tests/ -q --no-cov` — todos los tests pasan (129 passed, 4 skipped · 2026-04-10)
+- [x] `npm run build` en `frontend/` — sin errores de tipos (151 modules · 2026-04-10)
+- [x] Smoke tests con vídeo real (`tests/smoke/test_phase1_smoke.py`) — pipeline completo sobre LIGA FEMENINA 2 Jornada 23 (2026-04-10)
+- [x] Cobertura de tests ≥ 80% (`--cov-fail-under=80`) — **82.7%** (1510 líneas cubiertas · 2026-04-10)
+- [ ] Flujo end-to-end manual: crear partida → calibrar → asignar colores → analizar → ver métricas reales
+- [ ] `timeline.json` contiene `court_x` / `court_y` con valores reales (no 0.0/0.0) cuando se ha calibrado
 - [ ] `Report.tsx` muestra `total_frames`, `avg_detections_per_frame`, etc. con valores reales
 
 ---

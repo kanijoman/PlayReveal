@@ -28,6 +28,7 @@ from playreveal.identification.team_clusterer import (
 )
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.utils.serialization import parse_hsv as _parse_hsv
+from playreveal.utils.numpy_fallbacks import _kmeans_numpy
 
 if TYPE_CHECKING:
     import numpy as np
@@ -57,47 +58,6 @@ def _get_game_or_404(game_id: str, session: Session) -> GameSession:
     if game is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
     return game
-
-
-def _kmeans_numpy(pixels: np.ndarray, n_clusters: int, max_iter: int = 100, n_init: int = 5) -> np.ndarray:
-    """Pure-numpy K-means, avoids sklearn which has an ABI mismatch in this env.
-
-    Returns centroid array of shape (n_clusters, D).
-    """
-    import numpy as np
-
-    rng = np.random.default_rng(42)
-    best_centers: np.ndarray | None = None
-    best_inertia = float("inf")
-
-    for _ in range(n_init):
-        idx = rng.choice(len(pixels), n_clusters, replace=False)
-        centers = pixels[idx].astype(np.float64)
-        labels = np.zeros(len(pixels), dtype=np.intp)
-
-        for _ in range(max_iter):
-            # (N, K, D) broadcast — works well for small K and moderate N
-            diffs = pixels[:, np.newaxis, :].astype(np.float64) - centers[np.newaxis, :, :]
-            sq_dists = (diffs ** 2).sum(axis=2)          # (N, K)
-            new_labels = sq_dists.argmin(axis=1)          # (N,)
-            if np.array_equal(new_labels, labels):
-                break
-            labels = new_labels
-            for k in range(n_clusters):
-                mask = labels == k
-                if mask.any():
-                    centers[k] = pixels[mask].mean(axis=0)
-
-        inertia = float(sum(
-            float(((pixels[labels == k].astype(np.float64) - centers[k]) ** 2).sum())
-            for k in range(n_clusters)
-        ))
-        if inertia < best_inertia:
-            best_inertia = inertia
-            best_centers = centers.copy()
-
-    assert best_centers is not None
-    return best_centers
 
 
 def _seek_targets(total_frames: int, n_samples: int) -> list[int]:

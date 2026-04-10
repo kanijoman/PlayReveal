@@ -1521,3 +1521,204 @@ class TestCancelExtraction:
                         lambda _: None,
                         cancel_check=lambda: True,  # always cancel
                     )
+
+
+# ---------------------------------------------------------------------------
+# DRY-02 — _kmeans_numpy must live in playreveal.utils.numpy_fallbacks
+#
+# Symptom: _kmeans_numpy was defined inline in playreveal/api/routers/teams.py,
+#   a router module, mixing business-logic utilities with HTTP handling.
+#   Any module that needed k-means fallback had to either duplicate the code
+#   or import from the router (wrong dependency direction).
+#
+# Fix: move _kmeans_numpy to playreveal/utils/numpy_fallbacks.py and import
+#   it from there in teams.py.  The router retains backward compatibility
+#   because its namespace still exposes the name via the import.
+# ---------------------------------------------------------------------------
+
+
+class TestKmeansNumpyInUtils:
+    """DRY-02: _kmeans_numpy must be importable from playreveal.utils.numpy_fallbacks."""
+
+    def _make_pixels(self) -> np.ndarray:
+        rng = np.random.default_rng(7)
+        return np.clip(
+            np.vstack([
+                rng.normal([20.0, 200.0, 180.0], 3.0, (100, 3)),
+                rng.normal([80.0, 200.0, 200.0], 3.0, (100, 3)),
+                rng.normal([140.0, 200.0, 200.0], 3.0, (100, 3)),
+            ]),
+            0,
+            255,
+        ).astype(np.float32)
+
+    def test_importable_from_utils(self) -> None:
+        """_kmeans_numpy must be importable from playreveal.utils.numpy_fallbacks, not only from teams."""
+        from playreveal.utils.numpy_fallbacks import _kmeans_numpy  # noqa: PLC2701
+
+        pixels = self._make_pixels()
+        centers = _kmeans_numpy(pixels, n_clusters=3)
+        assert centers.shape == (3, 3)
+
+    def test_utils_and_router_refer_to_same_function(self) -> None:
+        """teams._kmeans_numpy must be the same object as utils._kmeans_numpy after refactor."""
+        from playreveal.api.routers.teams import _kmeans_numpy as teams_fn
+        from playreveal.utils.numpy_fallbacks import _kmeans_numpy as utils_fn
+
+        assert teams_fn is utils_fn, (
+            "_kmeans_numpy in teams.py must be imported from utils, not a separate definition"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Calibration profiles CRUD
+#
+# playreveal/api/routers/calibration_profiles.py had 0 % direct test coverage.
+# These tests exercise all three endpoints (GET list, POST save, DELETE) via
+# the api_client fixture, using the same async pattern as the rest of this file.
+# ---------------------------------------------------------------------------
+
+
+class TestCalibrationProfilesCRUD:
+    """GET/POST/DELETE /calibration-profiles must work end-to-end."""
+
+    async def _create_game_and_calibrate(self, api_client, sample_config) -> str:
+        """Helper: create a game and submit valid control points, return game_id."""
+        import io
+
+        dummy_video = io.BytesIO(b"\x00" * 64)
+        with patch("playreveal.api.routers.games._save_video"):
+            resp = await api_client.post(
+                "/games",
+                data={"name": "profile_test", "analyzed_team": "BOTH"},
+                files={"video": ("clip.mp4", dummy_video, "video/mp4")},
+            )
+        assert resp.status_code == 201, resp.text
+        game_id = resp.json()["id"]
+
+        points = [
+            {"pixel_x": 100,  "pixel_y": 100,  "court_x_m": 0.0,  "court_y_m": 0.0},
+            {"pixel_x": 1180, "pixel_y": 100,  "court_x_m": 28.0, "court_y_m": 0.0},
+            {"pixel_x": 1180, "pixel_y": 620,  "court_x_m": 28.0, "court_y_m": 15.0},
+            {"pixel_x": 100,  "pixel_y": 620,  "court_x_m": 0.0,  "court_y_m": 15.0},
+            {"pixel_x": 640,  "pixel_y": 360,  "court_x_m": 14.0, "court_y_m": 7.5},
+            {"pixel_x": 640,  "pixel_y": 100,  "court_x_m": 14.0, "court_y_m": 0.0},
+        ]
+        with patch(
+            "playreveal.api.routers.calibration._extract_frame",
+            return_value=np.zeros((720, 1280, 3), dtype=np.uint8),
+        ):
+            resp2 = await api_client.post(
+                f"/games/{game_id}/calibration/control-points",
+                json={"points": points},
+            )
+        assert resp2.status_code == 200, resp2.text
+        return game_id
+
+    def test_list_profiles_returns_empty_list(self, sample_config, api_client) -> None:
+        """GET /calibration-profiles on a fresh DB must return 200 + []."""
+        import asyncio
+
+        async def _run() -> None:
+            resp = await api_client.get("/calibration-profiles")
+            assert resp.status_code == 200, resp.text
+            assert resp.json() == []
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_save_profile_requires_validated_calibration(
+        self, sample_config, api_client
+    ) -> None:
+        """POST /calibration-profiles for a game without calibration must return 422."""
+        import asyncio
+        import io
+
+        async def _run() -> None:
+            dummy_video = io.BytesIO(b"\x00" * 64)
+            with patch("playreveal.api.routers.games._save_video"):
+                resp = await api_client.post(
+                    "/games",
+                    data={"name": "nocal", "analyzed_team": "BOTH"},
+                    files={"video": ("v.mp4", dummy_video, "video/mp4")},
+                )
+            game_id = resp.json()["id"]
+
+            resp2 = await api_client.post(
+                "/calibration-profiles",
+                json={"game_id": game_id, "name": "My profile"},
+            )
+            assert resp2.status_code == 422, (
+                f"Expected 422 for uncalibrated game, got {resp2.status_code}: {resp2.text}"
+            )
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_save_profile_success_returns_201(self, sample_config, api_client) -> None:
+        """POST /calibration-profiles after valid calibration must return 201 with profile data."""
+        import asyncio
+
+        async def _run() -> None:
+            game_id = await self._create_game_and_calibrate(api_client, sample_config)
+
+            resp = await api_client.post(
+                "/calibration-profiles",
+                json={"game_id": game_id, "name": "FIBA court A"},
+            )
+            assert resp.status_code == 201, resp.text
+            body = resp.json()
+            assert body["name"] == "FIBA court A"
+            assert body["id"] is not None
+            assert body["reprojection_error"] >= 0.0
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_list_profiles_after_save_returns_one_entry(
+        self, sample_config, api_client
+    ) -> None:
+        import asyncio
+
+        async def _run() -> None:
+            game_id = await self._create_game_and_calibrate(api_client, sample_config)
+            await api_client.post(
+                "/calibration-profiles",
+                json={"game_id": game_id, "name": "Arena Norte"},
+            )
+            resp = await api_client.get("/calibration-profiles")
+            assert resp.status_code == 200
+            profiles = resp.json()
+            assert len(profiles) == 1
+            assert profiles[0]["name"] == "Arena Norte"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_delete_profile_returns_204_and_removes_entry(
+        self, sample_config, api_client
+    ) -> None:
+        import asyncio
+
+        async def _run() -> None:
+            game_id = await self._create_game_and_calibrate(api_client, sample_config)
+            create_resp = await api_client.post(
+                "/calibration-profiles",
+                json={"game_id": game_id, "name": "To delete"},
+            )
+            profile_id = create_resp.json()["id"]
+
+            del_resp = await api_client.delete(f"/calibration-profiles/{profile_id}")
+            assert del_resp.status_code == 204, del_resp.text
+
+            list_resp = await api_client.get("/calibration-profiles")
+            assert list_resp.json() == []
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_delete_nonexistent_profile_returns_404(
+        self, sample_config, api_client
+    ) -> None:
+        import asyncio
+
+        async def _run() -> None:
+            resp = await api_client.delete("/calibration-profiles/9999")
+            assert resp.status_code == 404, resp.text
+
+        asyncio.get_event_loop().run_until_complete(_run())

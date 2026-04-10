@@ -30,6 +30,11 @@ debug_*.png
 test_output*.txt
 test_green.txt
 test_red.txt
+coverage.json
+uvicorn.log
+
+# Models — large weight files (not tracked in git)
+*.pt
 
 # Frontend
 frontend/node_modules/
