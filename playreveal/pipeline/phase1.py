@@ -18,15 +18,20 @@ from playreveal.config import Phase1Config
 from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
+from playreveal.tracking.models import TrackSnapshot, TrackState
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
 logger = logging.getLogger(__name__)
+
+# Sentinel track_id reserved for direct ball injection (bypasses ByteTrack).
+_BALL_TRACK_ID: int = -1
 
 
 def interpolate_ball_positions(
@@ -223,6 +228,50 @@ class Phase1Pipeline:
                     )
                 )
 
+            # BALL detections bypass the tracker (ByteTrack's min_hits requirement
+            # drops single-frame ball detections before they are ever activated).
+            # Inject the highest-confidence ball detection per frame directly.
+            ball_dets = [
+                d for d in batch.detections
+                if d.detection_class == DetectionClass.BALL
+            ]
+            if ball_dets:
+                best = max(ball_dets, key=lambda d: d.confidence)
+                if transformer is not None:
+                    ball_snap = TrackSnapshot(
+                        track_id=_BALL_TRACK_ID,
+                        detection_class=DetectionClass.BALL,
+                        state=TrackState.CONFIRMED,
+                        bbox=best.bbox,
+                        confidence=best.confidence,
+                        frame_idx=frame.index,
+                        timestamp_ms=frame.timestamp_ms,
+                    )
+                    court_pos = transformer.track_to_court(ball_snap)
+                else:
+                    from playreveal.court.models import CourtPoint
+
+                    court_pos = CourtPoint(x_m=0.0, y_m=0.0)
+                in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
+                signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
+                records.append(
+                    EnrichedTrackRecord(
+                        track_id=_BALL_TRACK_ID,
+                        frame_idx=frame.index,
+                        timestamp_ms=frame.timestamp_ms,
+                        bbox=best.bbox,
+                        court_pos=court_pos,
+                        confidence=best.confidence,
+                        track_state=TrackState.CONFIRMED,
+                        detection_class=DetectionClass.BALL,
+                        velocity_ms=signal.velocity_ms,
+                        acceleration_ms2=signal.acceleration_ms2,
+                        heading_deg=signal.heading_deg,
+                        is_stationary=signal.is_stationary,
+                        is_in_court=in_court,
+                    )
+                )
+
             if transformer is not None:
                 pairs = derivator.proximity_pairs(
                     track_frame, transformer, cfg.proximity_max_distance_m
@@ -298,6 +347,7 @@ class Phase1Pipeline:
                 model_path=cfg.model_path,
                 confidence_threshold=cfg.confidence_threshold,
                 device=cfg.device,
+                ball_model_path=cfg.ball_model_path,
             )
         tracker = MultiObjectTracker(
             TrackerConfig(

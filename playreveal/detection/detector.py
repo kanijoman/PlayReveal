@@ -57,6 +57,8 @@ class PlayerDetector:
     """Wraps a YOLOv8 model for player and ball detection.
 
     The underlying model is loaded on the first detect() call.
+    When *ball_model_path* is provided a second YOLO model is loaded lazily and
+    run in parallel; only BALL detections from it are merged into the batch.
     """
 
     def __init__(
@@ -64,12 +66,16 @@ class PlayerDetector:
         model_path: Path,
         confidence_threshold: float = 0.45,
         device: str = "cpu",
+        ball_model_path: Path | None = None,
     ) -> None:
         self._model_path = model_path
         self._confidence_threshold = confidence_threshold
         self._device = device
+        self._ball_model_path = ball_model_path
         self._model: object | None = None
+        self._ball_model: object | None = None
         self._class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
+        self._ball_class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
 
     def _load_model(self) -> object:
         from ultralytics import YOLO  # type: ignore[attr-defined]
@@ -88,6 +94,18 @@ class PlayerDetector:
             self._class_map = _COCO_CLASS_MAP
             logger.info("Using COCO fallback class map.")
 
+        return model
+
+    def _load_ball_model(self) -> object:
+        from ultralytics import YOLO  # type: ignore[attr-defined]
+
+        model = YOLO(str(self._ball_model_path))
+        model.to(self._device)
+        if hasattr(model, "names") and model.names:
+            self._ball_class_map = _build_class_map(model.names)
+            logger.info("Ball model class map: %s", self._ball_class_map)
+        else:
+            self._ball_class_map = _COCO_CLASS_MAP
         return model
 
     @property
@@ -111,21 +129,25 @@ class PlayerDetector:
                 detections=[],
             )
 
-    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
-        results = self.model.predict(  # type: ignore[attr-defined]
-            frame.bgr_resized,
-            conf=self._confidence_threshold,
-            verbose=False,
-        )
+    def _extract_detections(
+        self,
+        results: list[object],
+        frame: ProcessedFrame,
+        class_map: dict[int, DetectionClass],
+        only_class: DetectionClass | None = None,
+    ) -> list[Detection]:
+        """Parse YOLO results into Detection objects, optionally filtering by class."""
         detections: list[Detection] = []
         for result in results:
-            boxes = result.boxes
+            boxes = result.boxes  # type: ignore[attr-defined]
             if boxes is None:
                 continue
             for box in boxes:
                 cls_id = int(box.cls[0])
-                det_class = self._class_map.get(cls_id)
+                det_class = class_map.get(cls_id)
                 if det_class is None:
+                    continue
+                if only_class is not None and det_class != only_class:
                     continue
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
                 conf = float(box.conf[0])
@@ -141,6 +163,29 @@ class PlayerDetector:
                         confidence=conf,
                     )
                 )
+        return detections
+
+    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
+        primary_results = self.model.predict(  # type: ignore[attr-defined]
+            frame.bgr_resized,
+            conf=self._confidence_threshold,
+            verbose=False,
+        )
+        detections = self._extract_detections(primary_results, frame, self._class_map)
+
+        if self._ball_model_path is not None:
+            if self._ball_model is None:
+                self._ball_model = self._load_ball_model()
+            ball_results = self._ball_model.predict(  # type: ignore[attr-defined]
+                frame.bgr_resized,
+                conf=self._confidence_threshold,
+                verbose=False,
+            )
+            ball_detections = self._extract_detections(
+                ball_results, frame, self._ball_class_map, only_class=DetectionClass.BALL
+            )
+            detections = detections + ball_detections
+
         return DetectionBatch(
             frame_idx=frame.source_frame.index,
             timestamp_ms=frame.source_frame.timestamp_ms,

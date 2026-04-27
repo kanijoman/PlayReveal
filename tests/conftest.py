@@ -167,8 +167,10 @@ def reference_homography(reference_control_points: list[ControlPoint]) -> Homogr
 @pytest.fixture()
 def sample_config(tmp_path: Path) -> Phase1Config:
     """Phase1Config pointing to tmp_path so tests don't write to real dirs."""
+    _ball_model = Path("models/basketball_ball.pt")
     cfg = Phase1Config(
         model_path=Path("yolov8n.pt"),
+        ball_model_path=_ball_model if _ball_model.exists() else None,
         output_dir=tmp_path,
         color_sample_frames=10,
         target_fps=5.0,

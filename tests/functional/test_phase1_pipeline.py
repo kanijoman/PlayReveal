@@ -92,3 +92,76 @@ class TestPhase1PipelineEndToEnd:
         result = pipeline.run(Path("/nonexistent/path/video.mp4"))
         assert result.success is False
         assert len(result.errors) > 0
+
+
+class TestBallDetectionBypassesTracker:
+    """Regression: BALL detections were dropped by ByteTrack (min_hits threshold).
+
+    Bug: PlayerDetector emits BALL detections that pass confidence threshold, but
+    MultiObjectTracker requires min_hits=3 consecutive frames to activate a track.
+    Since the ball appears in isolated frames, its track is never activated and
+    ball_visibility_ratio was always 0%.
+
+    Fix: Phase1Pipeline directly injects ball detections from each DetectionBatch
+    into the records list without routing them through the tracker.
+    """
+
+    def test_ball_detections_reach_timeline_records(self, sample_config, tmp_path) -> None:
+        """When the detector finds BALL in a frame, the timeline must contain that BALL record."""
+        import numpy as np
+        from playreveal.detection.models import BoundingBox, Detection, DetectionClass
+
+        video_path = _make_video_file(tmp_path)
+
+        # Player detection (normal — goes through tracker)
+        player_box = MagicMock()
+        player_box.xyxy = np.array([[100, 100, 160, 250]], dtype=np.float32)
+        player_box.conf = np.array([0.8], dtype=np.float32)
+        player_box.cls = np.array([0], dtype=np.float32)  # index 0 → person in COCO
+
+        # Ball detection (should bypass tracker and reach timeline directly)
+        ball_box = MagicMock()
+        ball_box.xyxy = np.array([[600, 300, 630, 330]], dtype=np.float32)
+        ball_box.conf = np.array([0.5], dtype=np.float32)
+        ball_box.cls = np.array([32], dtype=np.float32)  # COCO sports ball
+
+        # First call returns one player + one ball; subsequent calls return empty
+        mock_result_with_ball = MagicMock()
+        mock_result_with_ball.boxes = MagicMock()
+        mock_result_with_ball.boxes.__iter__ = MagicMock(
+            return_value=iter([player_box, ball_box])
+        )
+        mock_result_with_ball.boxes.__len__ = MagicMock(return_value=2)
+
+        mock_result_empty = MagicMock()
+        mock_result_empty.boxes = None
+
+        call_count = 0
+
+        def predict_side_effect(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return [mock_result_with_ball]
+            return [mock_result_empty]
+
+        mock_model = MagicMock()
+        mock_model.predict.side_effect = predict_side_effect
+        mock_model.names = {0: "person", 32: "sports ball"}
+
+        with patch("ultralytics.YOLO", return_value=mock_model):
+            pipeline = Phase1Pipeline(config=sample_config)
+            result = pipeline.run(video_path)
+
+        assert result.success is True
+        assert result.quality_report is not None
+
+        # The ball must appear in at least one timeline record
+        from playreveal.export.models import GameTimeline
+        import json
+        timeline_data = json.loads(result.timeline_path.read_text())
+        ball_records = [r for r in timeline_data["records"] if r["detection_class"] == "BALL"]
+        assert len(ball_records) >= 1, (
+            f"Expected ≥1 BALL record in timeline but found 0. "
+            "Ball detections are being dropped (likely by tracker min_hits threshold)."
+        )

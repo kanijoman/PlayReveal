@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -80,3 +81,121 @@ class TestPlayerDetector:
             assert call_log == [], "YOLO must not be constructed at init time"
             detector.detect(_make_processed_frame())
             assert len(call_log) == 1
+
+
+class TestDualModelDetector:
+    """MODEL-01: PlayerDetector must merge BALL detections from a secondary ball model.
+
+    Bug: no support for a dedicated ball detection model — ball visibility was 1.27%
+    with the generic yolov8n.pt model.
+    Fix: optional ball_model_path parameter; when set a second YOLO inference pass
+    is run and BALL detections from the secondary model are merged into the batch.
+    """
+
+    def _make_ball_box(self, frame_idx: int = 0) -> MagicMock:
+        """Return a mock YOLO box representing a ball detection."""
+        import torch
+
+        box = MagicMock()
+        box.cls = torch.tensor([0])       # class 0 in the ball model = "Ball"
+        box.conf = torch.tensor([0.85])
+        box.xyxy = [torch.tensor([100.0, 200.0, 130.0, 230.0])]
+        return box
+
+    def test_ball_detections_from_secondary_model_are_merged(
+        self, sample_config
+    ) -> None:
+        """When ball_model_path is set, BALL detections from it appear in the batch."""
+        from playreveal.detection.models import DetectionClass
+
+        # Primary model: finds no detections
+        primary_result = MagicMock()
+        primary_result.boxes = None
+
+        # Secondary ball model: finds one ball
+        ball_result = MagicMock()
+        ball_result.boxes = [self._make_ball_box()]
+
+        primary_model = MagicMock()
+        primary_model.predict.return_value = [primary_result]
+        primary_model.names = {0: "person"}
+
+        ball_model = MagicMock()
+        ball_model.predict.return_value = [ball_result]
+        ball_model.names = {0: "Ball"}
+
+        call_order: list[str] = []
+
+        def yolo_factory(path: str) -> MagicMock:
+            if "ball" in path:
+                call_order.append("ball")
+                return ball_model
+            call_order.append("primary")
+            return primary_model
+
+        with patch("ultralytics.YOLO", side_effect=yolo_factory):
+            detector = PlayerDetector(
+                model_path=sample_config.model_path,
+                confidence_threshold=0.3,
+                device="cpu",
+                ball_model_path=Path("models/basketball_ball.pt"),
+            )
+            batch = detector.detect(_make_processed_frame())
+
+        ball_dets = [d for d in batch.detections if d.detection_class == DetectionClass.BALL]
+        assert len(ball_dets) == 1, "Expected exactly one BALL detection from secondary model"
+        assert ball_dets[0].confidence == pytest.approx(0.85, abs=0.01)
+
+    def test_no_ball_model_path_uses_single_model(self, yolo_mock, sample_config) -> None:
+        """Without ball_model_path the detector behaves exactly as before (no regression)."""
+        detector = PlayerDetector(
+            model_path=sample_config.model_path,
+            confidence_threshold=sample_config.confidence_threshold,
+            device=sample_config.device,
+            ball_model_path=None,
+        )
+        batch = detector.detect(_make_processed_frame())
+        assert batch.detections == []
+        # Primary model called exactly once
+        assert yolo_mock.predict.call_count == 1
+
+    def test_secondary_model_non_ball_detections_are_discarded(
+        self, sample_config
+    ) -> None:
+        """If the ball model happens to detect a non-ball class, it must be ignored."""
+        from playreveal.detection.models import DetectionClass
+
+        import torch
+
+        # Ball model returns a "person" class (id=0) with names={0: "person"}
+        person_box = MagicMock()
+        person_box.cls = torch.tensor([0])
+        person_box.conf = torch.tensor([0.90])
+        person_box.xyxy = [torch.tensor([50.0, 50.0, 100.0, 200.0])]
+
+        ball_result = MagicMock()
+        ball_result.boxes = [person_box]
+        ball_model = MagicMock()
+        ball_model.predict.return_value = [ball_result]
+        ball_model.names = {0: "person"}   # not a ball keyword → discarded
+
+        primary_result = MagicMock()
+        primary_result.boxes = None
+        primary_model = MagicMock()
+        primary_model.predict.return_value = [primary_result]
+        primary_model.names = {0: "person"}
+
+        def yolo_factory(path: str) -> MagicMock:
+            return ball_model if "ball" in path else primary_model
+
+        with patch("ultralytics.YOLO", side_effect=yolo_factory):
+            detector = PlayerDetector(
+                model_path=sample_config.model_path,
+                confidence_threshold=0.3,
+                device="cpu",
+                ball_model_path=Path("models/basketball_ball.pt"),
+            )
+            batch = detector.detect(_make_processed_frame())
+
+        ball_dets = [d for d in batch.detections if d.detection_class == DetectionClass.BALL]
+        assert ball_dets == [], "Non-ball detections from secondary model must be discarded"
