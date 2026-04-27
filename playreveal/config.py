@@ -42,6 +42,12 @@ class Phase1Config(BaseModel):
     # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.
     roboflow_model_id: str | None = None
 
+    # Secondary ball-detection model (optional).
+    # When set, PlayerDetector runs a second YOLO inference pass with this model
+    # and merges BALL detections into the primary batch.
+    # Set PLAYREVEAL_BALL_MODEL_PATH env var or pass directly via Phase1Config.
+    ball_model_path: Path | None = None
+
     # --- Video processing ---
     target_fps: float = Field(25.0, gt=0.0)
     target_frame_size: tuple[int, int] = (1280, 720)
@@ -112,7 +118,16 @@ def get_config() -> Phase1Config:
             pass  # python-dotenv optional
 
         roboflow_model_id = os.getenv("ROBOFLOW_MODEL_ID") or None
-        _default_config = Phase1Config(roboflow_model_id=roboflow_model_id)
+        model_path_override = os.getenv("PLAYREVEAL_MODEL_PATH")
+        ball_model_path_override = os.getenv("PLAYREVEAL_BALL_MODEL_PATH")
+        kwargs: dict[str, object] = {"roboflow_model_id": roboflow_model_id}
+        if model_path_override:
+            from pathlib import Path
+            kwargs["model_path"] = Path(model_path_override)
+        if ball_model_path_override:
+            from pathlib import Path
+            kwargs["ball_model_path"] = Path(ball_model_path_override)
+        _default_config = Phase1Config(**kwargs)  # type: ignore[arg-type]
     return _default_config
 
 
