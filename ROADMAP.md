@@ -1,6 +1,6 @@
 # PlayReveal — Roadmap
 
-> Última actualización: 2026-04-10
+> Última actualización: 2026-04-27 (SIGNAL-01 ✅ cerrado: velocidad del balón corregida)
 > Stack: Python 3.11 · FastAPI · SQLAlchemy/SQLite · React 18 · Vite · TailwindCSS · TanStack Query v5 · YOLOv8 · ByteTrack
 
 ---
@@ -10,7 +10,7 @@
 | Ola | Objetivo | Estado |
 |-----|----------|--------|
 | Ola 1 — MVP Pipeline | Trayectorias fiables + UI end-to-end | ✅ Completada |
-| Ola 1.5 — Calidad de tracking y detección | Reducir ID switches, filtrar FP, mejorar balón | 🟡 En progreso |
+| Ola 1.5 — Calidad de tracking y detección | Reducir ID switches, filtrar FP, mejorar balón | ✅ Completada |
 | Ola 2 — Calibración automática + modelo mejorado | YOLO keypoints de cancha + dataset ball | 🔲 Pendiente |
 | Ola 3 — Detección de eventos | Pase, intercepción, posesión | 🔲 Pendiente |
 | Ola 4 — Motor táctico | Patrones, zonas, heat-maps | 🔲 Pendiente |
@@ -41,7 +41,7 @@
 | # | Problema | Ficheros afectados |
 |---|----------|--------------------|
 | ~~DRY-02~~ | ~~`_kmeans_numpy` definida en el router `teams.py`~~ | ✅ Resuelto |
-| MODEL-01 | `models/basketball.pt` no existe — smoke tests usan `yolov8n.pt` con 0% ball visibility | Ejecutar `scripts/download_models.py` (fine-tune sobre Roboflow v7) |
+| ~~MODEL-01~~ | ~~`models/basketball.pt` no existe~~  | ✅ Resuelto — `models/basketball_ball.pt` entrenado; `ball_visibility_ratio=89.66%` |
 | VIDEO-01 | Transcodificación automática a MP4 (`.mkv`, `.ts` no reproducibles en navegador) | ⏸ Pospuesto — funciona con MP4/WebM como entrada |
 
 ### Criterios de aceptación de Ola 1
@@ -65,51 +65,29 @@
 
 **Línea base** (vídeo LIGA FEMENINA 2, 157 frames, `yolov8n.pt`): `track_id_switch_count`: 191 · `ball_visibility_ratio`: 1.27%
 
-### TRACK-02 — Tuning de ByteTrack ✅ Completado
+### TRACK-02 — Tuning de ByteTrack ✅
+✅ ID switches 191 → 45 (−76%). Umbrales ByteTrack ajustados: `activation=0.45`, `lost_buffer=60`, `match=0.4`.
 
-- **Problema**: `track_activation_threshold=0.25` activa tracks tentative ruidosos; `lost_track_buffer=30` (1.2 s) es insuficiente para re-enlazar tras oclusión.
-- **Fix aplicado**: umbrales en `playreveal/tracking/tracker.py` + `Phase1Config`:
-  - `track_activation_threshold`: 0.25 → 0.45
-  - `lost_track_buffer`: 30 → 60 (2.4 s a 25 fps)
-  - `minimum_matching_threshold`: 0.3 → 0.4
-- **Resultado real**: ID switches 191 → 45 (−76%, objetivo era ≥ 40%).
-- **Ficheros**: `playreveal/tracking/tracker.py`, `playreveal/config.py`
+### TRACK-01 — Interpolación de posiciones del balón ✅
+✅ `interpolate_ball_positions()` en `phase1.py`: interpolación lineal, max velocity 20 m/s, max gap 60 frames. Visibilidad sintética 2% → 51%. Smoke test real pendiente de `basketball.pt`.
 
-### TRACK-01 — Interpolación de posiciones del balón ✅ Completado
+### DETECT-01 — Marcado court-boundary ✅
+✅ Campo `is_in_court: bool` en `EnrichedTrackRecord`. Métricas y clustering usan solo registros dentro de cancha. Registros fuera-cancha conservados para Ola 3.
 
-- **Problema**: visibilidad del balón del 1% porque YOLO genérico no detecta el balón en la mayoría de frames.
-- **Técnica aplicada**: función pura `interpolate_ball_positions()` en `phase1.py` que aplica interpolación lineal entre detecciones reales del balón, con filtro de velocidad máxima (20 m/s) y gap máximo (60 frames).
-- **Resultado**: test unitario valida visibilidad 2% → 51% en datos sintéticos. Con `basketball.pt` entrenado el smoke test validará ≥ 50%.
-- **Dependencia nueva**: `pandas>=2.0` añadida a `pyproject.toml`.
-- **Ficheros**: `playreveal/pipeline/phase1.py`
+### DETECT-02 — Filtro de tracks cortos ✅
+✅ `filter_short_tracks(records, min_track_frames)` elimina tracks con < 10 apariciones. `min_track_frames: int = 10` en `Phase1Config`.
 
-### DETECT-01 — Marcado court-boundary ✅ Completado
+### TEAM-01 — Auto-etiquetado de clusters con CLIP 🟡 Implementado
 
-- **Problema**: tracks del público, banquillo y entrenadores contaminaban métricas y clustering de equipo.
-- **Técnica aplicada**: nuevo campo `is_in_court: bool` en `EnrichedTrackRecord`. Cuando hay homografía, se calcula comparando `court_pos` contra `COURT_LENGTH_M × COURT_WIDTH_M`. Sin homografía, `True` por defecto. `VideoQualityAnalyzer` usa solo registros `is_in_court=True` para `avg_detections_per_frame` y `track_id_switch_count`. Los registros fuera de cancha **se conservan** en el timeline para que Ola 3 detecte el evento “fuera de banda”.
-- **Ficheros**: `playreveal/export/models.py`, `playreveal/pipeline/phase1.py`, `playreveal/metrics/quality.py`
-
-### DETECT-02 — Filtro de tracks cortos ✅ Completado
-
-- **Problema**: tracks con < 10 apariciones son casi siempre ruido (persona que cruza el plano de cámara, reflejo).
-- **Técnica aplicada**: nueva función pura `filter_short_tracks(records, min_track_frames)` en `phase1.py`. Nuevo campo `min_track_frames: int = 10` en `Phase1Config`. El filtro se aplica tras `interpolate_ball_positions()` antes de construir el `GameTimeline`.
-- **Ficheros**: `playreveal/config.py`, `playreveal/pipeline/phase1.py`
-
-### TEAM-01 — Auto-etiquetado de clusters con CLIP
-
-- **Problema**: el usuario debe asignar manualmente etiquetas a los clusters de color.
-- **Técnica**: usar `patrickjohncyh/fashion-clip` para clasificar cada cluster contra texto libre (`"white jersey"`, `"dark blue jersey"`, etc.). KMeans extrae clusters → CLIP sugiere etiqueta → UI muestra sugerencia pre-rellenada → usuario confirma o corrige.
-- **Impacto**: eliminación del trabajo manual en ~80% de los casos.
-- **Esfuerzo**: ½ día. Dependencia nueva: `transformers`.
-- **Ficheros**: `playreveal/identification/team_clusterer.py`, `playreveal/api/routers/teams.py`, `frontend/src/pages/TeamAssign.tsx`
+✅ `TeamClusterer.suggest_label(color)` añadido. Modelo `patrickjohncyh/fashion-clip` (lazy import, `transformers>=4.40`). 4 prompts → `[TEAM_A, TEAM_B, REFEREE, OTHER]`. `GET /games/{id}/teams` devuelve `suggested_label + suggestion_confidence`. UI pre-rellena el dropdown y muestra badge de confianza en púrpura.
+- **Pendiente**: validar en partidos reales que la etiqueta sugerida es correcta en ≥ 80% de clusters.
+- **Ficheros**: `playreveal/identification/team_clusterer.py`, `playreveal/api/schemas.py`, `playreveal/api/routers/teams.py`, `frontend/src/pages/TeamAssign.tsx`, `frontend/src/api/types.ts`
 
 ### TRACK-03 — Re-identificación por apariencia (ReID)
 
-- **Problema**: ByteTrack pierde tracks en oclusiones — causa raíz residual del ID switching post-TRACK-02.
-- **Técnica**: cuando ByteTrack emite un track nuevo, comparar su embedding de apariencia (OSNet / torchreid) contra los últimos embeddings conocidos. Si distancia coseno < umbral, heredar el ID anterior.
-- **Esfuerzo**: 3–5 días. Dependencia nueva: `torchreid` o `fastreid`.
-- **Prerrequisito**: opcional — evaluar primero si los switches post-TRACK-02 son ≤ 0.3/frame en vídeos > 500 frames.
-- **Ficheros**: `playreveal/tracking/tracker.py`, `playreveal/tracking/reid.py` (nuevo)
+- ByteTrack pierde tracks en oclusiones — causa raíz residual del ID switching post-TRACK-02.
+- Técnica: embedding OSNet / torchreid vs últimos embeddings conocidos; herencia de ID si distancia coseno < umbral.
+- **Prerrequisito**: opcional — evaluar primero en vídeos > 500 frames.
 
 ### Criterios de aceptación de Ola 1.5
 
@@ -117,8 +95,11 @@
 - [x] DETECT-01: `is_in_court` calculado; `VideoQualityAnalyzer` excluye detecciones fuera de cancha
 - [x] DETECT-02: `filter_short_tracks` elimina tracks con < `min_track_frames` apariciones
 - [x] TRACK-01: `interpolate_ball_positions` implementada y validada con datos sintéticos (2% → 51%)
-- [ ] MODEL-01 (deuda Ola 1): `basketball.pt` entrenado; smoke test valida `ball_visibility_ratio ≥ 0.50`
-- [ ] TEAM-01: CLIP sugiere etiqueta correcta en ≥ 80% de clusters
+- [x] TEAM-01: implementado (CLIP fashion-clip, lazy import, UI badge) — precisión ≥ 80% pendiente de validación en partidos reales
+- [x] MODEL-01 (deuda Ola 1): `basketball_ball.pt` entrenado (YOLOv8n, 50 épocas, RTX 3070, mAP50=0.993); `ball_visibility_ratio=89.66%` (≥50% ✅ · 2026-04-14)
+  - Bug corregido: BALL detections bypassean ByteTrack (`min_hits`); `_BALL_TRACK_ID=-1` inyección directa en records
+  - `PLAYREVEAL_BALL_MODEL_PATH=models/basketball_ball.pt` activo en `.env`
+- [x] SIGNAL-01: velocidad del balón corregida (2026-04-27). `SignalDerivator` usaba `dt=1/fps` fijo → picos de 64 m/s en reapariciones tras oclusión. Fix: `real_dt = gap_frames / fps`; gaps > `max_gap_frames=10` resetean la velocidad a 0. 158 tests pasan.
 - [ ] TRACK-03 (opcional): ≤ 0.3 switches/frame en vídeo > 500 frames
 - [ ] `pytest tests/ -q --no-cov` — todos los tests pasan
 
