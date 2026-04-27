@@ -105,8 +105,8 @@ const es = {
   labelReferee: 'Árbitros',
   labelOther: 'Otro',
   assignPlaceholder: 'Asignar…',
-  reExtractColors: 'Volver a extraer colores',
-
+  reExtractColors: 'Volver a extraer colores',  aiSuggestedLabel: 'Sugerido por IA',
+  suggestionConfidence: 'Confianza',
   // ── Analyze ──────────────────────────────────────────────────────────────
   analyzeTitle: 'Análisis',
   readyHint: 'Listo para analizar. Pulsa para iniciar el pipeline.',
@@ -245,6 +245,8 @@ const en: typeof es = {
   labelOther: 'Other',
   assignPlaceholder: 'Assign…',
   reExtractColors: 'Re-extract Colours',
+  aiSuggestedLabel: 'AI Suggested',
+  suggestionConfidence: 'Confidence',
 
   analyzeTitle: 'Analysis',
   readyHint: 'Ready to analyse. Click below to start the pipeline.',

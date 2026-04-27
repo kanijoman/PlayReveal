@@ -9,6 +9,13 @@ from __future__ import annotations
 import numpy as np
 from sklearn.cluster import KMeans
 
+# Module-level names exposed for monkeypatching in tests.
+try:
+    from transformers import CLIPModel, CLIPProcessor  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover
+    CLIPModel = None  # type: ignore[assignment,misc]
+    CLIPProcessor = None  # type: ignore[assignment,misc]
+
 from playreveal.identification.models import (
     JerseyColor,
     PlayerColorSample,
@@ -70,3 +77,59 @@ class TeamClusterer:
         centers = np.array([c.as_array() for c in result.cluster_centers], dtype=np.float32)
         distances = np.linalg.norm(centers - vec, axis=1)
         return int(np.argmin(distances))
+
+    @staticmethod
+    def suggest_label(color: JerseyColor) -> tuple["TeamLabel", float]:
+        """Return (TeamLabel, confidence) by scoring a synthetic HSV swatch with fashion-CLIP.
+
+        Builds a 64×64 px swatch from *color*, encodes it with
+        ``patrickjohncyh/fashion-clip``, and returns the label whose text prompt
+        best matches the swatch together with the softmax confidence score.
+
+        All heavy imports (transformers, cv2, PIL, torch) are lazy so the module
+        can be imported even when these packages are absent.
+
+        Raises RuntimeError if transformers is not installed.
+        """
+        import cv2  # noqa: PLC0415 (lazy)
+        import torch  # noqa: PLC0415 (lazy)
+        import numpy as np  # noqa: PLC0415 (lazy)
+        from PIL import Image  # noqa: PLC0415 (lazy)
+
+        from playreveal.db.models import TeamLabel  # noqa: PLC0415 (avoid circular at top)
+
+        if CLIPModel is None or CLIPProcessor is None:  # pragma: no cover
+            raise RuntimeError(
+                "transformers is required for suggest_label. "
+                "Install it with: pip install transformers"
+            )
+
+        _MODEL_ID = "patrickjohncyh/fashion-clip"
+        _PROMPTS = [
+            "basketball player wearing a colorful team jersey",
+            "basketball player wearing a different color jersey",
+            "basketball referee wearing a dark uniform",
+            "person not playing basketball",
+        ]
+        _LABEL_ORDER = [TeamLabel.TEAM_A, TeamLabel.TEAM_B, TeamLabel.REFEREE, TeamLabel.OTHER]
+
+        # Build 64×64 BGR swatch from the HSV centroid and convert to PIL RGB.
+        hsv_patch = np.full(
+            (64, 64, 3),
+            [color.h_mean, color.s_mean, color.v_mean],
+            dtype=np.uint8,
+        )
+        bgr = cv2.cvtColor(hsv_patch, cv2.COLOR_HSV2BGR)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        image = Image.fromarray(rgb)
+
+        processor = CLIPProcessor.from_pretrained(_MODEL_ID)
+        model = CLIPModel.from_pretrained(_MODEL_ID)
+
+        inputs = processor(text=_PROMPTS, images=image, return_tensors="pt", padding=True)
+        with torch.no_grad():
+            outputs = model(**inputs)
+
+        probs = outputs.logits_per_image.softmax(dim=1)[0].tolist()
+        best_idx = int(max(range(len(probs)), key=lambda i: probs[i]))
+        return _LABEL_ORDER[best_idx], float(probs[best_idx])

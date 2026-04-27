@@ -77,6 +77,8 @@ class TeamClusterResponse(BaseModel):
     cluster_index: int
     dominant_color_hsv: list[float]  # [H, S, V] OpenCV format (H: 0-179, S/V: 0-255)
     assigned_label: TeamLabel | None
+    suggested_label: TeamLabel | None = None
+    suggestion_confidence: float | None = None
     thumbnail_urls: list[str]
 
     model_config = {"from_attributes": True}

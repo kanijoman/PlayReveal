@@ -84,3 +84,70 @@ class TestTeamClusterer:
             JerseyColor(h_mean=1.0, s_mean=200.0, v_mean=200.0, h_std=3.0), result
         )
         assert c1 == c2
+
+
+class TestSuggestLabel:
+    """TEAM-01: TeamClusterer.suggest_label() should return (TeamLabel, confidence).
+
+    Bug: method did not exist.
+    Fix: static method added to TeamClusterer using fashion-clip CLIP model with
+    lazy transformers imports; mocked in tests to avoid loading 600 MB weights.
+    """
+
+    def test_returns_valid_label_and_confidence(self, mocker: pytest.MonkeyPatch) -> None:
+        """suggest_label() must return a TeamLabel member and a float in [0, 1]."""
+        import torch
+
+        from playreveal.db.models import TeamLabel
+
+        _n = 4
+        mock_logits = mocker.MagicMock()
+        mock_logits.softmax.return_value = torch.tensor([[0.1, 0.1, 0.7, 0.1]])
+
+        mock_outputs = mocker.MagicMock()
+        mock_outputs.logits_per_image = mock_logits
+
+        mock_model_instance = mocker.MagicMock(return_value=mock_outputs)
+        mocker.patch(
+            "playreveal.identification.team_clusterer.CLIPModel.from_pretrained",
+            return_value=mock_model_instance,
+        )
+        mocker.patch(
+            "playreveal.identification.team_clusterer.CLIPProcessor.from_pretrained",
+            return_value=mocker.MagicMock(),
+        )
+
+        color = JerseyColor(h_mean=0.0, s_mean=20.0, v_mean=40.0, h_std=5.0)
+        label, confidence = TeamClusterer.suggest_label(color)
+
+        assert isinstance(label, TeamLabel)
+        assert 0.0 <= confidence <= 1.0
+
+    def test_label_matches_highest_probability(self, mocker: pytest.MonkeyPatch) -> None:
+        """The returned label must correspond to the class with the highest softmax score."""
+        import torch
+
+        from playreveal.db.models import TeamLabel
+
+        # Index 1 (TEAM_B) is the highest
+        mock_logits = mocker.MagicMock()
+        mock_logits.softmax.return_value = torch.tensor([[0.05, 0.80, 0.10, 0.05]])
+
+        mock_outputs = mocker.MagicMock()
+        mock_outputs.logits_per_image = mock_logits
+
+        mock_model_instance = mocker.MagicMock(return_value=mock_outputs)
+        mocker.patch(
+            "playreveal.identification.team_clusterer.CLIPModel.from_pretrained",
+            return_value=mock_model_instance,
+        )
+        mocker.patch(
+            "playreveal.identification.team_clusterer.CLIPProcessor.from_pretrained",
+            return_value=mocker.MagicMock(),
+        )
+
+        color = JerseyColor(h_mean=120.0, s_mean=200.0, v_mean=200.0, h_std=5.0)
+        label, confidence = TeamClusterer.suggest_label(color)
+
+        assert label == TeamLabel.TEAM_B
+        assert abs(confidence - 0.80) < 0.01

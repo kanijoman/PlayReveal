@@ -409,11 +409,26 @@ def get_team_clusters(
         except (json.JSONDecodeError, TypeError):
             thumbnails = []
         urls = [f"/media/{game_id}/thumbnails/{Path(p).name}" for p in thumbnails]
+
+        hsv = _parse_hsv(cluster.dominant_color_hsv)
+        suggested_label = None
+        suggestion_confidence = None
+        try:
+            from playreveal.identification.models import JerseyColor  # noqa: PLC0415
+            from playreveal.identification.team_clusterer import TeamClusterer  # noqa: PLC0415
+
+            jersey_color = JerseyColor(h_mean=hsv[0], s_mean=hsv[1], v_mean=hsv[2], h_std=0.0)
+            suggested_label, suggestion_confidence = TeamClusterer.suggest_label(jersey_color)
+        except Exception:
+            logger.debug("CLIP suggest_label unavailable for cluster %d", cluster.cluster_index)
+
         result.append(
             TeamClusterResponse(
                 cluster_index=cluster.cluster_index,
-                dominant_color_hsv=_parse_hsv(cluster.dominant_color_hsv),
+                dominant_color_hsv=hsv,
                 assigned_label=cluster.assigned_label,
+                suggested_label=suggested_label,
+                suggestion_confidence=suggestion_confidence,
                 thumbnail_urls=urls,
             )
         )

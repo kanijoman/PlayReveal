@@ -75,6 +75,20 @@ export default function TeamAssign() {
     }
   }, [extractionStatus, pollingActive, id, queryClient, t.extractionProgress]);
 
+  // Pre-fill assignments from CLIP suggestions when clusters first load.
+  useEffect(() => {
+    if (!clusters?.length) return;
+    setAssignments((prev) => {
+      const next = { ...prev };
+      for (const c of clusters) {
+        if (next[c.cluster_index] === undefined && c.suggested_label) {
+          next[c.cluster_index] = c.suggested_label as TeamLabel;
+        }
+      }
+      return next;
+    });
+  }, [clusters]);
+
   const { mutate: extract } = useMutation({
     mutationFn: () => extractTeams(id!),
     onSuccess: () => {
@@ -161,6 +175,13 @@ export default function TeamAssign() {
                 <p className="text-xs text-gray-400">
                   HSV: {cluster.dominant_color_hsv.map(v => Math.round(v)).join(', ')}
                 </p>
+                {cluster.suggested_label && (
+                  <p className="text-xs text-purple-400 mt-0.5">
+                    {t.aiSuggestedLabel}{cluster.suggestion_confidence != null
+                      ? ` (${Math.round(cluster.suggestion_confidence * 100)}%)`
+                      : ''}
+                  </p>
+                )}
               </div>
               <select
                 value={assignments[cluster.cluster_index] ?? ''}

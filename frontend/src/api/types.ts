@@ -72,6 +72,8 @@ export interface TeamClusterResponse {
   cluster_index: number;
   dominant_color_hsv: number[];  // [H, S, V] OpenCV format
   assigned_label: TeamLabel | null;
+  suggested_label: TeamLabel | null;
+  suggestion_confidence: number | null;
   thumbnail_urls: string[];
 }
 
