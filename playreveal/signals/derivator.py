@@ -43,37 +43,62 @@ class SignalDerivator:
         self,
         fps: float,
         stationary_threshold_ms: float = 0.3,
+        max_gap_frames: int = 10,
     ) -> None:
         self._fps = fps
         self._threshold = stationary_threshold_ms
-        # Internal state: previous positions and velocities per track_id
+        self._max_gap_frames = max_gap_frames
+        # Internal state: previous positions, velocities, and frame indices per track_id
         self._prev_positions: dict[int, CourtPoint] = {}
         self._prev_velocities: dict[int, float] = {}
+        self._prev_frame_indices: dict[int, int] = {}
 
     def reset(self) -> None:
         """Clear state between videos."""
         self._prev_positions.clear()
         self._prev_velocities.clear()
+        self._prev_frame_indices.clear()
 
     def update(self, track_id: int, frame_idx: int, position: CourtPoint) -> DerivedSignal:
-        """Compute signal for one track at one frame using the rolling state."""
-        dt = 1.0 / self._fps
-        prev = self._prev_positions.get(track_id)
+        """Compute signal for one track at one frame using the rolling state.
 
-        if prev is None:
+        Uses the actual elapsed frames since the last detection to compute dt,
+        so velocity is correct even when a track reappears after an occlusion gap.
+        If the gap exceeds *max_gap_frames* the velocity and acceleration are
+        reset to 0 to avoid phantom speed spikes.
+        """
+        nominal_dt = 1.0 / self._fps
+        prev = self._prev_positions.get(track_id)
+        prev_frame = self._prev_frame_indices.get(track_id)
+
+        if prev is None or prev_frame is None:
             velocity = 0.0
             heading = 0.0
+            reset_accel = True
         else:
-            dx = position.x_m - prev.x_m
-            dy = position.y_m - prev.y_m
-            velocity = math.sqrt(dx**2 + dy**2) / dt
-            heading = math.degrees(math.atan2(dy, dx))
+            gap = frame_idx - prev_frame
+            if gap <= 0 or gap > self._max_gap_frames:
+                # Occlusion restart: do not extrapolate velocity across a long gap
+                velocity = 0.0
+                heading = 0.0
+                reset_accel = True
+            else:
+                real_dt = gap / self._fps
+                dx = position.x_m - prev.x_m
+                dy = position.y_m - prev.y_m
+                velocity = math.sqrt(dx**2 + dy**2) / real_dt
+                heading = math.degrees(math.atan2(dy, dx))
+                reset_accel = False
 
-        prev_vel = self._prev_velocities.get(track_id, velocity)
-        acceleration = (velocity - prev_vel) / dt
+        if reset_accel:
+            prev_vel = velocity  # acceleration = 0 on reset
+        else:
+            prev_vel = self._prev_velocities.get(track_id, velocity)
+        acceleration = (velocity - prev_vel) / nominal_dt
 
         self._prev_positions[track_id] = position
         self._prev_velocities[track_id] = velocity
+        self._prev_frame_indices[track_id] = frame_idx
 
         return DerivedSignal(
             track_id=track_id,

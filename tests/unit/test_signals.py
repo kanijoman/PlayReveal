@@ -106,3 +106,52 @@ class TestSignalDerivator:
         )
         pairs = derivator.proximity_pairs(frame, transformer, max_distance_m=4.0)
         assert pairs == []
+
+
+class TestSignalDerivatorOcclusionGap:
+    """Regression: velocity spikes when a track reappears after a long occlusion gap.
+
+    Bug: SignalDerivator always used dt=1/fps regardless of how many frames had
+    elapsed since the last detection.  A ball that moved 2 m over 30 frames at
+    30 fps was reported at 60 m/s (2 ÷ 1/30) instead of the correct 2 m/s
+    (2 ÷ 1.0 s).  Caused avg_ball_speed to read 64+ m/s in the UI.
+
+    Fix: track prev_frame_idx per track_id and compute real_dt = gap / fps.
+    When gap > max_gap_frames the velocity is reset to 0 (occlusion restart)
+    to avoid phantom velocities from unrelated re-appearances.
+    """
+
+    def test_long_gap_resets_velocity_to_zero(self) -> None:
+        """Ball unseen for 30 frames (> default max_gap_frames=10) → velocity = 0."""
+        derivator = SignalDerivator(fps=30.0, stationary_threshold_ms=0.3)
+        derivator.update(1, frame_idx=0, position=CourtPoint(x_m=0.0, y_m=0.0))
+        signal = derivator.update(1, frame_idx=30, position=CourtPoint(x_m=2.0, y_m=0.0))
+        # Old (buggy) result: 2 / (1/30) = 60 m/s
+        assert signal.velocity_ms == pytest.approx(0.0, abs=1e-6)
+
+    def test_short_gap_uses_real_elapsed_time(self) -> None:
+        """Ball moves 3 m over 3 frames at fps=30 → real_dt=0.1 s → 30 m/s."""
+        derivator = SignalDerivator(fps=30.0, stationary_threshold_ms=0.3)
+        derivator.update(1, frame_idx=0, position=CourtPoint(x_m=0.0, y_m=0.0))
+        signal = derivator.update(1, frame_idx=3, position=CourtPoint(x_m=3.0, y_m=0.0))
+        # real_dt = 3/30 = 0.1 s; velocity = 3 / 0.1 = 30 m/s
+        assert signal.velocity_ms == pytest.approx(30.0, abs=0.1)
+
+    def test_consecutive_frames_unaffected(self) -> None:
+        """Gap=1 (consecutive) still uses 1-frame real_dt correctly."""
+        derivator = SignalDerivator(fps=10.0, stationary_threshold_ms=0.3)
+        derivator.update(1, frame_idx=0, position=CourtPoint(x_m=0.0, y_m=0.0))
+        signal = derivator.update(1, frame_idx=1, position=CourtPoint(x_m=5.0, y_m=0.0))
+        # real_dt = 1/10 = 0.1 s; velocity = 5 / 0.1 = 50 m/s
+        assert signal.velocity_ms == pytest.approx(50.0, abs=0.1)
+
+    def test_acceleration_zero_on_occlusion_restart(self) -> None:
+        """No acceleration spike when a track reappears after a large gap."""
+        derivator = SignalDerivator(fps=30.0, stationary_threshold_ms=0.3)
+        derivator.update(1, frame_idx=0, position=CourtPoint(x_m=0.0, y_m=0.0))
+        # Simulate the track moving fast before occlusion
+        derivator.update(1, frame_idx=1, position=CourtPoint(x_m=1.0, y_m=0.0))
+        # Long gap → should reset
+        signal = derivator.update(1, frame_idx=50, position=CourtPoint(x_m=5.0, y_m=0.0))
+        assert signal.velocity_ms == pytest.approx(0.0, abs=1e-6)
+        assert signal.acceleration_ms2 == pytest.approx(0.0, abs=1e-6)
