@@ -1,0 +1,118 @@
+"""Tests for scripts/evaluate.py and the prediction format it reads."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    ClipAnnotation,
+    TrackClass,
+    save_annotation,
+)
+from playreveal.evaluation.bench import (
+    BenchClip,
+    BenchManifest,
+    ClipKind,
+    save_manifest,
+)
+from playreveal.evaluation.predictions import (
+    ClipPrediction,
+    RunStats,
+    load_prediction,
+    save_prediction,
+)
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "evaluate.py"
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("evaluate_script", _SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["evaluate_script"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _clip(clip_id: str, game_id: str) -> BenchClip:
+    return BenchClip(
+        id=clip_id, game_id=game_id, file=f"{clip_id}.mp4", sha256="0" * 64, fps=30.0,
+        frames=10, width=1280, height=720, kind=ClipKind.BROADCAST, source="s", rights="r",
+    )
+
+
+def _boxes(track_id: int, cls: TrackClass = TrackClass.PLAYER) -> list[AnnotatedBox]:
+    return [
+        AnnotatedBox(frame=f, track_id=track_id, x=10 * f, y=100, w=40, h=90, cls=cls)
+        for f in range(1, 11)
+    ]
+
+
+class TestPredictionFormat:
+    def test_round_trip(self, tmp_path: Path) -> None:
+        prediction = ClipPrediction(
+            clip_id="c1",
+            boxes=_boxes(3),
+            homographies={1: np.eye(3).tolist()},
+            run=RunStats(wall_s=2.0, processed_fps=5.0, vram_peak_mb=812.0),
+        )
+        save_prediction(prediction, tmp_path)
+        assert load_prediction(tmp_path, clip_id="c1") == prediction
+
+    def test_empty_prediction_loads(self, tmp_path: Path) -> None:
+        save_prediction(ClipPrediction(clip_id="c1"), tmp_path)
+        loaded = load_prediction(tmp_path, clip_id="c1")
+        assert loaded.boxes == [] and loaded.run is None
+
+
+def test_report_groups_by_game_and_lists_skipped_clips(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    evaluate = _load_script()
+    bench_dir, preds = tmp_path / "bench", tmp_path / "preds"
+    manifest = tmp_path / "manifest.json"
+    save_manifest(
+        BenchManifest(clips=[_clip("g1-c1", "g1"), _clip("g2-c1", "g2"), _clip("g2-c2", "g2")]),
+        manifest,
+    )
+    for clip_id in ("g1-c1", "g2-c1"):
+        save_annotation(
+            ClipAnnotation(clip_id=clip_id, boxes=_boxes(1) + _boxes(7, TrackClass.BALL)),
+            bench_dir / "annotations" / clip_id,
+        )
+    save_prediction(
+        ClipPrediction(clip_id="g1-c1", boxes=_boxes(4),
+                       run=RunStats(wall_s=1.0, processed_fps=10.0)),
+        preds / "g1-c1",
+    )
+    out = tmp_path / "report.md"
+
+    code = evaluate.main([
+        "--bench-dir", str(bench_dir), "--manifest", str(manifest),
+        "--predictions", str(preds), "--label", "línea base", "--out", str(out),
+    ])
+
+    assert code == 0
+    report = out.read_text(encoding="utf-8")
+    assert "línea base" in report
+    assert "## Partido g1" in report and "g1-c1" in report
+    assert "1.000" in report  # perfect HOTA/IDF1 on g1-c1
+    assert "g2-c1: sin predicciones" in report
+    assert "g2-c2: sin anotar" in report
+    assert "## Partido g2" not in report
+
+
+def test_no_clip_evaluated_fails(tmp_path: Path) -> None:
+    evaluate = _load_script()
+    manifest = tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=[_clip("c", "g")]), manifest)
+    code = evaluate.main([
+        "--bench-dir", str(tmp_path / "bench"), "--manifest", str(manifest),
+        "--predictions", str(tmp_path / "preds"), "--label", "x",
+    ])
+    assert code == 1

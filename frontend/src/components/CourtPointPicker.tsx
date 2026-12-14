@@ -27,25 +27,26 @@ export const REFERENCE_POINTS: RefPoint[] = [
   { id: 'm_bl', group: 'Midcourt',          label: 'Midcourt line – bottom',        x_m: 14,    y_m:  0    },
   { id: 'm_br', group: 'Midcourt',          label: 'Midcourt line – top',           x_m: 14,    y_m: 15    },
 
-  // ── Codos / Elbows: intersection of free-throw lane sides with free-throw line ──
+  // ── Elbows: free-throw lane sides (FIBA key 4.90 m wide: y = 5.05 / 9.95) ──
+  // Keep in sync with playreveal/court/landmarks.py (tests/unit/test_court_landmarks.py)
   // Left basket (x=0 end)
-  { id: 'ft_l_b', group: 'Elbow (left)',  label: 'Left elbow – bottom', x_m:  5.8,  y_m:  3    },
-  { id: 'ft_l_t', group: 'Elbow (left)',  label: 'Left elbow – top',    x_m:  5.8,  y_m: 12    },
+  { id: 'ft_l_b', group: 'Elbow (left)',  label: 'Left elbow – bottom', x_m:  5.8,  y_m:  5.05 },
+  { id: 'ft_l_t', group: 'Elbow (left)',  label: 'Left elbow – top',    x_m:  5.8,  y_m:  9.95 },
 
   // Right basket (x=28 end)
-  { id: 'ft_r_b', group: 'Elbow (right)', label: 'Right elbow – bottom', x_m: 22.2,  y_m:  3    },
-  { id: 'ft_r_t', group: 'Elbow (right)', label: 'Right elbow – top',    x_m: 22.2,  y_m: 12    },
+  { id: 'ft_r_b', group: 'Elbow (right)', label: 'Right elbow – bottom', x_m: 22.2,  y_m:  5.05 },
+  { id: 'ft_r_t', group: 'Elbow (right)', label: 'Right elbow – top',    x_m: 22.2,  y_m:  9.95 },
 
   // ── Paint area — baseline corners only (foul-line corners = elbows above) ──
-  { id: 'ln_l_bb', group: 'Paint (left)',  label: 'Left paint – baseline bottom',  x_m:  0,   y_m:  3    },
-  { id: 'ln_l_bt', group: 'Paint (left)',  label: 'Left paint – baseline top',     x_m:  0,   y_m: 12    },
+  { id: 'ln_l_bb', group: 'Paint (left)',  label: 'Left paint – baseline bottom',  x_m:  0,   y_m:  5.05 },
+  { id: 'ln_l_bt', group: 'Paint (left)',  label: 'Left paint – baseline top',     x_m:  0,   y_m:  9.95 },
 
-  { id: 'ln_r_bb', group: 'Paint (right)', label: 'Right paint – baseline bottom', x_m: 28,   y_m:  3    },
-  { id: 'ln_r_bt', group: 'Paint (right)', label: 'Right paint – baseline top',    x_m: 28,   y_m: 12    },
+  { id: 'ln_r_bb', group: 'Paint (right)', label: 'Right paint – baseline bottom', x_m: 28,   y_m:  5.05 },
+  { id: 'ln_r_bt', group: 'Paint (right)', label: 'Right paint – baseline top',    x_m: 28,   y_m:  9.95 },
 
   // ── 3-point line corners (left, where arc meets baseline) ──────────────
-  // FIBA: 3pt line is 6.75 m from basket centre (basket at x=1.575, y=7.5)
-  // Arc meets baseline at y = 7.5 ± 3.0 m (corner 3pt)
+  // FIBA: 3pt arc 6.75 m from the basket centre (x=1.575, y=7.5); the straight
+  // corner lines run 0.90 m from the sidelines and meet the baseline at y = 0.9 / 14.1
   { id: '3p_l_b',  group: '3-point (left)',  label: '3pt corner – left bottom',     x_m:  0,    y_m:  0.9  },
   { id: '3p_l_t',  group: '3-point (left)',  label: '3pt corner – left top',        x_m:  0,    y_m: 14.1  },
 

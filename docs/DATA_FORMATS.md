@@ -7,7 +7,7 @@ Formatos que produce y consume PlayReveal: la línea temporal actual, el modelo 
 - Informe de calidad -> campos.
 - Contrato de entrada desde BasketLab -> documento de partido FEB/FBCYL (plantilla, PBP, SHOTCHART).
 - Contrato de salida (paquete de vídeo) -> diseño previsto.
-- Banco de evaluación -> formato de anotaciones (previsto, fase 1).
+- Banco de evaluación -> manifiesto, estructura de directorios y formato de anotaciones (esquema 1).
 
 ## Coordenadas de cancha
 - Pista FIBA de 28 m × 15 m (`COURT_LENGTH_M`, `COURT_WIDTH_M` en `playreveal/court/models.py`).
@@ -34,7 +34,17 @@ PlayReveal **lee** el documento de partido que BasketLab ya almacena; la referen
 - Directorio versionado con `manifest.json` (versión de esquema, partido FEB/FBCYL enlazado, vídeo de origen y su hash, versiones de modelos, cobertura por etapa) y tablas Parquet: tracks por frame (con identidad resuelta), eventos anclados al vídeo, métricas por jugador (con cobertura), posesiones y etiquetas tácticas.
 - BasketLab lo consumirá sin depender del código de PlayReveal: el esquema y unos vectores de contrato son la interfaz.
 
-## Banco de evaluación (previsto en la fase 1)
-- Vídeos y anotaciones fuera de git, con un manifiesto versionado (origen, derechos de uso, partido FEB, sumas de control).
-- Tracks en formato MOT con dorsal y equipo; keypoints de cancha sobre la plantilla FIBA; intervalos de plano y repetición; balón y aro por frame; PBP oficial del partido.
-- Separación por partido entre entrenamiento y evaluación.
+## Banco de evaluación
+- **Manifiesto** `bench/manifest.json` (en git; `playreveal/evaluation/bench.py`, `schema_version` 1): por clip `id`, `game_id`, `file`, `sha256`, `fps`, `frames`, `width`, `height`, `kind` (`broadcast` = emisión con realización, rótulo y repeticiones; `single_camera` = una cámara que gira, sin realización), `source`, `rights`, `notes`. `scripts/bench.py add` registra un clip y `verify` comprueba ficheros, sumas y anotaciones.
+- **Fuera de git** (repositorio público), en `PLAYREVEAL_BENCH_DIR` (por defecto `data/bench/`): `clips/<file>` y `annotations/<clip_id>/`.
+- **Anotación de un clip** (`playreveal/evaluation/annotations.py`). Los frames son los del vídeo **original**, contados desde 1 (convención MOT), no el índice remuestreado del pipeline. Solo `tracks.txt` es obligatorio; un JSON ausente significa «sin anotar»:
+  - `tracks.txt`: MOT `frame,track_id,x,y,w,h,1,clase,visibilidad` (píxeles; esquina superior izquierda + tamaño). Clases: 1 jugador, 2 árbitro, 3 balón, 4 aro, 5 otra persona (banquillo, público: no puntúa ni como fallo ni como falso positivo). Una clase por track.
+  - `tracks.json`: `{"<track_id>": {"team": "A", "jersey": "35"}}`.
+  - `keypoints.json`: `{"<frame>": {"<landmark_id>": [u, v]}}`, con los ids de `playreveal/court/landmarks.py` (plantilla FIBA en metros).
+  - `segments.json`: intervalos inclusivos sin solape `{"start", "end", "kind"}`, con `kind` `live`, `replay`, `transition` (cortinilla) u `other`.
+  - `events.json`: `{"frame", "kind"}`.
+  - `clock.json`: lecturas del **marcador físico del pabellón** `{"frame", "period", "clock_s"` (tiempo restante)`, "home"?, "away"?, "shot_clock_s"?}`. El rótulo de la emisión no es verdad de referencia ([DECISIONS.md](DECISIONS.md)).
+- **Predicciones de un candidato** (`playreveal/evaluation/predictions.py`), un directorio por clip con las mismas convenciones (frames del original desde 1): `tracks.txt` (MOT; personas con cualquier clase de persona, balón clase 3), `homographies.json` (`{"<frame>": matriz 3×3 imagen→cancha}`), `events.json` y `run.json` (`wall_s`, `processed_fps`, `vram_peak_mb`).
+- **Pipeline actual como candidato**: `scripts/predict_pipeline.py --out data/bench/predictions/<nombre> [--model ...]` procesa cada clip a su fps original y convierte `timeline.json` con `pipeline_adapter.py` (índice remuestreado `i` → frame del original `round(i · fps_clip / fps_línea) + 1`; el balón, con track −1 en el pipeline, pasa a un id fijo).
+- **Métricas** (`scripts/evaluate.py --predictions <dir> --label ... --out docs/evaluaciones/AAAA-MM-DD_slug.md`, umbrales en `EvaluationConfig`): HOTA/DetA/AssA, IDF1, MOTA e IDSW de las personas (jugadores y árbitros; las «otras personas» son distractores; protocolo TrackEval mediante `trackers`); recall y precisión del balón por frame (acierto si el centro cae a menos de 1 × el tamaño del balón real); error de reproyección en metros de los puntos de referencia con la homografía predicha, con su cobertura; F1 de eventos del mismo tipo a ±1 s. Si el clip tiene planos anotados, solo puntúa el juego en directo. El informe agrupa por partido y lista los clips sin anotar o sin predicciones.
+- Separación por partido (`game_id`) entre entrenamiento y evaluación.

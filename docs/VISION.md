@@ -57,7 +57,7 @@ Etapas objetivo (fases en [ROADMAP.md](ROADMAP.md)), cada una con artefacto Parq
 | Tracking | ganador de la comparativa A/B/C | ReID por apariencia en oclusiones |
 | Equipos | embeddings SigLIP + UMAP + KMeans sobre recortes (mejor con máscara) | sustituye a HSV + fashion-CLIP |
 | Dorsales | VLM local (Qwen3-VL-2B o SmolVLM2, Apache) sobre recortes, votación por track, candidatos de la plantilla | la plantilla y los cambios del PBP restringen a 5 por equipo |
-| Marcador | OCR local del marcador de emisión (reloj, tanteo, periodo) | ancla el PBP oficial al vídeo |
+| Marcador | OCR local del marcador físico del pabellón (reloj, tanteo, periodo, posesión) cuando se ve, y del rótulo de la emisión como señal auxiliar, que puede desactualizarse (DECISIONS) | ancla el PBP oficial al vídeo |
 | Balón 3D aproximado | trayectoria parabólica con la altura conocida del aro (3,05 m) | deja de proyectar el balón en vuelo al suelo |
 
 ## Comparativa de detección y seguimiento
@@ -71,7 +71,7 @@ Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluacione
 ## Licencias
 | Componente | Licencia | Uso permitido |
 |---|---|---|
-| RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, OpenCV | Apache 2.0 / MIT / BSD | producto |
+| RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, trackers (Roboflow; hoy solo su evaluación HOTA/IDF1), OpenCV | Apache 2.0 / MIT / BSD | producto |
 | Ultralytics YOLOv8/YOLO11/YOLO26 | AGPL-3.0 (o licencia comercial) | experimentos; hoy en el código, a sustituir |
 | SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar; en producción, solo con excepción en DECISIONS |
 | fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |

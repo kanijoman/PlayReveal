@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "clips": [
+    {
+      "id": "bfl-zamora-1",
+      "game_id": "bfl-zamora",
+      "file": "bfl-zamora-1.mp4",
+      "sha256": "a4c56e1f547d2f69dbb459204d0d0eb5970827894c658d4b3a508b352762c63d",
+      "fps": 30.0,
+      "frames": 352,
+      "width": 1794,
+      "height": 944,
+      "kind": "single_camera",
+      "source": "grabación de pantalla (origen por confirmar)",
+      "rights": "pendiente de confirmar",
+      "notes": "Consecutivos (reloj del pabellón 09:52-08:35 del 1.er cuarto). Una cámara que gira y hace zoom, sin rótulo; marcador físico visible a ratos; reflejos fuertes en la pista. Resolución irregular por recorte de pantalla."
+    },
+    {
+      "id": "bfl-zamora-2",
+      "game_id": "bfl-zamora",
+      "file": "bfl-zamora-2.mp4",
+      "sha256": "210703e2a7beaacda68ff6146ccb99e6d6dd7f3f8adfc4c6451d511301f21c9a",
+      "fps": 30.0,
+      "frames": 537,
+      "width": 1796,
+      "height": 940,
+      "kind": "single_camera",
+      "source": "grabación de pantalla (origen por confirmar)",
+      "rights": "pendiente de confirmar",
+      "notes": "Consecutivos (reloj del pabellón 09:52-08:35 del 1.er cuarto). Una cámara que gira y hace zoom, sin rótulo; marcador físico visible a ratos; reflejos fuertes en la pista. Resolución irregular por recorte de pantalla."
+    },
+    {
+      "id": "bfl-zamora-3",
+      "game_id": "bfl-zamora",
+      "file": "bfl-zamora-3.mp4",
+      "sha256": "0e3075be7e04d38a6f1de321d63e9d43712207cfe9d081a8c9780a9de927c29a",
+      "fps": 30.0,
+      "frames": 589,
+      "width": 1794,
+      "height": 942,
+      "kind": "single_camera",
+      "source": "grabación de pantalla (origen por confirmar)",
+      "rights": "pendiente de confirmar",
+      "notes": "Consecutivos (reloj del pabellón 09:52-08:35 del 1.er cuarto). Una cámara que gira y hace zoom, sin rótulo; marcador físico visible a ratos; reflejos fuertes en la pista. Resolución irregular por recorte de pantalla."
+    },
+    {
+      "id": "bfl-zamora-4",
+      "game_id": "bfl-zamora",
+      "file": "bfl-zamora-4.mp4",
+      "sha256": "d34cfae5e03003ffb266c16d1a823c504df43bdba0a74ddb3182a0188ea80f71",
+      "fps": 30.0,
+      "frames": 360,
+      "width": 1790,
+      "height": 950,
+      "kind": "single_camera",
+      "source": "grabación de pantalla (origen por confirmar)",
+      "rights": "pendiente de confirmar",
+      "notes": "Consecutivos (reloj del pabellón 09:52-08:35 del 1.er cuarto). Una cámara que gira y hace zoom, sin rótulo; marcador físico visible a ratos; reflejos fuertes en la pista. Resolución irregular por recorte de pantalla."
+    },
+    {
+      "id": "bfl-zamora-5",
+      "game_id": "bfl-zamora",
+      "file": "bfl-zamora-5.mp4",
+      "sha256": "780761132aafc8ea3a4750ab96b90fcd7b73c0579de708a44c59a805f8cd5ff4",
+      "fps": 30.0,
+      "frames": 371,
+      "width": 1794,
+      "height": 948,
+      "kind": "single_camera",
+      "source": "grabación de pantalla (origen por confirmar)",
+      "rights": "pendiente de confirmar",
+      "notes": "Consecutivos (reloj del pabellón 09:52-08:35 del 1.er cuarto). Una cámara que gira y hace zoom, sin rótulo; marcador físico visible a ratos; reflejos fuertes en la pista. Resolución irregular por recorte de pantalla."
+    },
+    {
+      "id": "zamora-domusa-1",
+      "game_id": "zamora-domusa",
+      "file": "zamora-domusa-1.mp4",
+      "sha256": "6681d80cbb807b39efa127e41b3b816931346ce704dedbf219b36d5d147b3ac3",
+      "fps": 30.0,
+      "frames": 494,
+      "width": 1794,
+      "height": 942,
+      "kind": "broadcast",
+      "source": "grabación de pantalla de la emisión (Baloncesto TV, LF Challenge)",
+      "rights": "pendiente de confirmar",
+      "notes": "Plano de juego continuo, sin cortes; rótulo ZAM-ISB."
+    },
+    {
+      "id": "domusa-caceres-1",
+      "game_id": "domusa-caceres",
+      "file": "domusa-caceres-1.mp4",
+      "sha256": "df761aa8181d2878f68f53b4174711ffb6746012e042342fc32df9398696e619",
+      "fps": 30.0,
+      "frames": 636,
+      "width": 1796,
+      "height": 940,
+      "kind": "broadcast",
+      "source": "grabación de pantalla de la emisión (Baloncesto TV, LF Challenge)",
+      "rights": "pendiente de confirmar",
+      "notes": "Directo, cortinilla (frames 351-369), repetición sin rótulo, cortinilla (frames 549-568) y vuelta al directo; rótulo ISB-ALQ."
+    }
+  ]
+}

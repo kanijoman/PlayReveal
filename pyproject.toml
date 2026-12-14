@@ -10,6 +10,8 @@ dependencies = [
   "ultralytics>=8.2",
   # <0.31: supervision 0.31 moved ByteTrack to the separate `trackers` package (migration in phase 2)
   "supervision>=0.21,<0.31",
+  # HOTA/IDF1/MOTA of the evaluation bench (TrackEval protocol); <2.7 because 2.7 needs supervision>=0.31
+  "trackers>=2.6.1,<2.7",
   "opencv-python>=4.10",
   "pydantic>=2.7",
   "numpy>=1.26",
