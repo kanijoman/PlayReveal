@@ -70,7 +70,8 @@ markers = [
   "smoke: end-to-end tests requiring real video fixture",
   "regression: tests created to confirm a specific bug fix",
 ]
-addopts = "--cov=playreveal --cov-report=term-missing --cov-fail-under=80"
+addopts = "-m 'not smoke' --cov=playreveal --cov-report=term-missing --cov-fail-under=80"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["playreveal"]
