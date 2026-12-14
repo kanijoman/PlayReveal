@@ -145,6 +145,28 @@ class TestPipelineEffectiveFpsRegression:
         assert timeline["total_frames"] == 25
 
 
+class TestPipelineMissingWeightsRegression:
+    """Regression #24: missing weights made every frame an empty batch.
+
+    Symptom: with models/basketball.pt absent the pipeline returned success=True
+    and an empty timeline. Fix: the pipeline loads the detector before reading
+    frames and fails with an error that names the weights path.
+    """
+
+    def test_pipeline_fails_with_readable_error_when_weights_missing(
+        self, sample_config, tmp_path
+    ) -> None:
+        video_path = _make_video_file(tmp_path)
+        cfg = sample_config.model_copy(update={"model_path": tmp_path / "absent.pt"})
+
+        with patch("ultralytics.YOLO", side_effect=FileNotFoundError("absent.pt")):
+            result = Phase1Pipeline(config=cfg).run(video_path)
+
+        assert result.success is False
+        assert result.timeline_path is None
+        assert any("absent.pt" in e for e in result.errors), result.errors
+
+
 class TestBallDetectionBypassesTracker:
     """Regression: BALL detections were dropped by ByteTrack (min_hits threshold).
 

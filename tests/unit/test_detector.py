@@ -127,7 +127,7 @@ class TestDualModelDetector:
         call_order: list[str] = []
 
         def yolo_factory(path: str) -> MagicMock:
-            if "ball" in path:
+            if path.endswith("_ball.pt"):
                 call_order.append("ball")
                 return ball_model
             call_order.append("primary")
@@ -199,3 +199,52 @@ class TestDualModelDetector:
 
         ball_dets = [d for d in batch.detections if d.detection_class == DetectionClass.BALL]
         assert ball_dets == [], "Non-ball detections from secondary model must be discarded"
+
+
+class TestModelLoadFailsFastRegression:
+    """Regression #24: missing or corrupt weights produced an empty analysis.
+
+    Symptom: the model loaded lazily inside detect(), whose blanket except turned
+    the load error into an empty batch on every frame, so the analysis "succeeded"
+    with no detections. Fix: PlayerDetector.load() loads every configured model up
+    front and raises ModelLoadError naming the weights path.
+    """
+
+    @pytest.mark.parametrize("error", [FileNotFoundError("missing"), RuntimeError("corrupt")])
+    def test_load_raises_model_load_error_naming_the_path(self, error: Exception) -> None:
+        from playreveal.detection.detector import ModelLoadError
+
+        detector = PlayerDetector(model_path=Path("models/absent.pt"))
+        with (
+            patch("ultralytics.YOLO", side_effect=error),
+            pytest.raises(ModelLoadError, match="absent.pt"),
+        ):
+            detector.load()
+
+    def test_load_raises_when_only_the_ball_model_fails(self) -> None:
+        from playreveal.detection.detector import ModelLoadError
+
+        good_model = MagicMock()
+
+        def _yolo(path: str) -> MagicMock:
+            if path.endswith("_ball.pt"):
+                raise FileNotFoundError(path)
+            return good_model
+
+        detector = PlayerDetector(
+            model_path=Path("models/basketball.pt"),
+            ball_model_path=Path("models/basketball_ball.pt"),
+        )
+        with (
+            patch("ultralytics.YOLO", side_effect=_yolo),
+            pytest.raises(ModelLoadError, match="basketball_ball.pt"),
+        ):
+            detector.load()
+
+    def test_load_is_idempotent(self, yolo_mock) -> None:
+        with patch("ultralytics.YOLO", return_value=yolo_mock) as yolo:
+            detector = PlayerDetector(model_path=Path("yolov8n.pt"))
+            detector.load()
+            detector.load()
+            detector.detect(_make_processed_frame())
+        assert yolo.call_count == 1

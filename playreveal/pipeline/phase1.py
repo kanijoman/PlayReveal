@@ -353,6 +353,7 @@ class Phase1Pipeline:
                 device=cfg.device,
                 ball_model_path=cfg.ball_model_path,
             )
+        detector.load()  # fail fast on missing weights, before reading any frame
         tracker = MultiObjectTracker(
             TrackerConfig(
                 max_age=cfg.tracker_max_age,
