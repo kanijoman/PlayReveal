@@ -34,7 +34,7 @@ cd frontend; npm ci
   1. SAM 3 (restringido): acepta la licencia en https://huggingface.co/facebook/sam3 y ejecuta `.venv\Scripts\hf.exe auth login` con un token de lectura.
   2. CVAT local (MIT; necesita Docker Desktop con WSL 2): `git clone https://github.com/cvat-ai/cvat C:\cvat; cd C:\cvat; docker compose up -d`; superusuario con `docker exec -it cvat_server bash -ic 'python3 ~/manage.py createsuperuser'`; interfaz en http://localhost:8080.
   3. `scripts/preannotate_sam.py [--clips ...] [--force]` (≈ 2,5 s/frame en la RTX 5070, unas 2,5 h el banco entero; barra de progreso; se salta los clips con `cvat.xml` y un clip fallido no para los demás) y `scripts/cvat_bench.py labels` (JSON para el constructor de etiquetas «Raw» de la tarea).
-  4. En CVAT: una tarea por clip con su vídeo y esas etiquetas; subir `data/bench/preannotations/<clip>/cvat.xml` con «Upload annotations» en formato «CVAT 1.1»; corregir todo (cajas, `team`/`jersey`, esqueleto `court` en fotogramas clave).
+  4. En CVAT: una tarea por clip con su vídeo y esas etiquetas; subir `data/bench/preannotations/<clip>/cvat.xml` con «Upload annotations» en formato «CVAT 1.1»; corregir todo (cajas, `team`/`jersey`, esqueleto `court` en fotogramas clave) según los criterios de anotación de DATA_FORMATS.
   5. «Export task dataset» en «CVAT for video 1.1» y `scripts/cvat_bench.py import <clip> <zip>`; planos, eventos y lecturas del marcador físico a mano en los JSON; `scripts/bench.py verify`.
 
 ## Servidores de desarrollo

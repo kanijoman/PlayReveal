@@ -25,7 +25,7 @@ from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, TrackClass, save_annotation  # noqa: E402
 from playreveal.evaluation.bench import CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.cvat import annotation_to_cvat_xml  # noqa: E402
-from playreveal.evaluation.preannotation import SamFrame, sam_frames_to_boxes  # noqa: E402
+from playreveal.evaluation.preannotation import SamFrame, drop_oversized, sam_frames_to_boxes  # noqa: E402
 
 Runner = Callable[..., Iterator[SamFrame]]
 CVAT_FILE = "cvat.xml"
@@ -50,9 +50,11 @@ def _preannotate_clip(clip: BenchClip, args: argparse.Namespace, runner: Runner,
     frames = tqdm(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
                          model_id=pre.sam_model_id, device=args.device,
                          chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
-                         max_objects=pre.max_objects),
+                         max_objects=pre.max_objects, vram_fraction=pre.vram_fraction),
                   total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
-    annotation = ClipAnnotation(clip_id=clip.id, boxes=sam_frames_to_boxes(frames, prompt_classes))
+    max_side = {TrackClass[name]: frac for name, frac in pre.max_side_frac.items()}
+    boxes = drop_oversized(sam_frames_to_boxes(frames, prompt_classes), max_side, frame_height=clip.height)
+    annotation = ClipAnnotation(clip_id=clip.id, boxes=boxes)
     target = args.out / clip.id
     save_annotation(annotation, target)
     (target / CVAT_FILE).write_text(

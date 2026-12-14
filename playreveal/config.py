@@ -138,6 +138,13 @@ class PreannotationConfig(BaseModel):
     # SAM's memory grows with every tracked object (default cap 10000) and crowds are
     # found as "basketball player": 10 players + 3 referees + ball + 2 hoops + spare.
     max_objects: int = Field(default=40, ge=1)
+    # Cap on PyTorch's share of the GPU: at the cap the caching allocator frees its unused
+    # blocks and retries, instead of growing past the card (Windows would then page to
+    # shared memory and the run slows ~10x). Peak need of a 40-frame chunk: ~3.4-4.4 GiB.
+    vram_fraction: float = Field(default=0.7, gt=0.0, le=1.0)
+    # Longest box side per class, as a fraction of the frame height: "basketball" also
+    # finds the court and ball racks (boxes of 100-800 px at 1080p; a ball is 20-60 px).
+    max_side_frac: dict[str, float] = Field(default_factory=lambda: {"BALL": 0.08})
 
 
 _default_config: Phase1Config | None = None

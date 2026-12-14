@@ -45,7 +45,8 @@ def _manifest(tmp_path: Path, ids: tuple[str, ...] = ("c1",)) -> Path:
 
 
 def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str,
-                 chunk_frames: int, stitch_iou: float, max_objects: int):
+                 chunk_frames: int, stitch_iou: float, max_objects: int,
+                 vram_fraction: float):
     assert video_path.suffix == ".mp4" and "basketball player" in prompts
     for idx in range(3):
         yield SamFrame(frame_idx=idx, object_ids=[5], boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)],
@@ -159,3 +160,16 @@ def test_preannotate_failed_clip_does_not_stop_the_others(
     assert "FALLO c1" in out and "out of memory" in out
     assert (tmp_path / "pre" / "c2" / "cvat.xml").is_file()
     assert not (tmp_path / "pre" / "c1").exists()
+
+
+
+def test_preannotate_drops_court_sized_ball_boxes(tmp_path: Path) -> None:
+    script = _load("preannotate_sam")
+
+    def court_as_ball(video_path: Path, prompts: list[str], **kwargs):
+        yield SamFrame(frame_idx=0, object_ids=[1, 2], boxes_xyxy=[(0.0, 0.0, 300.0, 150.0), (10.0, 10.0, 20.0, 20.0)],
+                       prompt_to_obj_ids={"basketball": [1, 2]})
+
+    script.main(_pre_args(tmp_path, _manifest(tmp_path)), runner=court_as_ball)
+    annotation = load_annotation(tmp_path / "pre" / "c1", clip_id="c1", n_frames=6)
+    assert [b.track_id for b in annotation.boxes] == [2]

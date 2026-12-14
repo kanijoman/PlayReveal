@@ -52,6 +52,14 @@ def sam_frames_to_boxes(
     return boxes
 
 
+
+def drop_oversized(
+    boxes: Iterable[AnnotatedBox], max_side_frac: Mapping[TrackClass, float], *, frame_height: int
+) -> list[AnnotatedBox]:
+    """Boxes whose longest side fits the cap of their class (a fraction of the frame height)."""
+    return [b for b in boxes
+            if b.cls not in max_side_frac or max(b.w, b.h) <= max_side_frac[b.cls] * frame_height]
+
 def overlapping_chunks(items: Iterator[T], size: int) -> Iterator[tuple[int, list[T]]]:
     """(start index, items) chunks of *size* where each chunk starts on the previous one's last item."""
     if size < 2:

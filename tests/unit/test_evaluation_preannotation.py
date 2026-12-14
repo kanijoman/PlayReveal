@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from playreveal.evaluation.annotations import TrackClass
+from playreveal.evaluation.annotations import AnnotatedBox, TrackClass
 from playreveal.evaluation.preannotation import (
     SamFrame,
+    drop_oversized,
     overlapping_chunks,
     sam_frames_to_boxes,
     stitch_chunks,
@@ -124,3 +125,19 @@ def test_stitching_matches_only_same_prompt_and_enough_overlap(prev, nxt, same: 
 
 def test_stitching_without_chunks_yields_nothing() -> None:
     assert list(stitch_chunks([], iou_threshold=0.5)) == []
+
+
+def _box(track_id: int, cls: TrackClass, side: float) -> AnnotatedBox:
+    return AnnotatedBox(frame=1, track_id=track_id, x=0, y=0, w=side, h=side / 2, cls=cls)
+
+
+def test_oversized_boxes_of_a_capped_class_are_dropped() -> None:
+    """The "basketball" prompt also finds the court itself (half-frame boxes): not a ball."""
+    boxes = [_box(1, TrackClass.BALL, 30), _box(2, TrackClass.BALL, 500), _box(3, TrackClass.PLAYER, 500)]
+    kept = drop_oversized(boxes, {TrackClass.BALL: 0.1}, frame_height=1080)
+    assert [b.track_id for b in kept] == [1, 3]
+
+
+def test_drop_oversized_without_caps_keeps_everything() -> None:
+    boxes = [_box(1, TrackClass.BALL, 500)]
+    assert drop_oversized(boxes, {}, frame_height=1080) == boxes

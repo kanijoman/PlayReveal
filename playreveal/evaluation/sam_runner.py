@@ -6,9 +6,9 @@ real weights (gated: accept the licence at huggingface.co/facebook/sam3 and run
 
 Memory: SAM's per-frame state grows with every processed frame (about 75 MiB per
 frame on the GPU, 18 MiB with the state on the CPU, measured on the RTX 5070), so
-the state lives on the CPU, the number of tracked objects is capped and the video
-runs in overlapping chunks, one fresh session each, stitched by
-preannotation.stitch_chunks.
+the state lives on the CPU, PyTorch's share of the GPU and the number of tracked
+objects are capped and the video runs in overlapping chunks, one fresh session
+each, stitched by preannotation.stitch_chunks.
 """
 
 from __future__ import annotations
@@ -40,11 +40,15 @@ def _iter_rgb_frames(video_path: Path) -> Iterator[np.ndarray]:
         raise ValueError(f"no frames could be read from {video_path}")
 
 
-def _load(model_id: str, device: str) -> tuple[Any, Any, Any]:
+def _load(model_id: str, device: str, vram_fraction: float = 1.0) -> tuple[Any, Any, Any]:
     import torch
     from transformers import Sam3VideoModel, Sam3VideoProcessor
 
     dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
+    if device.startswith("cuda") and vram_fraction < 1.0:
+        index = torch.device(device).index
+        torch.cuda.set_per_process_memory_fraction(
+            vram_fraction, index if index is not None else torch.cuda.current_device())
     try:
         model = Sam3VideoModel.from_pretrained(model_id)
         model.to(device=device, dtype=dtype)  # type: ignore[call-arg]  # wrapped .to() in transformers stubs
@@ -83,10 +87,10 @@ def _run_session(model: Any, processor: Any, frames: list[np.ndarray], prompts: 
 
 def run_sam_video(
     video_path: Path, prompts: Sequence[str], *, model_id: str, device: str,
-    chunk_frames: int, stitch_iou: float, max_objects: int,
+    chunk_frames: int, stitch_iou: float, max_objects: int, vram_fraction: float,
 ) -> Iterator[SamFrame]:
     """Yield the objects SAM 3 tracks on every frame of *video_path* (global ids)."""
-    model, processor, dtype = _load(model_id, device)
+    model, processor, dtype = _load(model_id, device, vram_fraction)
     model.max_num_objects = max_objects  # new detections beyond the cap keep the best scores
     chunks = (
         (start, _run_session(model, processor, frames, prompts, device, dtype))
