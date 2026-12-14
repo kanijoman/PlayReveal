@@ -57,7 +57,7 @@ Etapas objetivo (fases en [ROADMAP.md](ROADMAP.md)), cada una con artefacto Parq
 | Tracking | ganador de la comparativa A/B/C | ReID por apariencia en oclusiones |
 | Equipos | embeddings SigLIP + UMAP + KMeans sobre recortes (mejor con máscara) | sustituye a HSV + fashion-CLIP |
 | Dorsales | VLM local (Qwen3-VL-2B o SmolVLM2, Apache) sobre recortes, votación por track, candidatos de la plantilla | la plantilla y los cambios del PBP restringen a 5 por equipo |
-| Marcador | OCR local del marcador de emisión (reloj, tanteo, periodo) | ancla el PBP oficial al vídeo |
+| Marcador | OCR local del marcador físico del pabellón (reloj, tanteo, periodo, posesión) cuando se ve, y del rótulo de la emisión como señal auxiliar, que puede desactualizarse (DECISIONS) | ancla el PBP oficial al vídeo |
 | Balón 3D aproximado | trayectoria parabólica con la altura conocida del aro (3,05 m) | deja de proyectar el balón en vuelo al suelo |
 
 ## Comparativa de detección y seguimiento

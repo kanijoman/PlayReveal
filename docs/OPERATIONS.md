@@ -29,6 +29,7 @@ cd frontend; npm ci
 - El modelo de balón entrenado en abril (`models/basketball_ball.pt`) y su dataset **no se conservaron**: la fase 2 entrena desde cero. Sin pesos, `Phase1Config.model_path` (`models/basketball.pt`) no existe: el análisis termina en `FAILED` y la extracción de colores en `ERROR`, con un `ModelLoadError` que nombra la ruta (los modelos se cargan antes del primer frame). Para probar sin pesos propios, `PLAYREVEAL_MODEL_PATH=yolov8n.pt` (COCO, lo descarga Ultralytics).
 - `scripts/download_models.py` descarga el dataset de Roboflow (`ROBOFLOW_*`) y afina YOLOv8n; se sustituirá por el flujo de RF-DETR de la fase 2 (pesos versionados con manifiesto y suma de control).
 - Vídeo de smoke: un clip corto en `tests/fixtures/videos/` (ver `make download-test-data`).
+- Banco de evaluación: clips y anotaciones en `data/bench/` (o `PLAYREVEAL_BENCH_DIR`), fuera de git; el manifiesto `bench/manifest.json` sí se versiona. Alta de un clip copiado en `data/bench/clips/`: `.venv\Scripts\python.exe scripts/bench.py add <ruta> --id <clip> --game <partido> --kind broadcast|single_camera --source ... --rights ...`; comprobación: `scripts/bench.py verify` (formato en DATA_FORMATS).
 
 ## Servidores de desarrollo
 ```powershell
@@ -38,7 +39,7 @@ cd frontend; npm run dev      # Vite :5173, proxy /api y /media → :8000
 Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 
 ## Variables de entorno
-`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
+`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
 
 ## GitHub
 - Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.

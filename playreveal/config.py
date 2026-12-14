@@ -85,6 +85,10 @@ class Phase1Config(BaseModel):
     output_dir: Path = Path("outputs")
     max_upload_bytes: int = Field(4 * 1024**3, gt=0)  # 4 GB
 
+    # --- Evaluation bench (docs/DATA_FORMATS.md) ---
+    bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git
+    bench_manifest_path: Path = Path("bench/manifest.json")  # versioned in git
+
     # --- Storage: thumbnail ---
     thumbnail_size: tuple[int, int] = (80, 120)
 
@@ -122,11 +126,12 @@ def get_config() -> Phase1Config:
         ball_model_path_override = os.getenv("PLAYREVEAL_BALL_MODEL_PATH")
         kwargs: dict[str, object] = {"roboflow_model_id": roboflow_model_id}
         if model_path_override:
-            from pathlib import Path
             kwargs["model_path"] = Path(model_path_override)
         if ball_model_path_override:
-            from pathlib import Path
             kwargs["ball_model_path"] = Path(ball_model_path_override)
+        bench_dir_override = os.getenv("PLAYREVEAL_BENCH_DIR")
+        if bench_dir_override:
+            kwargs["bench_dir"] = Path(bench_dir_override)
         _default_config = Phase1Config(**kwargs)
     return _default_config
 
