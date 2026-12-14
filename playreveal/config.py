@@ -105,6 +105,16 @@ class Phase1Config(BaseModel):
         return self.output_dir / game_id
 
 
+class EvaluationConfig(BaseModel):
+    """Immutable thresholds of the evaluation bench (scripts/evaluate.py)."""
+
+    model_config = {"frozen": True}
+
+    iou_threshold: float = Field(0.5, gt=0.0, le=1.0)  # CLEAR/Identity matching (MOT standard)
+    ball_match_factor: float = Field(1.0, gt=0.0)  # match radius = factor × GT ball size
+    event_tolerance_s: float = Field(1.0, ge=0.0)
+
+
 _default_config: Phase1Config | None = None
 
 

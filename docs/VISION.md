@@ -71,7 +71,7 @@ Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluacione
 ## Licencias
 | Componente | Licencia | Uso permitido |
 |---|---|---|
-| RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, OpenCV | Apache 2.0 / MIT / BSD | producto |
+| RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, trackers (Roboflow; hoy solo su evaluación HOTA/IDF1), OpenCV | Apache 2.0 / MIT / BSD | producto |
 | Ultralytics YOLOv8/YOLO11/YOLO26 | AGPL-3.0 (o licencia comercial) | experimentos; hoy en el código, a sustituir |
 | SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar; en producción, solo con excepción en DECISIONS |
 | fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |
