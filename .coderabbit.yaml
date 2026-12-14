@@ -1,0 +1,8 @@
+# CodeRabbit on demand (docs/DECISIONS.md): one `@coderabbitai review` per PR of medium or high complexity.
+language: es-ES
+reviews:
+  auto_review:
+    enabled: false
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false

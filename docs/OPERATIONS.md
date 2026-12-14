@@ -1,0 +1,50 @@
+# Operaciones (para Claude)
+
+## Mapa del documento
+- Entorno local -> Python, torch con CUDA, frontend.
+- Pesos de modelos y datos -> dónde están y cómo se obtienen.
+- Servidores de desarrollo -> API y web.
+- Variables de entorno -> `.env`.
+- GitHub -> ruleset, integración, etiquetas, CodeRabbit.
+- Hook antes del PR -> `pre_pr.py` desde el harness.
+
+## Entorno local
+Windows 11, PowerShell, ruta de usuario con espacios (citar rutas). GPU: RTX 5070 Laptop (Blackwell, sm_120, 8 GB).
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+# torch PRIMERO, con CUDA (las ruedas de PyPI son CPU y no conocen sm_120)
+.venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130 -c constraints.txt
+.venv\Scripts\python.exe -m pip install -e ".[dev]" -c constraints.txt
+.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available())"   # debe dar True
+cd frontend; npm ci
+```
+- Usar siempre `.venv\Scripts\python.exe`, nunca el Python global.
+- **Versiones fijadas**: `constraints.txt` guarda las versiones exactas de un entorno que funciona (sin el sufijo `+cu130`, así que vale también para torch de CPU en el CI). Una actualización se hace a propósito: subir, pasar la suite, `pip freeze --exclude-editable` sin sufijos locales y commitear. Motivo: el 14/12/2026 la suite tenía 15 fallos por deriva (supervision 0.31 sacó ByteTrack al paquete `trackers`; `pyproject.toml` acota `supervision<0.31` hasta migrar en la fase 2).
+- Si `ultralytics` se instala antes que torch, arrastra torch de CPU: reinstalar torch con el índice de CUDA.
+- Blackwell exige PyTorch ≥ 2.7 con CUDA ≥ 12.8; PyTorch anunció retirar CUDA 12.8 a partir de la 2.12, por eso se usa el índice `cu130`.
+
+## Pesos de modelos y datos
+- `*.pt`, `models/runs/`, `models/roboflow_dataset/`, `data/`, `outputs/` y `tests/fixtures/videos/` están ignorados por git.
+- El modelo de balón entrenado en el equipo anterior (`models/basketball_ball.pt`) y su dataset **no están en esta máquina**. Sin pesos, `Phase1Config.model_path` (`models/basketball.pt`) no existe: cada inferencia falla y el detector devuelve lotes vacíos con un aviso por frame (hay un bug abierto para que falle al arrancar). Para probar sin pesos propios, `PLAYREVEAL_MODEL_PATH=yolov8n.pt` (COCO, lo descarga Ultralytics).
+- `scripts/download_models.py` descarga el dataset de Roboflow (`ROBOFLOW_*`) y afina YOLOv8n; se sustituirá por el flujo de RF-DETR de la fase 2 (pesos versionados con manifiesto y suma de control).
+- Vídeo de smoke: un clip corto en `tests/fixtures/videos/` (ver `make download-test-data`).
+
+## Servidores de desarrollo
+```powershell
+.venv\Scripts\python.exe -m uvicorn playreveal.api.main:app --reload --port 8000
+cd frontend; npm run dev      # Vite :5173, proxy /api y /media → :8000
+```
+Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
+
+## Variables de entorno
+`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
+
+## GitHub
+- Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.
+- `main` protegido por ruleset: solo PRs, sin force-push ni borrado, checks `backend` y `frontend` requeridos. Solo merge commit (squash y rebase desactivados) y borrado de la rama al integrar.
+- **CodeRabbit bajo demanda**: `.coderabbit.yaml` con `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta, vigilado con `Monitor`. Si responde con límite de cuota, se integra sin revisión.
+- Fallo de CI ajeno al código: `gh run rerun --failed`.
+
+## Hook antes del PR
+`python scripts/pre_pr.py --hook` lee la llamada de herramienta por stdin y solo actúa ante `gh pr create` (sale con 2 para detenerla). Para activarlo, el usuario añade en `.claude/settings.json` un hook `PreToolUse` sobre `Bash` con el comando `.venv\Scripts\python.exe scripts/pre_pr.py --hook`.

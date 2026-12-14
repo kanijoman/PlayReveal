@@ -229,7 +229,7 @@ class RoboflowPlayerDetector:
 
     def _get_client(self) -> object:
         if self._client is None:
-            from inference_sdk import InferenceHTTPClient  # type: ignore[import-untyped]
+            from inference_sdk import InferenceHTTPClient
 
             self._client = InferenceHTTPClient(
                 api_url=self._API_URL,

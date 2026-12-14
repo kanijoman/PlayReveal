@@ -127,7 +127,7 @@ def get_config() -> Phase1Config:
         if ball_model_path_override:
             from pathlib import Path
             kwargs["ball_model_path"] = Path(ball_model_path_override)
-        _default_config = Phase1Config(**kwargs)  # type: ignore[arg-type]
+        _default_config = Phase1Config(**kwargs)
     return _default_config
 
 

@@ -1,4 +1,6 @@
-# PlayReveal — Roadmap
+# Historia: roadmap de las Olas 1 a 5 (abril de 2026)
+
+> Copia íntegra del `ROADMAP.md` de la raíz tal como estaba el 27/04/2026, conservada como historia en la toma de control del 14/12/2026. Ya no es vigente: la hoja de ruta actual está en [ROADMAP.md](../ROADMAP.md) y la auditoría en [2026-12-14_auditoria-toma-de-control.md](2026-12-14_auditoria-toma-de-control.md). Las Olas 2 a 5 se sustituyen por las fases 1 a 7.
 
 > Última actualización: 2026-04-27 (SIGNAL-01 ✅ cerrado: velocidad del balón corregida)
 > Stack: Python 3.11 · FastAPI · SQLAlchemy/SQLite · React 18 · Vite · TailwindCSS · TanStack Query v5 · YOLOv8 · ByteTrack

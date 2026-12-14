@@ -6,12 +6,14 @@ is done externally (by the user via the UI).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from sklearn.cluster import KMeans
 
 # Module-level names exposed for monkeypatching in tests.
 try:
-    from transformers import CLIPModel, CLIPProcessor  # type: ignore[import-untyped]
+    from transformers import CLIPModel, CLIPProcessor
 except ImportError:  # pragma: no cover
     CLIPModel = None  # type: ignore[assignment,misc]
     CLIPProcessor = None  # type: ignore[assignment,misc]
@@ -21,6 +23,9 @@ from playreveal.identification.models import (
     PlayerColorSample,
     TeamClusterResult,
 )
+
+if TYPE_CHECKING:
+    from playreveal.db.models import TeamLabel
 
 
 class InsufficientSamplesError(ValueError):
@@ -79,7 +84,7 @@ class TeamClusterer:
         return int(np.argmin(distances))
 
     @staticmethod
-    def suggest_label(color: JerseyColor) -> tuple["TeamLabel", float]:
+    def suggest_label(color: JerseyColor) -> tuple[TeamLabel, float]:
         """Return (TeamLabel, confidence) by scoring a synthetic HSV swatch with fashion-CLIP.
 
         Builds a 64×64 px swatch from *color*, encodes it with
@@ -92,8 +97,8 @@ class TeamClusterer:
         Raises RuntimeError if transformers is not installed.
         """
         import cv2  # noqa: PLC0415 (lazy)
-        import torch  # noqa: PLC0415 (lazy)
         import numpy as np  # noqa: PLC0415 (lazy)
+        import torch  # noqa: PLC0415 (lazy)
         from PIL import Image  # noqa: PLC0415 (lazy)
 
         from playreveal.db.models import TeamLabel  # noqa: PLC0415 (avoid circular at top)
@@ -104,14 +109,14 @@ class TeamClusterer:
                 "Install it with: pip install transformers"
             )
 
-        _MODEL_ID = "patrickjohncyh/fashion-clip"
-        _PROMPTS = [
+        model_id = "patrickjohncyh/fashion-clip"
+        prompts = [
             "basketball player wearing a colorful team jersey",
             "basketball player wearing a different color jersey",
             "basketball referee wearing a dark uniform",
             "person not playing basketball",
         ]
-        _LABEL_ORDER = [TeamLabel.TEAM_A, TeamLabel.TEAM_B, TeamLabel.REFEREE, TeamLabel.OTHER]
+        label_order = [TeamLabel.TEAM_A, TeamLabel.TEAM_B, TeamLabel.REFEREE, TeamLabel.OTHER]
 
         # Build 64×64 BGR swatch from the HSV centroid and convert to PIL RGB.
         hsv_patch = np.full(
@@ -123,13 +128,13 @@ class TeamClusterer:
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         image = Image.fromarray(rgb)
 
-        processor = CLIPProcessor.from_pretrained(_MODEL_ID)
-        model = CLIPModel.from_pretrained(_MODEL_ID)
+        processor = CLIPProcessor.from_pretrained(model_id)
+        model = CLIPModel.from_pretrained(model_id)
 
-        inputs = processor(text=_PROMPTS, images=image, return_tensors="pt", padding=True)
+        inputs = processor(text=prompts, images=image, return_tensors="pt", padding=True)
         with torch.no_grad():
             outputs = model(**inputs)
 
         probs = outputs.logits_per_image.softmax(dim=1)[0].tolist()
         best_idx = int(max(range(len(probs)), key=lambda i: probs[i]))
-        return _LABEL_ORDER[best_idx], float(probs[best_idx])
+        return label_order[best_idx], float(probs[best_idx])

@@ -27,8 +27,8 @@ from playreveal.identification.team_clusterer import (
     TeamClusterer,
 )
 from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.utils.serialization import parse_hsv as _parse_hsv
 from playreveal.utils.numpy_fallbacks import _kmeans_numpy
+from playreveal.utils.serialization import parse_hsv as _parse_hsv
 
 if TYPE_CHECKING:
     import numpy as np

@@ -8,7 +8,8 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
   "ultralytics>=8.2",
-  "supervision>=0.21",
+  # <0.31: supervision 0.31 moved ByteTrack to the separate `trackers` package (migration in phase 2)
+  "supervision>=0.21,<0.31",
   "opencv-python>=4.10",
   "pydantic>=2.7",
   "numpy>=1.26",
@@ -35,6 +36,7 @@ dev = [
   "radon>=6.0",
   "pre-commit>=3.7",
   "types-aiofiles>=23.2",
+  "pandas-stubs>=2.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -56,7 +58,7 @@ ignore_missing_imports = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*"]
+module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "inference_sdk.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -68,7 +70,8 @@ markers = [
   "smoke: end-to-end tests requiring real video fixture",
   "regression: tests created to confirm a specific bug fix",
 ]
-addopts = "--cov=playreveal --cov-report=term-missing --cov-fail-under=80"
+addopts = "-m 'not smoke' --cov=playreveal --cov-report=term-missing --cov-fail-under=80"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["playreveal"]

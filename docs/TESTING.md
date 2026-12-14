@@ -1,0 +1,56 @@
+# Tests y CI (para Claude)
+
+## Mapa del documento
+- Suites y marcas -> qué hay y cómo se ejecuta.
+- Fixtures -> qué reutilizar antes de crear estados a mano.
+- Checklist de esquinas de vídeo -> cómo planificar los tests de una feature.
+- Prueba de rojo -> regla TDD comprobada.
+- CI -> jobs de GitHub Actions.
+- Cobertura y calidad -> umbrales.
+- Antes del PR -> checklist.
+
+## Suites y marcas
+| Suite | Ruta | Marca | Necesita |
+|---|---|---|---|
+| Unitarios | `tests/unit/` | `unit` | nada (modelos mockeados en la frontera) |
+| Funcionales | `tests/functional/` | `functional` | nada (módulos reales, vídeo sintético) |
+| Smoke | `tests/smoke/` | `smoke` | vídeo real en `tests/fixtures/videos/` (ignorado por git) y pesos; se saltan si faltan |
+| Docs y scripts | `tests/test_docs_consistency.py`, `tests/test_pre_pr.py`, `tests/test_red_proof.py` | — | git |
+| Web | `frontend/src/**/__tests__/*.test.ts` | — | `npm ci` |
+- `pytest` excluye `smoke` por defecto (`addopts` en `pyproject.toml`); `pytest -m smoke` los ejecuta. `regression` marca los tests de un bug concreto.
+- Regresiones de la API: `tests/unit/test_calibration_regression.py` (deuda: 2.271 líneas, partir al tocarlo).
+- La suite sin smoke tarda ≈ 30 s en local (25 s y 196 tests el 14/12/2026): se ejecuta entera antes del PR.
+
+## Fixtures
+- `tests/conftest.py`: frames BGR sintéticos (`synthetic_bgr_frame`, `synthetic_video_frame`), detecciones (`sample_detections`, `sample_detection_batch`), tracking (`sample_track_frame`), calibración (`reference_control_points`, `reference_homography`), `sample_config` (salida en `tmp_path`), `yolo_mock` y `api_client` con **SQLite aislado por test** en `tmp_path` (nunca `playreveal.db`).
+- Construye detecciones, tracks y líneas temporales con los modelos de dominio (`playreveal/*/models.py`), no con dicts: un dict puede describir un estado que el pipeline no produce.
+- Modelos de visión: mock en la frontera (`YOLO`, cliente de Roboflow, CLIP); nunca descargar pesos en un test unitario.
+
+## Checklist de esquinas de vídeo
+Planificar los tests de una feature por estas esquinas, no por «camino feliz + bordes + errores»:
+- **Vacío / cero / None**: frame sin detecciones, vídeo de 0 frames, track de una sola aparición, sin balón en todo el clip, sin calibración (`court_pos` 0/0).
+- **Fronteras temporales**: primer y último frame, hueco de oclusión justo en el umbral (`max_gap_frames`, `max_gap_frames + 1`), corte de plano, repetición (frames que no son juego en directo), cambio de periodo.
+- **fps**: vídeo a 25, 30, 50 y 60 fps y `target_fps` distinto del original; nada debe suponer 25.
+- **Geometría**: punto fuera de la pista, homografía degenerada (puntos colineales → 422), balón en el aire frente a balón en mano, jugador parcialmente fuera de plano.
+- **Identidad**: dos jugadores que se cruzan (cambio de ID), mismo dorsal en los dos equipos, árbitro con color parecido a un equipo.
+- **Determinismo y orden**: mismo resultado con la misma entrada (semillas fijas en clustering); funciones puras que no mutan la entrada; orden de registros estable.
+- **Idempotencia**: reanudar una etapa o reprocesar no duplica registros ni artefactos.
+- **Datos oficiales** (fase 3): reloj restante frente a transcurrido, reloj parado, evento sin reloj, PBP con correcciones posteriores, FEB y FBCYL.
+Sin tests de constantes o defaults sueltos (una tabla `parametrize`); texto exacto solo en mensajes críticos de error de la API.
+
+## Prueba de rojo
+`python scripts/red_proof.py [--base origin/main]` copia los tests nuevos o modificados de la rama (pytest en `tests/`, vitest en `frontend/src`) sobre un worktree temporal de la base y comprueba que al menos uno falla. Compara **commits** (commitea antes). Un cambio solo de documentación no la necesita. El CI la repite como job informativo; `pre_pr.py` avisa si no hay rojo.
+
+## CI
+`.github/workflows/ci.yml` en cada PR y push a `main`, con `concurrency` (un push nuevo cancela el anterior):
+- **backend**: Python 3.11, torch de CPU y versiones fijadas por `constraints.txt`, `ruff check`, `mypy playreveal/`, `pytest -q` (sin smoke, con cobertura ≥ 80 %) y, en PRs, la prueba de rojo (informativa, `continue-on-error`).
+- **frontend**: `npm ci`, `npm run lint`, `npm test`, `npm run build` (incluye `tsc -b`).
+
+Los checks requeridos por el ruleset de `main` son los jobs `backend` y `frontend` (ver OPERATIONS).
+
+## Cobertura y calidad
+- Cobertura ≥ 80 % (`--cov-fail-under=80` en `pyproject.toml`); medida el 14/12/2026: 83,2 %.
+- ruff (`E, W, F, C, N, I, UP`, longitud 100, complejidad ≤ 10), mypy estricto, pre-commit con longitud de fichero (300 código / 500 tests) y complejidad (`scripts/check_file_length.py`, `scripts/check_complexity.py`).
+
+## Antes del PR
+`python scripts/pre_pr.py` bloquea si: estás en `main`, la rama no contiene `origin/main`, hay otro PR abierto, `ruff` falla o `tests/test_docs_consistency.py` falla. Avisa de cambios sin commit y de la prueba de rojo. Después: suite sin smoke, `npm run build` si tocaste la web.

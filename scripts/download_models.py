@@ -91,7 +91,7 @@ def _get_latest_version(api_key: str, workspace: str, project_slug: str) -> int 
     return int(versions) if versions else None
 
 
-def _generate_version(api_key: str, workspace: str, project_slug: str) -> int:
+def _generate_version(api_key: str, workspace: str, project_slug: str) -> int:  # noqa: C901 (legacy YOLOv8 flow, replaced by the RF-DETR one in phase 2)
     """Generate a new YOLOv8 dataset version via the Roboflow API.
 
     Applies auto-orient + 640×640 resize preprocessing and horizontal-flip
@@ -190,7 +190,6 @@ def _generate_version(api_key: str, workspace: str, project_slug: str) -> int:
 
 def _extract_local_zip(zip_path: Path) -> Path:
     """Extract a locally downloaded Roboflow YOLOv8 ZIP and return the data.yaml path."""
-    import io
     import zipfile
 
     dest = MODELS_DIR / "roboflow_dataset"

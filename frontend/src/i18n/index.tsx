@@ -17,7 +17,9 @@ function getInitialLang(): Lang {
   try {
     const stored = localStorage.getItem('playreveal_lang');
     if (stored === 'es' || stored === 'en') return stored;
-  } catch {}
+  } catch {
+    // localStorage unavailable (private mode or blocked): use the default language
+  }
   return 'es';
 }
 
@@ -26,7 +28,11 @@ export function LangProvider({ children }: { children: ReactNode }) {
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
-    try { localStorage.setItem('playreveal_lang', l); } catch {}
+    try {
+      localStorage.setItem('playreveal_lang', l);
+    } catch {
+      // localStorage unavailable: the choice lasts only for this session
+    }
   }, []);
 
   return (

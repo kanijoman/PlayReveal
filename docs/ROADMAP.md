@@ -1,0 +1,49 @@
+# Hoja de ruta, deuda y límites (para Claude)
+Contexto estratégico; el backlog es GitHub Issues (épicas con sub-issues). Decisiones: [DECISIONS.md](DECISIONS.md). Auditoría de partida: [2026-12-14_auditoria-toma-de-control.md](evaluaciones/2026-12-14_auditoria-toma-de-control.md).
+
+## Mapa del documento
+- Fases -> orden de trabajo acordado el 14/12/2026 y criterio de cierre de cada una.
+- Deuda técnica -> ficheros por encima de los umbrales (dividir al tocarlos).
+- Límites conocidos -> lo que el producto no hace o hace con restricciones.
+- Backlog -> dónde está y cómo consultarlo.
+- Hecho -> resumen de lo construido antes de la toma de control.
+
+## Fases
+Orden acordado el 14/12/2026; una fase no empieza hasta cerrar su épica salvo acuerdo. Cada épica se llama como su fase (`gh issue list --label epic`).
+| Fase | Contenido | Cierre |
+|---|---|---|
+| 0. Toma de control | Docs al modelo BasketLab, herramientas de PR, CI, GitHub, entorno en la máquina nueva, limpieza | CI verde en `main`, épicas creadas, suite en verde en local |
+| 1. Banco de evaluación | 3-5 clips de FEB TV anotados (pre-anotación con SAM 3.1 y corrección humana): tracks con dorsal, keypoints, balón, aro, planos y repeticiones, PBP oficial; script de evaluación previsto `evaluate.py` en `scripts/` (HOTA/IDF1, reproyección, recall del balón, F1 de eventos); línea base | informe reproducible de la línea base |
+| 2. Modernización de la percepción | Comparativa A/B/C de detección y seguimiento; etapas + Parquet + worker con cola; planos y repeticiones; calibración por frame; RF-DETR afinado; equipos con SigLIP | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
+| 3. Alineación con el PBP oficial e identidad | Adaptador de datos de BasketLab, OCR del marcador, alineación vídeo↔PBP, dorsales con VLM local, identidad con plantilla y cambios | > 90 % de eventos anclados en ±1 s; IDF1 con nombre medido |
+| 4. Estadísticas por jugador | Balón 3D aproximado, métricas físicas con cobertura, posesión individual, tiros frente al SHOTCHART, paquete de salida versionado | tabla por jugador en Report y en el paquete |
+| 5. PBP automático | Enriquecer el PBP oficial; detectores solo-visión entrenados con etiquetas de la fase 3 | F1 por evento en el banco |
+| 6. Análisis táctico | Posesiones, bloqueo directo y coberturas, zona/individual, búsqueda de posesiones similares, sistemas con pocos ejemplos | precisión sobre posesiones etiquetadas por el usuario |
+| 7. Integración en la suite | Paquete consumido por BasketLab, preset de diseño, reevaluar la fusión de repositorios | publicación de prueba leída por BasketLab |
+| Transversal | Ingesta por URL (yt-dlp), transcodificación a MP4 CFR; worker en la nube (`deferred`) | — |
+Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emisión no funciona; la alineación con el PBP es lo de más valor por esfuerzo y desbloquea identidad y etiquetas; la táctica depende de todo lo anterior.
+
+## Deuda técnica (>500 líneas o por encima de los umbrales; dividir al tocarlos)
+| Fichero | Líneas | Problema |
+|---|---|---|
+| `tests/unit/test_calibration_regression.py` | 2.271 | regresiones de toda la API en un fichero; partir por área |
+| `playreveal/api/routers/teams.py` | 459 | extracción en segundo plano, clustering y asignación en el router |
+| `frontend/src/components/CourtPointPicker.tsx` | 427 | > 150 líneas por componente |
+| `playreveal/pipeline/phase1.py` | 384 | orquestador con lógica del balón y bucle por frame; se rehace en etapas (fase 2) |
+| `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
+
+## Límites conocidos
+- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2.
+- **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
+- **Balón en vuelo** con posición falsa (proyección al suelo) hasta la fase 4.
+- **No escala a un partido completo**: línea temporal en memoria y un JSON único.
+- **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
+- **Sin modelo de balón propio en esta máquina**; sin verdad de referencia para medir calidad.
+- **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).
+- El flujo E2E manual de la Ola 1 (crear → calibrar → equipos → analizar → informe con valores reales) nunca se validó del todo.
+
+## Backlog
+Fuente única: GitHub Issues. `gh issue list --label epic` para las épicas; `gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues` para sus hijos. Aquí no se duplica.
+
+## Hecho (resumen)
+Construido entre el 08/04 y el 27/04/2026 (Olas 1 y 1.5): pipeline de fase 1 (detección YOLOv8, ByteTrack ajustado, homografía manual con perfiles, señales con `dt` real, interpolación del balón, marca dentro/fuera de pista, filtro de tracks cortos), equipos por color con sugerencia CLIP, API y web de extremo a extremo con i18n, informe de calidad, 158 tests con 82,7 % de cobertura. Historia detallada en [2026-12-14_historia-roadmap.md](evaluaciones/2026-12-14_historia-roadmap.md).

@@ -1824,13 +1824,13 @@ class TestBallPositionInterpolation:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _make_bbox() -> "BoundingBox":  # noqa: F821
+    def _make_bbox() -> BoundingBox:  # noqa: F821
         from playreveal.detection.models import BoundingBox
 
         return BoundingBox(x_min=600.0, y_min=300.0, x_max=640.0, y_max=340.0)
 
     @staticmethod
-    def _make_player_record(frame_idx: int) -> "EnrichedTrackRecord":  # noqa: F821
+    def _make_player_record(frame_idx: int) -> EnrichedTrackRecord:  # noqa: F821
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
@@ -1854,7 +1854,7 @@ class TestBallPositionInterpolation:
     @staticmethod
     def _make_ball_record(
         frame_idx: int, x_m: float, y_m: float, track_id: int = 99
-    ) -> "EnrichedTrackRecord":  # noqa: F821
+    ) -> EnrichedTrackRecord:  # noqa: F821
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
@@ -1880,7 +1880,7 @@ class TestBallPositionInterpolation:
         n_frames: int,
         ball_detections: list[tuple[int, float, float]],
         fps: float = 25.0,
-    ) -> "GameTimeline":  # noqa: F821
+    ) -> GameTimeline:  # noqa: F821
         from datetime import UTC, datetime
 
         from playreveal.export.models import GameTimeline
@@ -2038,7 +2038,7 @@ class TestCourtBoundaryMarking:
         y_m: float,
         track_id: int = 1,
         is_in_court: bool = True,
-    ) -> "EnrichedTrackRecord":  # noqa: F821
+    ) -> EnrichedTrackRecord:  # noqa: F821
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
@@ -2062,7 +2062,7 @@ class TestCourtBoundaryMarking:
 
     def _make_timeline(
         self, records: list, n_frames: int = 50
-    ) -> "GameTimeline":  # noqa: F821
+    ) -> GameTimeline:  # noqa: F821
         from datetime import UTC, datetime
 
         from playreveal.export.models import GameTimeline
@@ -2082,8 +2082,8 @@ class TestCourtBoundaryMarking:
 
     def test_enriched_track_record_has_is_in_court_field(self) -> None:
         """EnrichedTrackRecord must have an is_in_court boolean field."""
+
         from playreveal.export.models import EnrichedTrackRecord
-        import inspect
 
         fields = EnrichedTrackRecord.model_fields
         assert "is_in_court" in fields, (
@@ -2200,10 +2200,10 @@ class TestMinTrackLengthFilter:
     def test_filter_short_tracks_removes_below_threshold(self) -> None:
         """filter_short_tracks() must remove track_ids with fewer than
         min_track_frames appearances."""
-        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
@@ -2227,10 +2227,10 @@ class TestMinTrackLengthFilter:
 
     def test_filter_short_tracks_keeps_all_when_threshold_zero(self) -> None:
         """min_track_frames=0 must keep every track (boundary case)."""
-        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
@@ -2250,10 +2250,10 @@ class TestMinTrackLengthFilter:
 
     def test_filter_preserves_order_and_all_fields(self) -> None:
         """filter_short_tracks must not mutate records — only remove entire tracks."""
-        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
+        from playreveal.pipeline.phase1 import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
