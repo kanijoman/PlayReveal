@@ -73,9 +73,12 @@ Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluacione
 |---|---|---|
 | RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, trackers (Roboflow; hoy solo su evaluación HOTA/IDF1), OpenCV | Apache 2.0 / MIT / BSD | producto |
 | Ultralytics YOLOv8/YOLO11/YOLO26 | AGPL-3.0 (o licencia comercial) | experimentos; hoy en el código, a sustituir |
-| SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar; en producción, solo con excepción en DECISIONS |
+| SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar (pre-anotación del banco con SAM 3 vía Transformers); en producción, solo con excepción en DECISIONS |
 | fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |
 | APIs externas de LLM/VLM | — | no se usan (DECISIONS) |
+
+**Pre-anotación con SAM 3 (medida 14/12/2026, RTX 5070 8 GB, bf16):** ~2,5 s/frame con los 4 prompts; el estado por frame de la sesión crece (~75 MiB/frame en GPU, ~18 MiB/frame con `inference_state_device="cpu"`) y al llenarse la VRAM Windows desborda a memoria compartida (×30 más lento). Por eso el estado va a CPU y el clip se procesa en tramos de `PreannotationConfig.chunk_frames` (40: pico de 3,4 GiB asignados; con 60-120, sumando la caché de PyTorch y otras aplicaciones, se desborda la tarjeta de 8 GB; no queda memoria retenida entre tramos) con sesión nueva cada uno y un tope de `max_objects` (40; un plano con público llega a ~31) objetos seguidos; además PyTorch se limita a `vram_fraction` (0,7) de la tarjeta para que su caché se libere antes de desbordar; los ids se empalman en el frame frontera compartido (Hungarian sobre IoU ≥ `stitch_iou`, mismo prompt). En Windows faltan los kernels de NMS, relleno de huecos y limpieza de SAM 3: puede haber cajas duplicadas o espurias (16 «jugadores» en un plano con público): la corrección humana es obligatoria. Calidad observada (bfl-zamora-1): jugadores de pista bien; banquillo, asistentes de mopa, grada e **imágenes de jugadores en la publicidad** salen como «basketball player» y los entrenadores como árbitros (criterio de corrección en DATA_FORMATS; el pipeline tendrá el mismo problema: #70); el prompt «basketball» también encuentra la pista y los carros de balones, por eso las cajas de una clase mayores que `max_side_frac` × alto del frame se descartan (balón: 0,08); el empalme entre tramos falla cuando la sesión nueva tarda en volver a detectar un objeto (id nuevo que hay que fusionar en CVAT).
+
 Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue siendo AGPL.
 
 ## Hardware

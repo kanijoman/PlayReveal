@@ -81,3 +81,16 @@ def test_failed_clip_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert code == 1
     assert "c1" in capsys.readouterr().out
     assert not (tmp_path / "preds" / "c1").exists()
+
+
+def test_reports_progress_per_clip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Long runs show progress (clip id and percentage) on stderr, not only a final line."""
+    script = _load_script()
+    bench_dir, manifest = _bench(tmp_path)
+
+    with patch("ultralytics.YOLO", return_value=_empty_yolo()):
+        script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
+                     "--out", str(tmp_path / "preds"), "--model", "yolov8n.pt", "--device", "cpu"])
+
+    err = capsys.readouterr().err
+    assert "c1" in err and "100%" in err

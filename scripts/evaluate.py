@@ -13,6 +13,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from tqdm import tqdm
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import EvaluationConfig, get_config  # noqa: E402
@@ -39,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = EvaluationConfig()
     results: list[ClipResult] = []
     skipped: list[str] = []
-    for clip in manifest.clips:
+    for clip in tqdm(manifest.clips, desc="evaluación", unit="clip"):
         annotation_dir = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
         prediction_dir = args.predictions / clip.id
         if not annotation_dir.is_dir():

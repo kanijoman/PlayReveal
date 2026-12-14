@@ -27,7 +27,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 | `playreveal/export` | modelos de salida (`EnrichedTrackRecord`, `GameTimeline`) y exportación JSON/CSV | `models.py`, `track_exporter.py` |
 | `playreveal/metrics` | informe de calidad (detecciones por frame, cambios de ID, visibilidad del balón) | `quality.py` |
 | `playreveal/pipeline` | orquestación de la fase 1, interpolación del balón, filtro de tracks cortos | `phase1.py` |
-| `playreveal/evaluation` | banco de evaluación: manifiesto de clips (sumas de control, partido, derechos), anotaciones de verdad de referencia, formato de predicciones de un candidato, métricas (HOTA/IDF1/MOTA con `trackers`, balón, reproyección, eventos), informe y adaptador de la línea temporal del pipeline a predicciones; el pipeline no depende de él | `bench.py`, `annotations.py`, `predictions.py`, `metrics.py`, `report.py`, `pipeline_adapter.py` |
+| `playreveal/evaluation` | banco de evaluación: manifiesto de clips (sumas de control, partido, derechos), anotaciones de verdad de referencia, formato de predicciones de un candidato, métricas (HOTA/IDF1/MOTA con `trackers`, balón, reproyección, eventos), informe, adaptador de la línea temporal del pipeline a predicciones, pre-anotación con SAM 3 y puente con CVAT; el pipeline no depende de él | `bench.py`, `annotations.py`, `predictions.py`, `metrics.py`, `report.py`, `pipeline_adapter.py`, `preannotation.py`, `sam_runner.py`, `cvat.py` |
 | `playreveal/visualization` | vista cenital y overlay de depuración | `bird_eye_view.py`, `debug_overlay.py` |
 | `playreveal/db` | modelos SQLAlchemy y sesión | `models.py`, `session.py` |
 | `playreveal/api` | aplicación FastAPI, dependencias, esquemas Pydantic y routers | `main.py`, `schemas.py`, `routers/` |
@@ -49,7 +49,7 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 - **Ficheros**: vídeos subidos y `outputs/<game_id>/` con `timeline.json`, CSV, informe de calidad y miniaturas (todo ignorado por git).
 
 ## Configuración y entorno
-- `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento, banco); `get_config()` la crea una vez y lee `.env`. `EvaluationConfig`: umbrales de las métricas del banco (IoU, radio del balón, tolerancia de eventos).
+- `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento, banco); `get_config()` la crea una vez y lee `.env`. `EvaluationConfig`: umbrales de las métricas del banco (IoU, radio del balón, tolerancia de eventos). `PreannotationConfig`: modelo SAM 3, prompts → clase, tamaño de tramo, IoU de empalme de ids, topes de objetos y de VRAM, tamaño máximo por clase y tolerancia de fotogramas clave para CVAT.
 - Variables: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR` (banco de evaluación, por defecto `data/bench`), `ROBOFLOW_MODEL_ID` + `ROBOFLOW_API_KEY` (detector serverless opcional); `ROBOFLOW_*` también para descargar el dataset (`scripts/download_models.py`). Ejemplo en `.env.example`.
 - Dispositivo automático: `cuda` > `mps` > `cpu`.
 

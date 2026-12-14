@@ -1,0 +1,359 @@
+"""Tests for scripts/preannotate_sam.py and scripts/cvat_bench.py (fake SAM, synthetic bench)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    ClipAnnotation,
+    Segment,
+    SegmentKind,
+    TrackAttributes,
+    TrackClass,
+    load_annotation,
+    save_annotation,
+)
+from playreveal.evaluation.bench import BenchClip, BenchManifest, ClipKind, save_manifest
+from playreveal.evaluation.cvat import annotation_to_cvat_xml
+from playreveal.evaluation.preannotation import SamFrame
+
+_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(f"{name}_script", _SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[f"{name}_script"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _manifest(tmp_path: Path, ids: tuple[str, ...] = ("c1",)) -> Path:
+    clips = [BenchClip(id=i, game_id="g", file=f"{i}.mp4", sha256="0" * 64, fps=30.0, frames=6,
+                       width=320, height=180, kind=ClipKind.BROADCAST, source="s", rights="r")
+             for i in ids]
+    path = tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=clips), path)
+    return path
+
+
+def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str,
+                 chunk_frames: int, stitch_iou: float, max_objects: int,
+                 vram_fraction: float):
+    assert video_path.suffix == ".mp4" and "basketball player" in prompts
+    for idx in range(6):
+        ids = [5] if idx < 3 else []
+        yield SamFrame(frame_idx=idx, object_ids=ids, boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)] * len(ids),
+                       prompt_to_obj_ids={"basketball player": ids})
+
+
+def test_preannotate_writes_bench_annotation_and_cvat_xml(tmp_path: Path) -> None:
+    script = _load("preannotate_sam")
+    out = tmp_path / "pre"
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "--out", str(out), "--device", "cpu"], runner=_fake_runner)
+    assert code == 0
+    annotation = load_annotation(out / "c1", clip_id="c1", n_frames=6)
+    assert [b.frame for b in annotation.boxes] == [1, 2, 3]
+    assert {b.cls for b in annotation.boxes} == {TrackClass.PLAYER}
+    assert (out / "c1" / "cvat.xml").read_text(encoding="utf-8").startswith("<annotations>")
+
+
+def test_cvat_labels_prints_json(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    assert script.main(["--manifest", str(_manifest(tmp_path)), "labels"]) == 0
+    names = {label["name"] for label in json.loads(capsys.readouterr().out)}
+    assert "court" in names and "player" in names
+
+
+def test_cvat_import_from_zip_keeps_segments_and_validates(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    bench_dir = tmp_path / "bench"
+    target = bench_dir / "annotations" / "c1"
+    save_annotation(
+        ClipAnnotation(clip_id="c1", boxes=[AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5,
+                                                         cls=TrackClass.BALL)],
+                       segments=[Segment(start=1, end=6, kind=SegmentKind.LIVE)]),
+        target,
+    )
+    corrected = ClipAnnotation(
+        clip_id="c1",
+        boxes=[AnnotatedBox(frame=f, track_id=2, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER)
+               for f in (1, 2)],
+        tracks={2: TrackAttributes(team="A", jersey="35")},
+    )
+    export = tmp_path / "export.zip"
+    with zipfile.ZipFile(export, "w") as zf:
+        zf.writestr("annotations.xml", annotation_to_cvat_xml(corrected, n_frames=6, width=320, height=180))
+
+    code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(export)])
+
+    assert code == 0
+    merged = load_annotation(target, clip_id="c1", n_frames=6)
+    assert merged.boxes == corrected.boxes and merged.tracks == corrected.tracks
+    assert merged.segments == [Segment(start=1, end=6, kind=SegmentKind.LIVE)]
+
+
+def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    pre = tmp_path / "pre"
+    save_annotation(ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)]), pre / "c1")
+    out = tmp_path / "c1.xml"
+    code = script.main(["--manifest", str(_manifest(tmp_path)), "export", "c1",
+                        "--source", str(pre), "--out", str(out)])
+    assert code == 0 and 'label="ball"' in out.read_text(encoding="utf-8")
+
+
+def test_preannotate_reports_frame_progress(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """SAM runs for minutes per clip: stderr shows the clip id and frames done out of the total."""
+    script = _load("preannotate_sam")
+    script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                 "--out", str(tmp_path / "pre"), "--device", "cpu"], runner=_fake_runner)
+    err = capsys.readouterr().err
+    assert "c1" in err and "6/6" in err
+
+
+
+def _pre_args(tmp_path: Path, manifest: Path, *extra: str) -> list[str]:
+    return ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(manifest),
+            "--out", str(tmp_path / "pre"), "--device", "cpu", *extra]
+
+
+def test_preannotate_skips_clips_already_done_unless_forced(tmp_path: Path) -> None:
+    """A multi-hour run can be resumed: finished clips (cvat.xml written) are not recomputed."""
+    script = _load("preannotate_sam")
+    manifest = _manifest(tmp_path)
+    calls: list[str] = []
+
+    def counting_runner(video_path: Path, prompts: list[str], **kwargs):
+        calls.append(video_path.stem)
+        yield from _fake_runner(video_path, prompts, **kwargs)
+
+    assert script.main(_pre_args(tmp_path, manifest), runner=counting_runner) == 0
+    assert script.main(_pre_args(tmp_path, manifest), runner=counting_runner) == 0
+    assert calls == ["c1"]
+    assert script.main(_pre_args(tmp_path, manifest, "--force"), runner=counting_runner) == 0
+    assert calls == ["c1", "c1"]
+
+
+def test_preannotate_failed_clip_does_not_stop_the_others(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("preannotate_sam")
+    manifest = _manifest(tmp_path, ids=("c1", "c2"))
+
+    def flaky_runner(video_path: Path, prompts: list[str], **kwargs):
+        if video_path.stem == "c1":
+            raise RuntimeError("CUDA error: out of memory")
+        yield from _fake_runner(video_path, prompts, **kwargs)
+
+    assert script.main(_pre_args(tmp_path, manifest), runner=flaky_runner) == 1
+    out = capsys.readouterr().out
+    assert "FALLO c1" in out and "out of memory" in out
+    assert (tmp_path / "pre" / "c2" / "cvat.xml").is_file()
+    assert not (tmp_path / "pre" / "c1").exists()
+
+
+
+def test_preannotate_drops_court_sized_ball_boxes(tmp_path: Path) -> None:
+    script = _load("preannotate_sam")
+
+    def court_as_ball(video_path: Path, prompts: list[str], **kwargs):
+        yield SamFrame(frame_idx=0, object_ids=[1, 2], boxes_xyxy=[(0.0, 0.0, 300.0, 150.0), (10.0, 10.0, 20.0, 20.0)],
+                       prompt_to_obj_ids={"basketball": [1, 2]})
+        for idx in range(1, 6):
+            yield SamFrame(frame_idx=idx, object_ids=[], boxes_xyxy=[], prompt_to_obj_ids={})
+
+    script.main(_pre_args(tmp_path, _manifest(tmp_path)), runner=court_as_ball)
+    annotation = load_annotation(tmp_path / "pre" / "c1", clip_id="c1", n_frames=6)
+    assert [b.track_id for b in annotation.boxes] == [2]
+
+
+class _FakeTask:
+    def __init__(self, task_id: int, name: str, size: int) -> None:
+        self.id, self.name, self.size = task_id, name, size
+        self.xml: str | None = None
+
+    def import_annotations(self, format_name: str, filename: str) -> None:
+        assert format_name == "CVAT 1.1"
+        self.xml = Path(filename).read_text(encoding="utf-8")
+
+    def export_dataset(self, format_name: str, filename: str, include_images: bool) -> None:
+        assert format_name == "CVAT for video 1.1" and not include_images
+        with zipfile.ZipFile(filename, "w") as zf:
+            zf.writestr("annotations.xml", self.xml or "")
+
+    def get_annotations(self):
+        has = self.xml is not None and "<track" in self.xml
+        return type("Labeled", (), {"tracks": [1] if has else [], "shapes": [], "tags": []})()
+
+
+class _FakeTasks:
+    def __init__(self) -> None:
+        self.items: list[_FakeTask] = []
+        self.created: list[dict] = []
+
+    def list(self) -> list[_FakeTask]:
+        return list(self.items)
+
+    def create_from_data(self, spec: dict, resources: list[str], **kwargs) -> _FakeTask:
+        self.created.append({"spec": spec, "resources": resources})
+        task = _FakeTask(len(self.items) + 1, spec["name"], 6)
+        self.items.append(task)
+        return task
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        self.tasks = _FakeTasks()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+def _pre_annotation(tmp_path: Path) -> Path:
+    pre = tmp_path / "pre"
+    save_annotation(ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=f, track_id=1, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER) for f in (1, 2, 3)]),
+        pre / "c1")
+    return pre
+
+
+def test_cvat_upload_creates_the_task_with_video_labels_and_annotations(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "upload", "c1", "--source", str(_pre_annotation(tmp_path))], client_factory=lambda: client)
+    assert code == 0
+    (created,) = client.tasks.created
+    assert created["spec"]["name"] == "c1"
+    assert {label["name"] for label in created["spec"]["labels"]} >= {"player", "court"}
+    assert created["resources"] == [str(tmp_path / "bench" / "clips" / "c1.mp4")]
+    assert 'label="player"' in (client.tasks.items[0].xml or "")
+
+
+def test_cvat_upload_never_overwrites_a_task_that_has_annotations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Re-uploading the SAM draft must not wipe a person's corrections."""
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    args = ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+            "upload", "c1", "--source", str(_pre_annotation(tmp_path))]
+    assert script.main(args, client_factory=lambda: client) == 0
+    client.tasks.items[0].xml = client.tasks.items[0].xml.replace('xtl="10.0"', 'xtl="99.0"')  # "corrected"
+    corrected = client.tasks.items[0].xml
+
+    assert script.main(args, client_factory=lambda: client) == 1
+    assert client.tasks.items[0].xml == corrected
+    assert len(client.tasks.created) == 1
+    assert "--force" in capsys.readouterr().out
+    assert script.main([*args, "--force"], client_factory=lambda: client) == 0
+    assert client.tasks.items[0].xml != corrected
+
+
+def test_cvat_download_imports_the_task_into_the_bench(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    bench_dir = tmp_path / "bench"
+    common = ["--bench-dir", str(bench_dir), "--manifest", str(_manifest(tmp_path))]
+    script.main([*common, "upload", "c1", "--source", str(_pre_annotation(tmp_path))], client_factory=lambda: client)
+
+    assert script.main([*common, "download", "c1"], client_factory=lambda: client) == 0
+    annotation = load_annotation(bench_dir / "annotations" / "c1", clip_id="c1", n_frames=6)
+    assert [b.frame for b in annotation.boxes] == [1, 2, 3]
+
+
+def test_cvat_download_without_a_task_fails_with_a_clear_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("cvat_bench")
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "download", "c1"], client_factory=_FakeClient)
+    assert code == 1
+    assert "c1" in capsys.readouterr().out
+
+
+def test_cvat_client_requires_the_env_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = _load("cvat_bench")
+    for name in ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit, match="CVAT_USER"):
+        script.cvat_client_from_env()
+
+
+
+def _write_xml(tmp_path: Path, annotation: ClipAnnotation, n_frames: int = 6) -> Path:
+    path = tmp_path / "export.xml"
+    path.write_text(annotation_to_cvat_xml(annotation, n_frames=n_frames, width=320, height=180), encoding="utf-8")
+    return path
+
+
+def test_cvat_first_import_keeps_manual_json(tmp_path: Path) -> None:
+    """Segments annotated by hand before the first import (no tracks.txt yet) survive it."""
+    script = _load("cvat_bench")
+    target = tmp_path / "bench" / "annotations" / "c1"
+    target.mkdir(parents=True)
+    (target / "segments.json").write_text('[{"start": 1, "end": 6, "kind": "live"}]', encoding="utf-8")
+    xml = _write_xml(tmp_path, ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)]))
+    assert script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(xml)]) == 0
+    merged = load_annotation(target, clip_id="c1", n_frames=6)
+    assert merged.segments == [Segment(start=1, end=6, kind=SegmentKind.LIVE)]
+
+
+def test_cvat_import_out_of_range_leaves_the_bench_untouched(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    target = tmp_path / "bench" / "annotations" / "c1"
+    original = ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)])
+    save_annotation(original, target)
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    too_long = ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=2, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)],
+        keypoints={9: {"m_c": (10.0, 10.0)}})  # court keypoint past the clip's last frame
+    xml = _write_xml(tmp_path, too_long, n_frames=12)
+    with pytest.raises(ValueError, match="frame"):
+        script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                     "import", "c1", str(xml)])
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == before
+
+
+def test_preannotate_incomplete_clip_is_a_failure_and_not_marked_done(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A video that stops early must not be saved as finished (resume would skip it)."""
+    script = _load("preannotate_sam")
+
+    def short_runner(video_path: Path, prompts: list[str], **kwargs):
+        yield from list(_fake_runner(video_path, prompts, **kwargs))[:3]
+
+    assert script.main(_pre_args(tmp_path, _manifest(tmp_path)), runner=short_runner) == 1
+    assert "FALLO c1" in capsys.readouterr().out
+    assert not (tmp_path / "pre" / "c1" / "cvat.xml").exists()
+
+
+def test_preannotate_force_invalidates_the_done_marker_first(tmp_path: Path) -> None:
+    script = _load("preannotate_sam")
+    manifest = _manifest(tmp_path)
+    assert script.main(_pre_args(tmp_path, manifest), runner=_fake_runner) == 0
+
+    def broken(video_path: Path, prompts: list[str], **kwargs):
+        raise RuntimeError("CUDA error: out of memory")
+        yield  # pragma: no cover
+
+    assert script.main(_pre_args(tmp_path, manifest, "--force"), runner=broken) == 1
+    assert not (tmp_path / "pre" / "c1" / "cvat.xml").exists()

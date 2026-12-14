@@ -1,0 +1,174 @@
+"""Move bench annotations in and out of CVAT ("CVAT for video 1.1").
+
+    python scripts/cvat_bench.py labels                      # JSON for the task's raw label constructor
+    python scripts/cvat_bench.py export <clip> [--source data/bench/preannotations] [--out c.xml]
+    python scripts/cvat_bench.py import <clip> <export.zip|annotations.xml>
+    python scripts/cvat_bench.py upload <clip> [--source data/bench/preannotations] [--force]
+    python scripts/cvat_bench.py download <clip>
+
+import (and download) replaces boxes, track attributes and court keypoints of
+<bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings.
+upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
+(.env); the task of a clip is named after its id. upload refuses a task that
+already has annotations (a person's corrections) unless --force.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from playreveal.config import PreannotationConfig, get_config  # noqa: E402
+from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
+from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
+from playreveal.evaluation.cvat import (  # noqa: E402
+    annotation_to_cvat_xml,
+    cvat_labels,
+    cvat_xml_to_annotation,
+)
+
+ClientFactory = Callable[[], Any]
+_ENV = ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD")
+
+
+def cvat_client_from_env() -> Any:
+    """cvat-sdk client logged in with the CVAT_* variables (read from .env by get_config)."""
+    missing = [name for name in _ENV if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(f"Faltan variables de entorno para CVAT: {', '.join(missing)} (añádelas a .env)")
+    from cvat_sdk import make_client
+
+    return make_client(os.environ["CVAT_URL"],
+                       credentials=(os.environ["CVAT_USER"], os.environ["CVAT_PASSWORD"]))
+
+
+def _parser() -> argparse.ArgumentParser:
+    cfg = get_config()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--bench-dir", type=Path, default=cfg.bench_dir)
+    parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("labels")
+    exp = sub.add_parser("export")
+    exp.add_argument("clip")
+    exp.add_argument("--source", type=Path, help="annotation root (default: <bench_dir>/annotations)")
+    exp.add_argument("--out", type=Path)
+    imp = sub.add_parser("import")
+    imp.add_argument("clip")
+    imp.add_argument("export_file", type=Path)
+    up = sub.add_parser("upload")
+    up.add_argument("clip")
+    up.add_argument("--source", type=Path, help="annotation root (default: <bench_dir>/annotations)")
+    up.add_argument("--force", action="store_true", help="replace the annotations of an existing task")
+    down = sub.add_parser("download")
+    down.add_argument("clip")
+    return parser
+
+
+def _read_export(path: Path) -> str:
+    if path.suffix.lower() != ".zip":
+        return path.read_text(encoding="utf-8")
+    with zipfile.ZipFile(path) as zf:
+        return zf.read("annotations.xml").decode("utf-8")
+
+
+def _clip_xml(clip: BenchClip, root: Path) -> str:
+    annotation = load_annotation(root / clip.id, clip_id=clip.id, n_frames=clip.frames)
+    return annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height,
+                                  keyframe_tolerance_px=PreannotationConfig().cvat_keyframe_tolerance_px)
+
+
+def _export(clip: BenchClip, args: argparse.Namespace) -> int:
+    out = args.out or Path(f"{clip.id}.cvat.xml")
+    out.write_text(_clip_xml(clip, args.source or args.bench_dir / ANNOTATIONS_SUBDIR), encoding="utf-8")
+    print(f"{clip.id}: {out}")
+    return 0
+
+
+_MANUAL_PARTS = ("segments", "events", "clock")  # edited by hand, never in CVAT
+
+
+def _manual_parts(target: Path) -> dict[str, Any]:
+    """Hand-edited JSON parts already in the bench (kept by every import)."""
+    return {name: json.loads((target / f"{name}.json").read_text(encoding="utf-8"))
+            for name in _MANUAL_PARTS if (target / f"{name}.json").is_file()}
+
+
+def _import(clip: BenchClip, args: argparse.Namespace) -> int:
+    imported = cvat_xml_to_annotation(_read_export(args.export_file), clip_id=clip.id, n_frames=clip.frames)
+    target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
+    merged = ClipAnnotation.model_validate({
+        **imported.model_dump(), **_manual_parts(target), "clip_id": clip.id})
+    if merged.max_frame() > clip.frames:  # checked before any bench file is overwritten
+        raise ValueError(f"{clip.id}: annotation reaches frame {merged.max_frame()} "
+                         f"but the clip has {clip.frames} frames")
+    save_annotation(merged, target)
+    load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
+    print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
+    return 0
+
+
+def _find_task(client: Any, name: str) -> Any | None:
+    return next((task for task in client.tasks.list() if task.name == name), None)
+
+
+def _has_annotations(task: Any) -> bool:
+    labeled = task.get_annotations()
+    return bool(labeled.tracks or labeled.shapes or labeled.tags)
+
+
+def _upload(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
+    xml = _clip_xml(clip, args.source or args.bench_dir / ANNOTATIONS_SUBDIR)
+    task = _find_task(client, clip.id)
+    if task is not None and _has_annotations(task) and not args.force:
+        print(f"FALLO {clip.id}: la tarea {task.id} ya tiene anotaciones (¿correcciones?); "
+              f"--force para reemplazarlas")
+        return 1
+    if task is None:
+        task = client.tasks.create_from_data(
+            spec={"name": clip.id, "labels": cvat_labels()},
+            resources=[str(args.bench_dir / CLIPS_SUBDIR / clip.file)],
+        )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "annotations.xml"
+        path.write_text(xml, encoding="utf-8")
+        task.import_annotations(format_name="CVAT 1.1", filename=str(path))
+    print(f"{clip.id}: subido a la tarea {task.id}")
+    return 0
+
+
+def _download(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
+    task = _find_task(client, clip.id)
+    if task is None:
+        print(f"FALLO {clip.id}: no hay ninguna tarea de CVAT con ese nombre")
+        return 1
+    with tempfile.TemporaryDirectory() as tmp:
+        args.export_file = Path(tmp) / f"{clip.id}.zip"
+        task.export_dataset(format_name="CVAT for video 1.1", filename=str(args.export_file),
+                            include_images=False)
+        return _import(clip, args)
+
+
+def main(argv: list[str] | None = None, client_factory: ClientFactory | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "labels":
+        print(json.dumps(cvat_labels(), ensure_ascii=False, indent=1))
+        return 0
+    clip = load_manifest(args.manifest).get(args.clip)
+    if args.command in ("export", "import"):
+        return _export(clip, args) if args.command == "export" else _import(clip, args)
+    with (client_factory or cvat_client_from_env)() as client:
+        return _upload(clip, args, client) if args.command == "upload" else _download(clip, args, client)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

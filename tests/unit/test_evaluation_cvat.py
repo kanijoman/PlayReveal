@@ -1,0 +1,192 @@
+"""Unit tests for the CVAT for video 1.1 bridge (playreveal/evaluation/cvat.py)."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    ClipAnnotation,
+    TrackAttributes,
+    TrackClass,
+)
+from playreveal.evaluation.cvat import annotation_to_cvat_xml, cvat_labels, cvat_xml_to_annotation
+
+pytestmark = pytest.mark.unit
+
+_N_FRAMES = 20
+
+
+def _box(frame: int, track_id: int = 3, x: float = 10.0, cls: TrackClass = TrackClass.PLAYER) -> AnnotatedBox:
+    return AnnotatedBox(frame=frame, track_id=track_id, x=x, y=20, w=30, h=60, cls=cls)
+
+
+def _annotation() -> ClipAnnotation:
+    return ClipAnnotation(
+        clip_id="c1",
+        boxes=[_box(1), _box(2, x=12), _box(3, x=14), _box(5, track_id=4, cls=TrackClass.BALL)],
+        tracks={3: TrackAttributes(team="A", jersey="35")},
+        keypoints={2: {"m_c": (640.0, 360.0), "cc_t": (640.5, 300.25)}},
+    )
+
+
+class TestRoundTrip:
+    def test_export_then_import_preserves_boxes_attributes_and_keypoints(self) -> None:
+        annotation = _annotation()
+        xml = annotation_to_cvat_xml(annotation, n_frames=_N_FRAMES, width=1280, height=720)
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert back.boxes == annotation.boxes
+        assert back.tracks == annotation.tracks
+        assert back.keypoints == annotation.keypoints
+
+    def test_frames_are_zero_based_in_cvat(self) -> None:
+        xml = annotation_to_cvat_xml(_annotation(), n_frames=_N_FRAMES, width=1280, height=720)
+        root = ET.fromstring(xml)
+        player = next(t for t in root.iter("track") if t.get("label") == "player")
+        frames = [int(b.get("frame")) for b in player.iter("box") if b.get("outside") == "0"]
+        assert frames == [0, 1, 2]
+        assert root.findtext("meta/task/size") == str(_N_FRAMES)
+
+
+def _cvat_xml(boxes: str, labels: str = "") -> str:
+    return (
+        "<annotations><version>1.1</version><meta><task><size>20</size>"
+        f"<labels>{labels}</labels></task></meta>{boxes}</annotations>"
+    )
+
+
+class TestImportFromCvat:
+    def test_boxes_between_keyframes_are_linearly_interpolated(self) -> None:
+        xml = _cvat_xml(
+            '<track id="0" label="player" source="manual">'
+            '<box frame="0" keyframe="1" outside="0" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            '<box frame="4" keyframe="1" outside="0" occluded="0" xtl="40" ytl="0" xbr="50" ybr="20"/>'
+            '<box frame="5" keyframe="1" outside="1" occluded="0" xtl="40" ytl="0" xbr="50" ybr="20"/>'
+            "</track>"
+        )
+        boxes = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).boxes
+        assert [(b.frame, b.x) for b in boxes] == [(1, 0), (2, 10), (3, 20), (4, 30), (5, 40)]
+
+    def test_track_without_outside_runs_to_the_last_frame(self) -> None:
+        xml = _cvat_xml(
+            '<track id="0" label="ball"><box frame="17" keyframe="1" outside="0" occluded="0" '
+            'xtl="1" ytl="1" xbr="5" ybr="5"/></track>'
+        )
+        boxes = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).boxes
+        assert [b.frame for b in boxes] == [18, 19, 20]
+        assert {b.cls for b in boxes} == {TrackClass.BALL}
+
+    def test_track_can_leave_and_come_back(self) -> None:
+        xml = _cvat_xml(
+            '<track id="2" label="referee">'
+            '<box frame="0" keyframe="1" outside="0" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            '<box frame="1" keyframe="1" outside="1" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            '<box frame="3" keyframe="1" outside="0" occluded="1" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            '<box frame="4" keyframe="1" outside="1" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            "</track>"
+        )
+        boxes = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).boxes
+        assert [(b.frame, b.visibility) for b in boxes] == [(1, 1.0), (4, 0.0)]
+
+    def test_empty_attributes_mean_unknown(self) -> None:
+        xml = _cvat_xml(
+            '<track id="0" label="player"><box frame="0" keyframe="1" outside="0" occluded="0" '
+            'xtl="0" ytl="0" xbr="10" ybr="20"><attribute name="team"></attribute>'
+            '<attribute name="jersey">7</attribute></box>'
+            '<box frame="1" keyframe="1" outside="1" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            "</track>"
+        )
+        tracks = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).tracks
+        assert tracks == {0: TrackAttributes(team=None, jersey="7")}
+
+    def test_unknown_label_is_rejected(self) -> None:
+        xml = _cvat_xml('<track id="0" label="car"><box frame="0" keyframe="1" outside="0" '
+                        'occluded="0" xtl="0" ytl="0" xbr="1" ybr="1"/></track>')
+        with pytest.raises(ValueError, match="car"):
+            cvat_xml_to_annotation(xml, clip_id="c", n_frames=20)
+
+    def test_only_keyframe_court_points_are_ground_truth(self) -> None:
+        xml = _cvat_xml(
+            '<track id="9" label="court">'
+            '<skeleton frame="0" keyframe="1" outside="0" z_order="0">'
+            '<points label="m_c" keyframe="1" outside="0" occluded="0" points="100.0,200.0"/>'
+            '<points label="cc_t" keyframe="1" outside="1" occluded="0" points="0,0"/>'
+            "</skeleton>"
+            '<skeleton frame="3" keyframe="0" outside="0" z_order="0">'
+            '<points label="m_c" keyframe="0" outside="0" occluded="0" points="110.0,200.0"/>'
+            "</skeleton></track>"
+        )
+        assert cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).keypoints == {
+            1: {"m_c": (100.0, 200.0)}
+        }
+
+
+def test_labels_cover_every_class_and_landmark() -> None:
+    labels = {label["name"]: label for label in cvat_labels()}
+    assert {"player", "referee", "ball", "hoop", "other_person", "court"} <= set(labels)
+    assert {a["name"] for a in labels["player"]["attributes"]} == {"team", "jersey"}
+    court_points = {s["name"] for s in labels["court"]["sublabels"]}
+    assert {"m_c", "ft_l_b", "3p_r_c"} <= court_points
+
+
+def _keyframes(xml: str, label: str = "player") -> list[tuple[int, str]]:
+    track = next(t for t in ET.fromstring(xml).iter("track") if t.get("label") == label)
+    return [(int(b.get("frame", "-1")), b.get("outside", "")) for b in track.iter("box")]
+
+
+class TestKeyframeSimplification:
+    """SAM boxes are dense; correcting them in CVAT is only practical with sparse keyframes
+    that CVAT interpolates, so export keeps the fewest keyframes within a pixel tolerance."""
+
+    def _export(self, boxes: list[AnnotatedBox], tolerance: float) -> str:
+        return annotation_to_cvat_xml(ClipAnnotation(clip_id="c1", boxes=boxes), n_frames=_N_FRAMES,
+                                      width=1280, height=720, keyframe_tolerance_px=tolerance)
+
+    def test_linear_motion_needs_only_its_end_keyframes(self) -> None:
+        boxes = [_box(f, x=10.0 + 2 * f) for f in range(1, 11)]
+        xml = self._export(boxes, tolerance=1.0)
+        assert _keyframes(xml) == [(0, "0"), (9, "0"), (10, "1")]
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert [round(b.x, 6) for b in back.boxes] == [b.x for b in boxes]
+
+    def test_a_change_of_direction_keeps_its_keyframe(self) -> None:
+        xs = [10, 20, 30, 40, 30, 20]
+        xml = self._export([_box(f, x=x) for f, x in enumerate(xs, start=1)], tolerance=1.0)
+        assert [f for f, outside in _keyframes(xml) if outside == "0"] == [0, 3, 5]
+
+    def test_imported_boxes_stay_within_the_tolerance(self) -> None:
+        xs = [10.0, 10.4, 11.1, 11.3, 12.2, 12.4, 13.5]
+        boxes = [_box(f, x=x) for f, x in enumerate(xs, start=1)]
+        xml = self._export(boxes, tolerance=0.5)
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert len(_keyframes(xml)) < len(xs)
+        assert max(abs(a.x - b.x) for a, b in zip(back.boxes, boxes, strict=True)) <= 0.5
+
+    def test_gaps_and_visibility_changes_are_kept(self) -> None:
+        boxes = [_box(1), _box(2), _box(3).model_copy(update={"visibility": 0.0}), _box(4).model_copy(
+            update={"visibility": 0.0}), _box(7), _box(8)]
+        xml = self._export(boxes, tolerance=5.0)
+        # run ends and both sides of a visibility change stay keyframes
+        assert _keyframes(xml) == [(0, "0"), (1, "0"), (2, "0"), (3, "0"), (4, "1"), (6, "0"), (7, "0"), (8, "1")]
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert [(b.frame, b.visibility) for b in back.boxes] == [(b.frame, b.visibility) for b in boxes]
+
+    def test_zero_tolerance_keeps_every_box_as_a_keyframe(self) -> None:
+        boxes = [_box(f, x=10.0 + 2 * f) for f in range(1, 6)]
+        assert len(_keyframes(self._export(boxes, tolerance=0.0))) == 6
+
+
+class TestForcedKeyframeToleranceRegression:
+    """A visibility change used to be added after RDP, splitting an already validated
+    chord: x = (0, 0, 4, 3) with the change at index 1 rebuilt frame 3 at 1.5 instead of 4
+    (2.5 px > 2 px). Fix: RDP runs within each sub-run between visibility changes."""
+
+    def test_interpolation_error_stays_within_tolerance(self) -> None:
+        boxes = [_box(f, x=x) for f, x in enumerate((0.0, 0.0, 4.0, 3.0), start=1)]
+        boxes = [boxes[0]] + [b.model_copy(update={"visibility": 0.0}) for b in boxes[1:]]
+        xml = annotation_to_cvat_xml(ClipAnnotation(clip_id="c1", boxes=boxes), n_frames=_N_FRAMES,
+                                     width=1280, height=720, keyframe_tolerance_px=2.0)
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert max(abs(a.x - b.x) for a, b in zip(back.boxes, boxes, strict=True)) <= 2.0
