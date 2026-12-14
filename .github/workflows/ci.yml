@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the red proof compares the branch with its base
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints.txt
+
+      - name: System libraries for OpenCV
+        run: sudo apt-get update -q && sudo apt-get install -y -q libgl1 libglib2.0-0
+
+      - name: Install (CPU torch first, then the project with pinned versions)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu -c constraints.txt
+          python -m pip install -e ".[dev]" -c constraints.txt
+
+      - name: ruff
+        run: python -m ruff check .
+
+      - name: mypy
+        run: python -m mypy playreveal/
+
+      - name: pytest (unit, functional, docs, scripts; smoke excluded)
+        run: python -m pytest -q -p no:cacheprovider
+
+      - name: Red proof (informative)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: python scripts/red_proof.py --base origin/${{ github.base_ref }}
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
