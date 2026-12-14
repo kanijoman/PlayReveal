@@ -36,6 +36,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 - **Medir antes de cambiar**: un cambio de modelo o algoritmo se justifica con el banco de evaluación (`docs/evaluaciones/`), separado por partido (sin fuga train/val).
 - **Código, docstrings y comentarios en inglés; docs y textos de UI en español** (la UI es bilingüe es/en con `useT()`).
 - **Preguntar solo por**: umbrales de negocio o de calidad, alcance ambiguo, decisiones de producto o de licencia.
+- **Todo proceso largo muestra progreso** (hecho/total, transcurrido y estimado): `tqdm` en scripts, `progress_cb` en pipeline y API; nunca solo una línea al final.
 - **Esperas largas (CI, instalaciones, procesado de vídeo)**: `Monitor` o `run_in_background` con latido cada 5 min y un mensaje al usuario por evento (estado, qué falta, fallos). Nunca `sleep` en primer plano.
 - **Testing tras features**: guiado por el **checklist de esquinas de docs/TESTING.md** (corte de plano, repetición, oclusión, balón ausente, fps variable, sin calibración, vacío/None/cero, determinismo); sin tests de constantes sueltas (una tabla `parametrize`); mocks solo en fronteras (modelo, red, disco de vídeo).
 

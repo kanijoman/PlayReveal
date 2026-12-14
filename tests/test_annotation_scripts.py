@@ -107,3 +107,12 @@ def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
     code = script.main(["--manifest", str(_manifest(tmp_path)), "export", "c1",
                         "--source", str(pre), "--out", str(out)])
     assert code == 0 and 'label="ball"' in out.read_text(encoding="utf-8")
+
+
+def test_preannotate_reports_frame_progress(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """SAM runs for minutes per clip: stderr shows the clip id and frames done out of the total."""
+    script = _load("preannotate_sam")
+    script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                 "--out", str(tmp_path / "pre"), "--device", "cpu"], runner=_fake_runner)
+    err = capsys.readouterr().err
+    assert "c1" in err and "3/6" in err

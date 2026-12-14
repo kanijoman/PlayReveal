@@ -15,6 +15,8 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from tqdm import tqdm
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
@@ -50,8 +52,9 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
         if wanted is not None and clip.id not in wanted:
             continue
         start = time.perf_counter()
-        frames = runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
-                        model_id=pre.sam_model_id, device=args.device)
+        frames = tqdm(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
+                             model_id=pre.sam_model_id, device=args.device),
+                      total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
         annotation = ClipAnnotation(clip_id=clip.id, boxes=sam_frames_to_boxes(frames, prompt_classes))
         target = args.out / clip.id
         save_annotation(annotation, target)

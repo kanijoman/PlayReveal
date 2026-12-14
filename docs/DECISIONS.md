@@ -32,6 +32,7 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
 - **Integración con merge commit y ramas borradas al integrar (14/12/2026).** Para conservar un commit por issue; `main` protegido por ruleset.
 - **Un solo PR abierto a la vez (14/12/2026).** Se prepara la rama y se espera; `pre_pr.py` lo bloquea.
 - **CodeRabbit bajo demanda (14/12/2026).** `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta; si topa con el límite, se integra sin revisión.
+- **Progreso visible en todo proceso largo (14/12/2026).** Pre-anotación, inferencia, evaluación, entrenamiento e ingesta informan de hecho/total, tiempo transcurrido y estimado (`tqdm` en scripts, `progress_cb` en pipeline y API): un cuelgue no debe parecer un proceso lento. Pedido por el usuario al ver SAM 3 decenas de minutos sin salida.
 
 ## Cuestiones abiertas
 - Ganador de la comparativa A/B/C y, si gana SAM 3.1, la excepción de licencia en producción.

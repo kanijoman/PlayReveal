@@ -13,6 +13,8 @@ import sys
 import time
 from pathlib import Path
 
+from tqdm import tqdm
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import Phase1Config, get_config  # noqa: E402
@@ -51,7 +53,13 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     })
     track_vram = _vram_tracking(args.device)
     start = time.perf_counter()
-    result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file)
+    with tqdm(total=100.0, desc=clip.id, unit="%", mininterval=5,
+              bar_format="{desc}: {percentage:3.0f}%|{bar}| {elapsed}<{remaining} {postfix}") as bar:
+        def _progress(pct: float, step: str) -> None:
+            bar.set_postfix_str(step, refresh=False)
+            bar.update(pct - bar.n)
+
+        result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file, progress_cb=_progress)
     wall_s = time.perf_counter() - start
     if not result.success or result.timeline_path is None:
         return "; ".join(result.errors) or "pipeline failed"

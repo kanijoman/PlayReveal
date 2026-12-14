@@ -24,6 +24,8 @@ dependencies = [
   "scikit-learn>=1.5",
   "transformers>=4.40",
   "pillow>=10.0",
+  # progress of long runs (bench scripts, pre-annotation)
+  "tqdm>=4.66",
 ]
 
 [project.optional-dependencies]
