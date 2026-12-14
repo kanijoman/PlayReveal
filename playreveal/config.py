@@ -115,6 +115,22 @@ class EvaluationConfig(BaseModel):
     event_tolerance_s: float = Field(1.0, ge=0.0)
 
 
+class PreannotationConfig(BaseModel):
+    """SAM 3 pre-annotation of the bench (scripts/preannotate_sam.py); always human-corrected."""
+
+    model_config = {"frozen": True}
+
+    # SAM License (Meta): allowed for annotating and training, not in the product (DECISIONS).
+    sam_model_id: str = "facebook/sam3"
+    # Text prompt -> bench track class name (playreveal.evaluation.annotations.TrackClass).
+    prompts: dict[str, str] = Field(default_factory=lambda: {
+        "basketball player": "PLAYER",
+        "referee": "REFEREE",
+        "basketball": "BALL",
+        "basketball hoop": "HOOP",
+    })
+
+
 _default_config: Phase1Config | None = None
 
 

@@ -73,7 +73,7 @@ Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluacione
 |---|---|---|
 | RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, trackers (Roboflow; hoy solo su evaluación HOTA/IDF1), OpenCV | Apache 2.0 / MIT / BSD | producto |
 | Ultralytics YOLOv8/YOLO11/YOLO26 | AGPL-3.0 (o licencia comercial) | experimentos; hoy en el código, a sustituir |
-| SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar; en producción, solo con excepción en DECISIONS |
+| SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar (pre-anotación del banco con SAM 3 vía Transformers); en producción, solo con excepción en DECISIONS |
 | fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |
 | APIs externas de LLM/VLM | — | no se usan (DECISIONS) |
 Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue siendo AGPL.

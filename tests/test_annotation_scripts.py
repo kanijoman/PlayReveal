@@ -1,0 +1,109 @@
+"""Tests for scripts/preannotate_sam.py and scripts/cvat_bench.py (fake SAM, synthetic bench)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    ClipAnnotation,
+    Segment,
+    SegmentKind,
+    TrackAttributes,
+    TrackClass,
+    load_annotation,
+    save_annotation,
+)
+from playreveal.evaluation.bench import BenchClip, BenchManifest, ClipKind, save_manifest
+from playreveal.evaluation.cvat import annotation_to_cvat_xml
+from playreveal.evaluation.preannotation import SamFrame
+
+_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(f"{name}_script", _SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[f"{name}_script"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _manifest(tmp_path: Path) -> Path:
+    clip = BenchClip(id="c1", game_id="g", file="c1.mp4", sha256="0" * 64, fps=30.0, frames=6,
+                     width=320, height=180, kind=ClipKind.BROADCAST, source="s", rights="r")
+    path = tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=[clip]), path)
+    return path
+
+
+def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str):
+    assert video_path.name == "c1.mp4" and "basketball player" in prompts
+    for idx in range(3):
+        yield SamFrame(frame_idx=idx, object_ids=[5], boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)],
+                       prompt_to_obj_ids={"basketball player": [5]})
+
+
+def test_preannotate_writes_bench_annotation_and_cvat_xml(tmp_path: Path) -> None:
+    script = _load("preannotate_sam")
+    out = tmp_path / "pre"
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "--out", str(out), "--device", "cpu"], runner=_fake_runner)
+    assert code == 0
+    annotation = load_annotation(out / "c1", clip_id="c1", n_frames=6)
+    assert [b.frame for b in annotation.boxes] == [1, 2, 3]
+    assert {b.cls for b in annotation.boxes} == {TrackClass.PLAYER}
+    assert (out / "c1" / "cvat.xml").read_text(encoding="utf-8").startswith("<annotations>")
+
+
+def test_cvat_labels_prints_json(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    assert script.main(["--manifest", str(_manifest(tmp_path)), "labels"]) == 0
+    names = {label["name"] for label in json.loads(capsys.readouterr().out)}
+    assert "court" in names and "player" in names
+
+
+def test_cvat_import_from_zip_keeps_segments_and_validates(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    bench_dir = tmp_path / "bench"
+    target = bench_dir / "annotations" / "c1"
+    save_annotation(
+        ClipAnnotation(clip_id="c1", boxes=[AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5,
+                                                         cls=TrackClass.BALL)],
+                       segments=[Segment(start=1, end=6, kind=SegmentKind.LIVE)]),
+        target,
+    )
+    corrected = ClipAnnotation(
+        clip_id="c1",
+        boxes=[AnnotatedBox(frame=f, track_id=2, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER)
+               for f in (1, 2)],
+        tracks={2: TrackAttributes(team="A", jersey="35")},
+    )
+    export = tmp_path / "export.zip"
+    with zipfile.ZipFile(export, "w") as zf:
+        zf.writestr("annotations.xml", annotation_to_cvat_xml(corrected, n_frames=6, width=320, height=180))
+
+    code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(export)])
+
+    assert code == 0
+    merged = load_annotation(target, clip_id="c1", n_frames=6)
+    assert merged.boxes == corrected.boxes and merged.tracks == corrected.tracks
+    assert merged.segments == [Segment(start=1, end=6, kind=SegmentKind.LIVE)]
+
+
+def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    pre = tmp_path / "pre"
+    save_annotation(ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)]), pre / "c1")
+    out = tmp_path / "c1.xml"
+    code = script.main(["--manifest", str(_manifest(tmp_path)), "export", "c1",
+                        "--source", str(pre), "--out", str(out)])
+    assert code == 0 and 'label="ball"' in out.read_text(encoding="utf-8")

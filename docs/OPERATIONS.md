@@ -30,6 +30,12 @@ cd frontend; npm ci
 - `scripts/download_models.py` descarga el dataset de Roboflow (`ROBOFLOW_*`) y afina YOLOv8n; se sustituirá por el flujo de RF-DETR de la fase 2 (pesos versionados con manifiesto y suma de control).
 - Vídeo de smoke: un clip corto en `tests/fixtures/videos/` (ver `make download-test-data`).
 - Banco de evaluación: clips y anotaciones en `data/bench/` (o `PLAYREVEAL_BENCH_DIR`), fuera de git; el manifiesto `bench/manifest.json` sí se versiona. Alta de un clip copiado en `data/bench/clips/`: `.venv\Scripts\python.exe scripts/bench.py add <ruta> --id <clip> --game <partido> --kind broadcast|single_camera --source ... --rights ...`; comprobación: `scripts/bench.py verify` (formato en DATA_FORMATS).
+- Anotación del banco:
+  1. SAM 3 (restringido): acepta la licencia en https://huggingface.co/facebook/sam3 y ejecuta `.venv\Scripts\hf.exe auth login` con un token de lectura.
+  2. CVAT local (MIT; necesita Docker Desktop con WSL 2): `git clone https://github.com/cvat-ai/cvat C:\cvat; cd C:\cvat; docker compose up -d`; superusuario con `docker exec -it cvat_server bash -ic 'python3 ~/manage.py createsuperuser'`; interfaz en http://localhost:8080.
+  3. `scripts/preannotate_sam.py [--clips ...]` y `scripts/cvat_bench.py labels` (JSON para el constructor de etiquetas «Raw» de la tarea).
+  4. En CVAT: una tarea por clip con su vídeo y esas etiquetas; subir `data/bench/preannotations/<clip>/cvat.xml` con «Upload annotations» en formato «CVAT 1.1»; corregir todo (cajas, `team`/`jersey`, esqueleto `court` en fotogramas clave).
+  5. «Export task dataset» en «CVAT for video 1.1» y `scripts/cvat_bench.py import <clip> <zip>`; planos, eventos y lecturas del marcador físico a mano en los JSON; `scripts/bench.py verify`.
 
 ## Servidores de desarrollo
 ```powershell
