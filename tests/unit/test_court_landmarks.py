@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
@@ -48,3 +51,25 @@ def test_landmark_ids_are_unique_and_inside_the_court() -> None:
     for lm in COURT_LANDMARKS:
         assert 0.0 <= lm.x_m <= COURT_LENGTH_M
         assert 0.0 <= lm.y_m <= COURT_WIDTH_M
+
+
+class TestWebReferencePointsRegression:
+    """Regression #65: the web calibration template put the key at y = 3/12 m.
+
+    Symptom: CourtPointPicker placed the elbows and baseline key corners 9 m apart
+    instead of the FIBA 4.90 m, so any homography calibrated with them was skewed.
+    Fix: the web points use the FIBA values, and this test keeps every web point
+    equal to the Python template (single source of the geometry).
+    """
+
+    _TSX = Path(__file__).resolve().parents[2] / "frontend/src/components/CourtPointPicker.tsx"
+    _POINT = re.compile(r"id:\s*'([^']+)'.*?x_m:\s*([\d.]+),\s*y_m:\s*([\d.]+)")
+
+    def test_web_points_match_the_python_template(self) -> None:
+        web = {m[1]: (float(m[2]), float(m[3])) for m in self._POINT.finditer(self._TSX.read_text(encoding="utf-8"))}
+        assert len(web) >= 18
+        for lid, (x_m, y_m) in web.items():
+            assert lid in LANDMARKS_BY_ID, lid
+            assert (x_m, y_m) == pytest.approx(
+                (LANDMARKS_BY_ID[lid].x_m, LANDMARKS_BY_ID[lid].y_m)
+            ), lid

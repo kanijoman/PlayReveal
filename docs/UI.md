@@ -14,7 +14,7 @@
 | `Dashboard` | lista de partidas con estado; borrar |
 | `NewGame` | subir vídeo, nombre, equipo analizado y nombres de equipo |
 | `GameDetail` | estado de la partida y pasos pendientes |
-| `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`), vista cenital y error de reproyección; aplicar o guardar perfiles |
+| `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`; sus `REFERENCE_POINTS` deben coincidir con `playreveal/court/landmarks.py`, lo comprueba `tests/unit/test_court_landmarks.py`), vista cenital y error de reproyección; aplicar o guardar perfiles |
 | `TeamAssign` | extraer colores (progreso y cancelación), asignar cada cluster a equipo A/B/árbitro/otro con la sugerencia CLIP preseleccionada y su confianza |
 | `Analyze` | lanzar el análisis y seguir el progreso por pasos |
 | `Report` | métricas de calidad, navegador de tracks, reproductor con salto al instante, exportar CSV |
