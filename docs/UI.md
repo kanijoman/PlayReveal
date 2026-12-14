@@ -1,0 +1,39 @@
+# Web (para Claude)
+
+## Mapa del documento
+- Flujo de páginas -> qué hace cada página.
+- Datos y API -> cliente, hooks, tipos.
+- i18n -> reglas de traducción.
+- Convenciones de componentes -> tamaño, errores, estilos.
+- Diseño -> estado y alineación con BasketLab.
+
+## Flujo de páginas
+`frontend/src/pages/` con React Router 7 (`frontend/src/App.tsx`):
+| Página | Función |
+|---|---|
+| `Dashboard` | lista de partidas con estado; borrar |
+| `NewGame` | subir vídeo, nombre, equipo analizado y nombres de equipo |
+| `GameDetail` | estado de la partida y pasos pendientes |
+| `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`), vista cenital y error de reproyección; aplicar o guardar perfiles |
+| `TeamAssign` | extraer colores (progreso y cancelación), asignar cada cluster a equipo A/B/árbitro/otro con la sugerencia CLIP preseleccionada y su confianza |
+| `Analyze` | lanzar el análisis y seguir el progreso por pasos |
+| `Report` | métricas de calidad, navegador de tracks, reproductor con salto al instante, exportar CSV |
+
+## Datos y API
+- `frontend/src/api/client.ts`: Axios con base `/api` (proxy de Vite a :8000) e interceptor que convierte el `detail` de FastAPI en el mensaje de error.
+- `frontend/src/api/games.ts`: funciones de la API usadas con TanStack Query v5; el progreso (análisis, extracción) se consulta con `refetchInterval` en las páginas que lo muestran.
+- `frontend/src/api/types.ts`: interfaces espejo de `playreveal/api/schemas.py`; sin `any`.
+
+## i18n
+- `frontend/src/i18n/translations.ts` con secciones `es` y `en`; el tipo sale de `es` y `en` debe tener **exactamente las mismas claves en el mismo orden**. `useLang()` / `useT()` en `frontend/src/i18n/index.tsx`.
+- Todo texto visible con `useT()`; ninguna cadena literal en JSX. Clave nueva en ambos idiomas en el mismo commit.
+- Claves en camelCase descriptivas (`extractColors`, `reExtractColors`). Nunca mostrar un enum crudo (`TEAM_A`): mapear a una etiqueta traducida.
+
+## Convenciones de componentes
+- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 427 líneas).
+- Todo `useMutation` con `onError` que guarda el mensaje en estado local y lo muestra junto al control que lo lanzó.
+- Una acción que puede dejar datos obsoletos (reextraer colores) reinicia antes el estado previo (asignaciones, errores).
+- Sin estilos en línea salvo valores dinámicos (muestras de color HSV); el resto con clases de Tailwind.
+
+## Diseño
+Tailwind 3 sin sistema de diseño propio. En la fase 7 se adopta el preset de BasketLab (`design/` de ese repositorio: tokens, tema claro por defecto, vocabulario de color `canvas`/`surface`/`ink`/`accent`) para que la suite tenga una identidad común. Stack alineado con BasketLab (React 18, Vite 5, Tailwind 3): no se sube a React 19 / Tailwind 4 por separado.

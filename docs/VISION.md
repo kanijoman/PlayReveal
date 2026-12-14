@@ -1,0 +1,81 @@
+# Percepción y modelos (para Claude)
+Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada para la emisión FEB TV y la política de licencias. Los umbrales viven en `playreveal/config.py`; aquí se explican.
+
+## Mapa del documento
+- Estado actual por etapa -> detección, tracking, balón, calibración, señales, equipos, calidad.
+- Límites conocidos de la percepción actual -> lo que no funciona y por qué.
+- Dirección: emisión FEB TV -> etapas objetivo y candidatos de modelo.
+- Comparativa de detección y seguimiento -> candidatos A/B/C y criterio.
+- Licencias -> qué se puede usar en el producto y qué solo para experimentar.
+- Hardware -> GPU de desarrollo y presupuesto de memoria.
+
+## Estado actual por etapa
+**Detección** (`playreveal/detection/detector.py`)
+- YOLOv8 (Ultralytics) con carga perezosa: modelo principal (`PLAYREVEAL_MODEL_PATH`, COCO por defecto) y modelo de balón opcional (`PLAYREVEAL_BALL_MODEL_PATH`), del que solo se toman las detecciones `BALL`.
+- Mapeo de clases por nombre (`player`/`person`/`referee` → `PLAYER`; `ball` → `BALL`); fallback COCO 0/32. Árbitros y jugadores no se distinguen.
+- `confidence_threshold = 0.45`. Un fallo de inferencia devuelve un lote vacío (nunca rompe el pipeline).
+- `RoboflowPlayerDetector`: alternativa por API serverless (necesita red y `ROBOFLOW_API_KEY`).
+
+**Tracking** (`playreveal/tracking/tracker.py`)
+- ByteTrack de supervision: `track_activation_threshold = 0.45`, `lost_track_buffer = 60`, `minimum_matching_threshold = 0.4`, `frame_rate = 25` fijo (bug abierto: debe ser el fps real). Solo IoU, sin apariencia (sin ReID).
+- Medido en LF2 (157 frames, 10/04/2026): cambios de ID 191 → 45 tras el ajuste.
+
+**Balón** (`playreveal/pipeline/phase1.py`)
+- No pasa por el tracker: por frame se inyecta la detección `BALL` de mayor confianza con `track_id = -1`.
+- `interpolate_ball_positions`: interpolación lineal en coordenadas de cancha entre detecciones si el hueco es ≤ 60 frames y la velocidad implícita ≤ 20 m/s.
+- El modelo de balón anterior (`basketball_ball.pt`, YOLOv8n, 50 épocas, mAP50 = 0,993, visibilidad 89,7 %) no está en esta máquina; su mAP sugiere fuga entre train y val.
+
+**Calibración** (`playreveal/court`)
+- Homografía única por vídeo desde ≥ 4 puntos de control elegidos a mano en un frame (o un perfil guardado por pabellón); error de reproyección informado.
+- Posición en cancha = `foot_point` (centro inferior de la caja) proyectado al plano del suelo. `is_in_court` marca lo que cae fuera de 28 × 15 m.
+
+**Señales** (`playreveal/signals/derivator.py`)
+- Velocidad con `dt` real entre apariciones; un hueco > 10 frames reinicia velocidad y aceleración a 0. Parado si < 0,3 m/s. Pares a menos de 4 m.
+- Filtro de tracks con < 10 apariciones (`min_track_frames`).
+
+**Equipos** (`playreveal/identification`)
+- Color dominante HSV de la parte superior de la caja (60 %), KMeans con 3 clusters (dos equipos + árbitros/otros) y asignación manual en la UI.
+- Sugerencia de etiqueta con `patrickjohncyh/fashion-clip` (4 prompts); precisión ≥ 80 % sin validar en partidos reales.
+
+**Calidad** (`playreveal/metrics/quality.py`): detecciones por frame, cambios de ID, `ball_visibility_ratio`, ratio de tracks perdidos. Son métricas indirectas: no hay verdad de referencia.
+
+## Límites conocidos de la percepción actual
+- **Homografía única**: inválida con una cámara que se mueve o hace zoom (emisión). Sin detección de cortes ni repeticiones.
+- **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire cae en una posición falsa (velocidades irreales). Solo es aceptable con el balón en mano o en contacto.
+- **Sin identidad**: no hay dorsales; las estadísticas por jugador no son posibles.
+- **Escala**: todo en memoria y un JSON único; no apto para un partido completo (ver DATA_FORMATS).
+- **Emisión**: aunque se resuelva todo lo anterior, solo se observa a quien está en plano; toda métrica física llevará su cobertura.
+
+## Dirección: emisión FEB TV
+Etapas objetivo (fases en [ROADMAP.md](ROADMAP.md)), cada una con artefacto Parquet propio:
+| Etapa | Candidatos (permisivos) | Nota |
+|---|---|---|
+| Planos y repeticiones | TransNetV2 o detector propio ligero | solo los planos de juego en directo alimentan tracking y métricas |
+| Detección | RF-DETR (Apache 2.0, tamaños Nano-Large) afinado: jugador, árbitro, balón, aro, dorsal | sustituye a YOLOv8 (AGPL) |
+| Calibración por frame | keypoints de cancha (RF-DETR Keypoint u otro permisivo) + homografía RANSAC suavizada dentro de cada plano | fallback manual con baja confianza |
+| Tracking | ganador de la comparativa A/B/C | ReID por apariencia en oclusiones |
+| Equipos | embeddings SigLIP + UMAP + KMeans sobre recortes (mejor con máscara) | sustituye a HSV + fashion-CLIP |
+| Dorsales | VLM local (Qwen3-VL-2B o SmolVLM2, Apache) sobre recortes, votación por track, candidatos de la plantilla | la plantilla y los cambios del PBP restringen a 5 por equipo |
+| Marcador | OCR local del marcador de emisión (reloj, tanteo, periodo) | ancla el PBP oficial al vídeo |
+| Balón 3D aproximado | trayectoria parabólica con la altura conocida del aro (3,05 m) | deja de proyectar el balón en vuelo al suelo |
+
+## Comparativa de detección y seguimiento
+Primer issue de la fase 2, medido en el banco de evaluación (fase 1) con: HOTA/IDF1, recall del balón, fps y memoria de vídeo pico en la RTX 5070 de 8 GB, tiempo de un partido de 40 min y licencia. El presupuesto de tiempo se fija antes de medir.
+- **A**: RF-DETR + ByteTrack/BoT-SORT con ReID (rápido, permisivo).
+- **B**: RF-DETR inicia los tracks y SAM 2.1 (Apache) o SAM 3.1 (Object Multiplex) propaga máscaras; el detector filtra trayectorias.
+- **C**: SAM 3.1 solo, con prompts de texto («basketball player», «referee», «basketball», «hoop»).
+- Además, SAM 3.1 como profesor: auto-etiqueta frames de FEB TV para afinar RF-DETR (destilación), siempre con revisión humana del banco.
+Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluaciones/`.
+
+## Licencias
+| Componente | Licencia | Uso permitido |
+|---|---|---|
+| RF-DETR (Nano-Large), SAM 2.1, SigLIP, Qwen3-VL, SmolVLM2, supervision, OpenCV | Apache 2.0 / MIT / BSD | producto |
+| Ultralytics YOLOv8/YOLO11/YOLO26 | AGPL-3.0 (o licencia comercial) | experimentos; hoy en el código, a sustituir |
+| SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar; en producción, solo con excepción en DECISIONS |
+| fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |
+| APIs externas de LLM/VLM | — | no se usan (DECISIONS) |
+Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue siendo AGPL.
+
+## Hardware
+Desarrollo en una RTX 5070 Laptop (Blackwell, sm_120, 8 GB): PyTorch ≥ 2.7 con CUDA ≥ 12.8 (instalación en [OPERATIONS.md](OPERATIONS.md)). Presupuesto orientativo: el pipeline completo debe caber en 8 GB a la vez o por etapas secuenciales (una etapa, un modelo en memoria).

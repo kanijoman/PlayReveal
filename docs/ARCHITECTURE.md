@@ -1,0 +1,59 @@
+# Arquitectura (para Claude)
+Estado vigente del código. La dirección futura está en [ROADMAP.md](ROADMAP.md) y el detalle de percepción en [VISION.md](VISION.md).
+
+## Mapa del documento
+- Visión general -> capas y flujo de una partida.
+- Paquetes `playreveal/` -> qué hace cada uno (tabla).
+- API -> routers y endpoints.
+- Persistencia -> SQLite, tablas, migraciones, ficheros de salida.
+- Configuración y entorno -> `Phase1Config`, variables `PLAYREVEAL_*`.
+- Frontend -> estructura (detalle en UI.md).
+- Arquitectura objetivo -> hacia dónde va (resumen; fases en ROADMAP).
+
+## Visión general
+`frontend/` (React, Vite :5173) → API FastAPI (`playreveal/api`, :8000) → dominio (`playreveal/<etapa>`) → SQLite (`playreveal.db`) + ficheros en `outputs/<game_id>/`.
+Flujo de una partida: crear partida (subir vídeo) → calibrar (puntos de control a mano o perfil guardado → homografía) → extraer colores y asignar equipos → lanzar análisis (`Phase1Pipeline` en `BackgroundTasks`) → informe (calidad, línea temporal, CSV).
+El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `PlayerDetector` → `MultiObjectTracker` → `CourtCoordinateTransformer` → `SignalDerivator` → `EnrichedTrackRecord` en memoria → interpolación del balón y filtro de tracks cortos → `TrackExporter` (JSON + CSV) → `VideoQualityAnalyzer`.
+
+## Paquetes `playreveal/`
+| Paquete | Responsabilidad | Ficheros clave |
+|---|---|---|
+| `playreveal/ingestion` | lectura del vídeo con muestreo a `target_fps` y redimensionado | `video_reader.py`, `preprocessor.py` |
+| `playreveal/detection` | inferencia YOLO (modelo principal + modelo de balón opcional) o Roboflow serverless; mapeo de clases por nombre | `detector.py`, `models.py` |
+| `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `models.py` |
+| `playreveal/court` | modelo de cancha FIBA (28 × 15 m, origen esquina inferior izquierda), homografía desde puntos de control, transformación píxel → metros | `models.py`, `homography.py`, `coordinates.py` |
+| `playreveal/signals` | velocidad, aceleración, rumbo, parado; pares por proximidad | `derivator.py` |
+| `playreveal/identification` | color de camiseta (HSV), clustering de equipos (KMeans) y sugerencia de etiqueta con fashion-CLIP | `color_extractor.py`, `team_clusterer.py`, `models.py` |
+| `playreveal/export` | modelos de salida (`EnrichedTrackRecord`, `GameTimeline`) y exportación JSON/CSV | `models.py`, `track_exporter.py` |
+| `playreveal/metrics` | informe de calidad (detecciones por frame, cambios de ID, visibilidad del balón) | `quality.py` |
+| `playreveal/pipeline` | orquestación de la fase 1, interpolación del balón, filtro de tracks cortos | `phase1.py` |
+| `playreveal/visualization` | vista cenital y overlay de depuración | `bird_eye_view.py`, `debug_overlay.py` |
+| `playreveal/db` | modelos SQLAlchemy y sesión | `models.py`, `session.py` |
+| `playreveal/api` | aplicación FastAPI, dependencias, esquemas Pydantic y routers | `main.py`, `schemas.py`, `routers/` |
+| `playreveal/utils` | serialización y fallbacks numpy etiquetados | `serialization.py`, `numpy_fallbacks.py` |
+
+## API
+Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son síncronos salvo la subida de vídeo.
+| Router | Prefijo | Endpoints |
+|---|---|---|
+| `games` | `/games` | `POST` (multipart: vídeo + nombre + equipo analizado + nombres), `GET`, `GET /{id}`, `DELETE /{id}` |
+| `calibration` | `/games/{id}/calibration` | `GET /frames` (candidatos), `GET /frame`, `POST /control-points` (homografía + error de reproyección + vista cenital), `DELETE`, `POST /apply-profile/{profile_id}` |
+| `calibration_profiles` | `/calibration-profiles` | `GET`, `POST`, `DELETE /{id}` (perfiles de calibración reutilizables por pabellón) |
+| `teams` | `/games/{id}/teams` | `POST /extract` (202, `BackgroundTasks`), `POST /extract-cancel`, `GET /extract-status`, `GET` (clusters + sugerencia), `POST /assign` |
+| `analysis` | `/games/{id}/analysis` | `POST /start` (202, `BackgroundTasks`), `GET /status`, `GET /report`, `GET /quality-report` |
+
+## Persistencia
+- **SQLite** `playreveal.db` (ignorado por git); `playreveal/db/session.py:init_db` hace `create_all` y aplica `ALTER TABLE` a mano para columnas añadidas (deuda: Alembic, épica de la fase 2).
+- Tablas (`playreveal/db/models.py`): `game_sessions` (estado, progreso de análisis y de extracción, rutas de salida, nombres de equipo), `team_clusters` (color dominante HSV en JSON, etiqueta, miniaturas), `control_point_sets` (puntos, homografía, error), `calibration_profiles`.
+- **Ficheros**: vídeos subidos y `outputs/<game_id>/` con `timeline.json`, CSV, informe de calidad y miniaturas (todo ignorado por git).
+
+## Configuración y entorno
+- `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento); `get_config()` la crea una vez y lee `.env`.
+- Variables: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `ROBOFLOW_MODEL_ID` + `ROBOFLOW_API_KEY` (detector serverless opcional); `ROBOFLOW_*` también para descargar el dataset (`scripts/download_models.py`). Ejemplo en `.env.example`.
+- Dispositivo automático: `cuda` > `mps` > `cpu`.
+
+## Frontend
+`frontend/src`: `pages/` (Dashboard, NewGame, GameDetail, Calibrate, TeamAssign, Analyze, Report), `components/` (Layout, FramePicker, CourtPointPicker), `api/` (cliente Axios con interceptor de `detail`, hooks TanStack Query, tipos), `i18n/` (es/en). Detalle en [UI.md](UI.md).
+
+## Arquitectura objetivo
+Procesamiento por lotes y por etapas reejecutables con artefactos Parquet: ingesta (fichero/URL → MP4 CFR) → planos y repeticiones → detección → calibración por frame → tracking → equipos → dorsales → marcador + alineación con el PBP oficial → métricas → eventos → táctica → paquete de salida versionado. Worker con cola persistente en lugar de `BackgroundTasks`; su interfaz es la frontera de un worker en la nube. Integración con BasketLab por contratos (entrada: plantilla, PBP, SHOTCHART; salida: paquete). Fases y épicas en [ROADMAP.md](ROADMAP.md); contratos en [DATA_FORMATS.md](DATA_FORMATS.md).
