@@ -12,9 +12,9 @@ Contexto estratégico; el backlog es GitHub Issues (épicas con sub-issues). Dec
 Orden acordado el 14/12/2026; una fase no empieza hasta cerrar su épica salvo acuerdo. Cada épica se llama como su fase (`gh issue list --label epic`).
 | Fase | Contenido | Cierre |
 |---|---|---|
-| 0. Toma de control | Docs al modelo BasketLab, herramientas de PR, CI, GitHub, entorno en la máquina nueva, limpieza | CI verde en `main`, épicas creadas, suite en verde en local |
+| 0. Toma de control (**hecha**, 14/12/2026, #57) | Docs al modelo BasketLab, herramientas de PR, CI, GitHub, entorno en la máquina nueva, limpieza | CI verde en `main`, épicas creadas, suite en verde en local |
 | 1. Banco de evaluación | 3-5 clips de FEB TV anotados (pre-anotación con SAM 3.1 y corrección humana): tracks con dorsal, keypoints, balón, aro, planos y repeticiones, PBP oficial; script de evaluación previsto `evaluate.py` en `scripts/` (HOTA/IDF1, reproyección, recall del balón, F1 de eventos); línea base | informe reproducible de la línea base |
-| 2. Modernización de la percepción | Comparativa A/B/C de detección y seguimiento; etapas + Parquet + worker con cola; planos y repeticiones; calibración por frame; RF-DETR afinado; equipos con SigLIP | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
+| 2. Modernización de la percepción | Comparativa A/B/C de detección y seguimiento; etapas + Parquet + worker con cola; planos y repeticiones; calibración por frame; RF-DETR afinado; equipos con SigLIP; rendimiento (decodificación por GPU, motores ONNX/TensorRT, etapas solapadas, perfilado) | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
 | 3. Alineación con el PBP oficial e identidad | Adaptador de datos de BasketLab, OCR del marcador, alineación vídeo↔PBP, dorsales con VLM local, identidad con plantilla y cambios | > 90 % de eventos anclados en ±1 s; IDF1 con nombre medido |
 | 4. Estadísticas por jugador | Balón 3D aproximado, métricas físicas con cobertura, posesión individual, tiros frente al SHOTCHART, paquete de salida versionado | tabla por jugador en Report y en el paquete |
 | 5. PBP automático | Enriquecer el PBP oficial; detectores solo-visión entrenados con etiquetas de la fase 3 | F1 por evento en el banco |
@@ -38,7 +38,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 - **Balón en vuelo** con posición falsa (proyección al suelo) hasta la fase 4.
 - **No escala a un partido completo**: línea temporal en memoria y un JSON único.
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
-- **Sin modelo de balón propio en esta máquina**; sin verdad de referencia para medir calidad.
+- **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).
 - El flujo E2E manual de la Ola 1 (crear → calibrar → equipos → analizar → informe con valores reales) nunca se validó del todo.
 

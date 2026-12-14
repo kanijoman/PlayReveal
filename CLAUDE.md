@@ -114,6 +114,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Emisión tipo FEB TV primero** (14/12/2026): calibración por frame, planos y repeticiones; cámara fija después.
 - **Licencias permisivas + VLM local, sin APIs externas de LLM** (14/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
+- **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
 - **Modelo de trabajo de BasketLab/AportIQ, merge commit, CodeRabbit bajo demanda, un PR abierto a la vez** (14/12/2026).
 
 ## Comandos
