@@ -1,14 +1,23 @@
 """Turn SAM 3 video outputs into bench boxes (pre-annotation, always human-corrected).
 
 Pure conversion; the model itself runs in playreveal/evaluation/sam_runner.py.
+SAM keeps per-frame state that grows with the video, so long clips run in
+overlapping chunks (one fresh session each) whose object ids are stitched on the
+shared boundary frame.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import count
+from typing import TypeVar
+
+import numpy as np
 
 from playreveal.evaluation.annotations import AnnotatedBox, TrackClass
+
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -41,3 +50,81 @@ def sam_frames_to_boxes(
                              w=x2 - x1, h=y2 - y1, cls=cls)
             )
     return boxes
+
+
+def overlapping_chunks(items: Iterator[T], size: int) -> Iterator[tuple[int, list[T]]]:
+    """(start index, items) chunks of *size* where each chunk starts on the previous one's last item."""
+    if size < 2:
+        raise ValueError(f"chunk size must be at least 2, got {size}")
+    chunk: list[T] = []
+    start = 0
+    for item in items:
+        chunk.append(item)
+        if len(chunk) == size:
+            yield start, chunk
+            start += size - 1
+            chunk = [chunk[-1]]
+    if len(chunk) > 1 or (chunk and start == 0):
+        yield start, chunk
+
+
+def _prompt_of(frame: SamFrame) -> dict[int, str]:
+    return {obj_id: prompt for prompt, ids in frame.prompt_to_obj_ids.items() for obj_id in ids}
+
+
+def _iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = iw * ih
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _match_boundary(prev: SamFrame, first: SamFrame, iou_threshold: float) -> dict[int, int]:
+    """Local id of *first* -> global id of *prev* for the same object (same prompt, best IoU)."""
+    from scipy.optimize import linear_sum_assignment
+
+    if not prev.object_ids or not first.object_ids:
+        return {}
+    prev_prompt, first_prompt = _prompt_of(prev), _prompt_of(first)
+    iou = np.zeros((len(first.object_ids), len(prev.object_ids)))
+    for i, (local, box) in enumerate(zip(first.object_ids, first.boxes_xyxy, strict=True)):
+        for j, (glob, prev_box) in enumerate(zip(prev.object_ids, prev.boxes_xyxy, strict=True)):
+            if first_prompt.get(local) == prev_prompt.get(glob):
+                iou[i, j] = _iou(box, prev_box)
+    rows, cols = linear_sum_assignment(iou, maximize=True)
+    return {first.object_ids[i]: prev.object_ids[j]
+            for i, j in zip(rows, cols, strict=True) if iou[i, j] >= iou_threshold}
+
+
+def _to_global(frame: SamFrame, start: int, mapping: dict[int, int], new_ids: Iterator[int]) -> SamFrame:
+    for local in frame.object_ids:
+        if local not in mapping:
+            mapping[local] = next(new_ids)
+    return SamFrame(
+        frame_idx=start + frame.frame_idx,
+        object_ids=[mapping[i] for i in frame.object_ids],
+        boxes_xyxy=list(frame.boxes_xyxy),
+        prompt_to_obj_ids={p: [mapping.setdefault(i, next(new_ids)) for i in ids]
+                           for p, ids in frame.prompt_to_obj_ids.items()},
+    )
+
+
+def stitch_chunks(
+    chunks: Iterable[tuple[int, Iterable[SamFrame]]], *, iou_threshold: float
+) -> Iterator[SamFrame]:
+    """Frames of overlapping chunks (local indices and ids) as one video with global ids.
+
+    The first frame of every chunk after the first repeats the previous chunk's last
+    frame: it is only used to carry ids across and is not yielded again.
+    """
+    new_ids = count(1)
+    last: SamFrame | None = None
+    for start, frames in chunks:
+        mapping: dict[int, int] = {}
+        for local_frame in frames:
+            if last is not None and local_frame.frame_idx == 0:
+                mapping = _match_boundary(last, local_frame, iou_threshold)
+                continue
+            last = _to_global(local_frame, start, mapping, new_ids)
+            yield last

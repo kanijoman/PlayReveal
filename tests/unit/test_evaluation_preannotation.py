@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 
 from playreveal.evaluation.annotations import TrackClass
-from playreveal.evaluation.preannotation import SamFrame, sam_frames_to_boxes
+from playreveal.evaluation.preannotation import (
+    SamFrame,
+    overlapping_chunks,
+    sam_frames_to_boxes,
+    stitch_chunks,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -49,3 +54,73 @@ def test_degenerate_boxes_are_dropped(box: tuple[float, float, float, float]) ->
 def test_objects_from_unknown_prompts_are_dropped() -> None:
     frame = _frame(0, [9], [(10, 20, 50, 110)], prompt_to_obj_ids={"crowd": [9]})
     assert sam_frames_to_boxes([frame], _PROMPTS) == []
+
+
+@pytest.mark.parametrize(
+    ("n_items", "size", "expected"),
+    [
+        (0, 3, []),
+        (3, 3, [(0, [0, 1, 2])]),
+        (7, 3, [(0, [0, 1, 2]), (2, [2, 3, 4]), (4, [4, 5, 6])]),
+        (8, 3, [(0, [0, 1, 2]), (2, [2, 3, 4]), (4, [4, 5, 6]), (6, [6, 7])]),
+    ],
+)
+def test_overlapping_chunks_share_one_item(n_items: int, size: int,
+                                           expected: list[tuple[int, list[int]]]) -> None:
+    """Consecutive chunks share their boundary frame, so object ids can be stitched there."""
+    assert list(overlapping_chunks(iter(range(n_items)), size)) == expected
+
+
+def test_overlapping_chunks_reject_sizes_below_two() -> None:
+    with pytest.raises(ValueError, match="size"):
+        list(overlapping_chunks(iter(range(5)), 1))
+
+
+_P = "basketball player"
+_B = "basketball"
+
+
+def _chunk(start: int, frames: list[SamFrame]) -> tuple[int, list[SamFrame]]:
+    return start, frames
+
+
+def test_stitching_keeps_the_id_of_an_object_across_chunks_and_drops_the_repeated_frame() -> None:
+    first = [_frame(0, [1], [(10, 20, 50, 110)], {_P: [1]}),
+             _frame(1, [1], [(12, 20, 52, 110)], {_P: [1]})]
+    # SAM restarts its ids in every session: the same player is local id 7 in the second chunk.
+    second = [_frame(0, [7], [(12, 20, 52, 110)], {_P: [7]}),
+              _frame(1, [7], [(14, 20, 54, 110)], {_P: [7]})]
+    out = list(stitch_chunks([_chunk(0, first), _chunk(1, second)], iou_threshold=0.5))
+    assert [f.frame_idx for f in out] == [0, 1, 2]
+    assert len({f.object_ids[0] for f in out}) == 1
+    assert out[2].prompt_to_obj_ids == {_P: out[0].object_ids}
+
+
+def test_new_object_in_a_later_chunk_never_reuses_an_earlier_id() -> None:
+    first = [_frame(0, [1], [(10, 20, 50, 110)], {_P: [1]}),
+             _frame(1, [1], [(10, 20, 50, 110)], {_P: [1]})]
+    second = [_frame(0, [1], [(10, 20, 50, 110)], {_P: [1]}),
+              _frame(1, [1, 2], [(10, 20, 50, 110), (400, 20, 440, 110)], {_P: [1, 2]})]
+    out = list(stitch_chunks([_chunk(0, first), _chunk(1, second)], iou_threshold=0.5))
+    old_id = out[0].object_ids[0]
+    assert out[2].object_ids[0] == old_id
+    assert out[2].object_ids[1] != old_id
+
+
+@pytest.mark.parametrize(
+    ("prev", "nxt", "same"),
+    [
+        (((10, 20, 50, 110), _P), ((10, 20, 50, 110), _B), False),  # same place, other prompt
+        (((10, 20, 50, 110), _P), ((45, 20, 85, 110), _P), False),  # IoU below the threshold
+        (((10, 20, 50, 110), _P), ((11, 20, 51, 110), _P), True),
+    ],
+)
+def test_stitching_matches_only_same_prompt_and_enough_overlap(prev, nxt, same: bool) -> None:
+    first = [_frame(0, [1], [prev[0]], {prev[1]: [1]})]
+    second = [_frame(0, [3], [nxt[0]], {nxt[1]: [3]}), _frame(1, [3], [nxt[0]], {nxt[1]: [3]})]
+    out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5))
+    assert (out[0].object_ids == out[1].object_ids) is same
+
+
+def test_stitching_without_chunks_yields_nothing() -> None:
+    assert list(stitch_chunks([], iou_threshold=0.5)) == []

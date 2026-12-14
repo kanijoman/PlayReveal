@@ -76,6 +76,9 @@ Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluacione
 | SAM 3 / SAM 3.1 | SAM License (Meta, propia; comercial con restricciones; leer el texto completo antes de usarla) | anotar y entrenar (pre-anotación del banco con SAM 3 vía Transformers); en producción, solo con excepción en DECISIONS |
 | fashion-CLIP | MIT | producto, pero a retirar si SigLIP la supera |
 | APIs externas de LLM/VLM | — | no se usan (DECISIONS) |
+
+**Pre-anotación con SAM 3 (medida 14/12/2026, RTX 5070 8 GB, bf16):** ~2,5 s/frame con los 4 prompts; el estado por frame de la sesión crece (~75 MiB/frame en GPU, ~18 MiB/frame con `inference_state_device="cpu"`) y al llenarse la VRAM Windows desborda a memoria compartida (×30 más lento). Por eso el estado va a CPU y el clip se procesa en tramos de `PreannotationConfig.chunk_frames` (40: pico de 3,4 GiB asignados; con 60-120, sumando la caché de PyTorch y otras aplicaciones, se desborda la tarjeta de 8 GB; no queda memoria retenida entre tramos) con sesión nueva cada uno y un tope de `max_objects` (40; un plano con público llega a ~31) objetos seguidos; los ids se empalman en el frame frontera compartido (Hungarian sobre IoU ≥ `stitch_iou`, mismo prompt). En Windows faltan los kernels de NMS, relleno de huecos y limpieza de SAM 3: puede haber cajas duplicadas o espurias (16 «jugadores» en un plano con público): la corrección humana es obligatoria.
+
 Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue siendo AGPL.
 
 ## Hardware

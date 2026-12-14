@@ -3,40 +3,44 @@
 Model boundary: heavy imports are lazy and nothing here is unit-tested with the
 real weights (gated: accept the licence at huggingface.co/facebook/sam3 and run
 `hf auth login`). The outputs are converted by preannotation.sam_frames_to_boxes.
+
+Memory: SAM's per-frame state grows with every processed frame (about 75 MiB per
+frame on the GPU, 18 MiB with the state on the CPU, measured on the RTX 5070), so
+the state lives on the CPU, the number of tracked objects is capped and the video
+runs in overlapping chunks, one fresh session each, stitched by
+preannotation.stitch_chunks.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from playreveal.evaluation.preannotation import SamFrame
+from playreveal.evaluation.preannotation import SamFrame, overlapping_chunks, stitch_chunks
 
 
-def _read_rgb_frames(video_path: Path) -> list[np.ndarray]:
+def _iter_rgb_frames(video_path: Path) -> Iterator[np.ndarray]:
     import cv2
 
     cap = cv2.VideoCapture(str(video_path))
-    frames: list[np.ndarray] = []
+    n_read = 0
     try:
         while True:
             ok, bgr = cap.read()
             if not ok:
                 break
-            frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+            n_read += 1
+            yield cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     finally:
         cap.release()
-    if not frames:
+    if n_read == 0:
         raise ValueError(f"no frames could be read from {video_path}")
-    return frames
 
 
-def run_sam_video(
-    video_path: Path, prompts: Sequence[str], *, model_id: str, device: str
-) -> Iterator[SamFrame]:
-    """Yield the objects SAM 3 tracks on every frame of *video_path*."""
+def _load(model_id: str, device: str) -> tuple[Any, Any, Any]:
     import torch
     from transformers import Sam3VideoModel, Sam3VideoProcessor
 
@@ -50,8 +54,16 @@ def run_sam_video(
             f"Cannot load {model_id}: accept its licence on Hugging Face and run "
             f"`hf auth login` ({exc})"
         ) from exc
+    return model, processor, dtype
+
+
+def _run_session(model: Any, processor: Any, frames: list[np.ndarray], prompts: Sequence[str],
+                 device: str, dtype: Any) -> Iterator[SamFrame]:
+    """One SAM session over *frames* (local frame indices and object ids)."""
+    import torch
+
     session = processor.init_video_session(
-        video=_read_rgb_frames(video_path), inference_device=device,
+        video=frames, inference_device=device, inference_state_device="cpu",
         processing_device="cpu", video_storage_device="cpu", dtype=dtype,
     )
     processor.add_text_prompt(session, list(prompts))
@@ -64,3 +76,20 @@ def run_sam_video(
                 boxes_xyxy=[tuple(b) for b in post["boxes"].float().tolist()],
                 prompt_to_obj_ids={p: [int(i) for i in ids] for p, ids in post["prompt_to_obj_ids"].items()},
             )
+    del session
+    if device.startswith("cuda"):
+        torch.cuda.empty_cache()
+
+
+def run_sam_video(
+    video_path: Path, prompts: Sequence[str], *, model_id: str, device: str,
+    chunk_frames: int, stitch_iou: float, max_objects: int,
+) -> Iterator[SamFrame]:
+    """Yield the objects SAM 3 tracks on every frame of *video_path* (global ids)."""
+    model, processor, dtype = _load(model_id, device)
+    model.max_num_objects = max_objects  # new detections beyond the cap keep the best scores
+    chunks = (
+        (start, _run_session(model, processor, frames, prompts, device, dtype))
+        for start, frames in overlapping_chunks(_iter_rgb_frames(video_path), chunk_frames)
+    )
+    yield from stitch_chunks(chunks, iou_threshold=stitch_iou)

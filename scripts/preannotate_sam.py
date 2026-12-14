@@ -1,10 +1,12 @@
 """Pre-annotate bench clips with SAM 3 text prompts (players, referees, ball, hoop).
 
-    python scripts/preannotate_sam.py [--clips id1,id2] [--out data/bench/preannotations]
+    python scripts/preannotate_sam.py [--clips id1,id2] [--out data/bench/preannotations] [--force]
 
 Writes, per clip, a bench annotation (boxes only) and cvat.xml ready to import
 into a CVAT task (labels: scripts/cvat_bench.py labels). The result is a draft:
 every box must be reviewed by a person before it becomes ground truth.
+Clips that already have cvat.xml are skipped (resume) unless --force; a failed
+clip is reported and the run goes on with the next one.
 """
 
 from __future__ import annotations
@@ -21,11 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, TrackClass, save_annotation  # noqa: E402
-from playreveal.evaluation.bench import CLIPS_SUBDIR, load_manifest  # noqa: E402
+from playreveal.evaluation.bench import CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.cvat import annotation_to_cvat_xml  # noqa: E402
 from playreveal.evaluation.preannotation import SamFrame, sam_frames_to_boxes  # noqa: E402
 
 Runner = Callable[..., Iterator[SamFrame]]
+CVAT_FILE = "cvat.xml"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,7 +39,29 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, default=cfg.bench_dir / "preannotations")
     parser.add_argument("--clips", help="comma-separated clip ids (default: all)")
     parser.add_argument("--device", default=cfg.device)
+    parser.add_argument("--force", action="store_true", help="recompute clips already pre-annotated")
     return parser
+
+
+def _preannotate_clip(clip: BenchClip, args: argparse.Namespace, runner: Runner,
+                      pre: PreannotationConfig) -> None:
+    prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}
+    start = time.perf_counter()
+    frames = tqdm(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
+                         model_id=pre.sam_model_id, device=args.device,
+                         chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
+                         max_objects=pre.max_objects),
+                  total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
+    annotation = ClipAnnotation(clip_id=clip.id, boxes=sam_frames_to_boxes(frames, prompt_classes))
+    target = args.out / clip.id
+    save_annotation(annotation, target)
+    (target / CVAT_FILE).write_text(
+        annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height),
+        encoding="utf-8",
+    )
+    n_tracks = len({b.track_id for b in annotation.boxes})
+    print(f"{clip.id}: {n_tracks} tracks, {len(annotation.boxes)} cajas, "
+          f"{time.perf_counter() - start:.0f} s", flush=True)
 
 
 def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
@@ -46,26 +71,20 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
 
         runner = run_sam_video
     pre = PreannotationConfig()
-    prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}
     wanted = set(args.clips.split(",")) if args.clips else None
+    failures = 0
     for clip in load_manifest(args.manifest).clips:
         if wanted is not None and clip.id not in wanted:
             continue
-        start = time.perf_counter()
-        frames = tqdm(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
-                             model_id=pre.sam_model_id, device=args.device),
-                      total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
-        annotation = ClipAnnotation(clip_id=clip.id, boxes=sam_frames_to_boxes(frames, prompt_classes))
-        target = args.out / clip.id
-        save_annotation(annotation, target)
-        (target / "cvat.xml").write_text(
-            annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height),
-            encoding="utf-8",
-        )
-        n_tracks = len({b.track_id for b in annotation.boxes})
-        print(f"{clip.id}: {n_tracks} tracks, {len(annotation.boxes)} cajas, "
-              f"{time.perf_counter() - start:.0f} s")
-    return 0
+        if (args.out / clip.id / CVAT_FILE).is_file() and not args.force:
+            print(f"{clip.id}: ya pre-anotado, se salta (--force para repetir)", flush=True)
+            continue
+        try:
+            _preannotate_clip(clip, args, runner, pre)
+        except Exception as exc:  # noqa: BLE001 - report and go on with the next clip
+            failures += 1
+            print(f"FALLO {clip.id}: {exc}", flush=True)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

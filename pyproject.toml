@@ -22,6 +22,8 @@ dependencies = [
   "python-multipart>=0.0.9",
   "aiofiles>=23.2",
   "scikit-learn>=1.5",
+  # Hungarian matching (SAM chunk stitching); also a scikit-learn dependency
+  "scipy>=1.11",
   "transformers>=4.40",
   "pillow>=10.0",
   # progress of long runs (bench scripts, pre-annotation)
@@ -62,7 +64,7 @@ ignore_missing_imports = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "inference_sdk.*"]
+module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "scipy.*", "inference_sdk.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -129,6 +129,15 @@ class PreannotationConfig(BaseModel):
         "basketball": "BALL",
         "basketball hoop": "HOOP",
     })
+    # SAM state grows per frame and per object: chunks of this many frames (one session
+    # each) peak at ~3.4 GiB allocated; with PyTorch's cache and other apps, 60-120 frame
+    # chunks overflowed the 8 GiB card (Windows then pages to shared memory, ~10x slower).
+    # Ids are stitched on the shared boundary frame; no VRAM is left behind between chunks.
+    chunk_frames: int = Field(default=40, ge=2)
+    stitch_iou: float = Field(default=0.5, gt=0.0, le=1.0)
+    # SAM's memory grows with every tracked object (default cap 10000) and crowds are
+    # found as "basketball player": 10 players + 3 referees + ball + 2 hoops + spare.
+    max_objects: int = Field(default=40, ge=1)
 
 
 _default_config: Phase1Config | None = None

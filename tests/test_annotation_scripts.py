@@ -35,16 +35,18 @@ def _load(name: str):
     return module
 
 
-def _manifest(tmp_path: Path) -> Path:
-    clip = BenchClip(id="c1", game_id="g", file="c1.mp4", sha256="0" * 64, fps=30.0, frames=6,
-                     width=320, height=180, kind=ClipKind.BROADCAST, source="s", rights="r")
+def _manifest(tmp_path: Path, ids: tuple[str, ...] = ("c1",)) -> Path:
+    clips = [BenchClip(id=i, game_id="g", file=f"{i}.mp4", sha256="0" * 64, fps=30.0, frames=6,
+                       width=320, height=180, kind=ClipKind.BROADCAST, source="s", rights="r")
+             for i in ids]
     path = tmp_path / "manifest.json"
-    save_manifest(BenchManifest(clips=[clip]), path)
+    save_manifest(BenchManifest(clips=clips), path)
     return path
 
 
-def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str):
-    assert video_path.name == "c1.mp4" and "basketball player" in prompts
+def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str,
+                 chunk_frames: int, stitch_iou: float, max_objects: int):
+    assert video_path.suffix == ".mp4" and "basketball player" in prompts
     for idx in range(3):
         yield SamFrame(frame_idx=idx, object_ids=[5], boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)],
                        prompt_to_obj_ids={"basketball player": [5]})
@@ -116,3 +118,44 @@ def test_preannotate_reports_frame_progress(tmp_path: Path, capsys: pytest.Captu
                  "--out", str(tmp_path / "pre"), "--device", "cpu"], runner=_fake_runner)
     err = capsys.readouterr().err
     assert "c1" in err and "3/6" in err
+
+
+
+def _pre_args(tmp_path: Path, manifest: Path, *extra: str) -> list[str]:
+    return ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(manifest),
+            "--out", str(tmp_path / "pre"), "--device", "cpu", *extra]
+
+
+def test_preannotate_skips_clips_already_done_unless_forced(tmp_path: Path) -> None:
+    """A multi-hour run can be resumed: finished clips (cvat.xml written) are not recomputed."""
+    script = _load("preannotate_sam")
+    manifest = _manifest(tmp_path)
+    calls: list[str] = []
+
+    def counting_runner(video_path: Path, prompts: list[str], **kwargs):
+        calls.append(video_path.stem)
+        yield from _fake_runner(video_path, prompts, **kwargs)
+
+    assert script.main(_pre_args(tmp_path, manifest), runner=counting_runner) == 0
+    assert script.main(_pre_args(tmp_path, manifest), runner=counting_runner) == 0
+    assert calls == ["c1"]
+    assert script.main(_pre_args(tmp_path, manifest, "--force"), runner=counting_runner) == 0
+    assert calls == ["c1", "c1"]
+
+
+def test_preannotate_failed_clip_does_not_stop_the_others(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("preannotate_sam")
+    manifest = _manifest(tmp_path, ids=("c1", "c2"))
+
+    def flaky_runner(video_path: Path, prompts: list[str], **kwargs):
+        if video_path.stem == "c1":
+            raise RuntimeError("CUDA error: out of memory")
+        yield from _fake_runner(video_path, prompts, **kwargs)
+
+    assert script.main(_pre_args(tmp_path, manifest), runner=flaky_runner) == 1
+    out = capsys.readouterr().out
+    assert "FALLO c1" in out and "out of memory" in out
+    assert (tmp_path / "pre" / "c2" / "cvat.xml").is_file()
+    assert not (tmp_path / "pre" / "c1").exists()

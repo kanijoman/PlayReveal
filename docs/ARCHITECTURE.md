@@ -49,7 +49,7 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 - **Ficheros**: vídeos subidos y `outputs/<game_id>/` con `timeline.json`, CSV, informe de calidad y miniaturas (todo ignorado por git).
 
 ## Configuración y entorno
-- `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento, banco); `get_config()` la crea una vez y lee `.env`. `EvaluationConfig`: umbrales de las métricas del banco (IoU, radio del balón, tolerancia de eventos). `PreannotationConfig`: modelo SAM 3 y prompts → clase.
+- `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento, banco); `get_config()` la crea una vez y lee `.env`. `EvaluationConfig`: umbrales de las métricas del banco (IoU, radio del balón, tolerancia de eventos). `PreannotationConfig`: modelo SAM 3, prompts → clase, tamaño de tramo y IoU de empalme de ids.
 - Variables: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR` (banco de evaluación, por defecto `data/bench`), `ROBOFLOW_MODEL_ID` + `ROBOFLOW_API_KEY` (detector serverless opcional); `ROBOFLOW_*` también para descargar el dataset (`scripts/download_models.py`). Ejemplo en `.env.example`.
 - Dispositivo automático: `cuda` > `mps` > `cpu`.
 
