@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from playreveal.config import Phase1Config
 from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
+from playreveal.court.models import CourtPoint
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
@@ -114,7 +115,7 @@ def interpolate_ball_positions(
     return records + synthetic
 
 
-def _compute_is_in_court(court_pos: "CourtPoint", has_homography: bool) -> bool:  # noqa: F821
+def _compute_is_in_court(court_pos: CourtPoint, has_homography: bool) -> bool:
     """Return True if *court_pos* lies within FIBA court bounds, or if no
     homography is available (so all records default to in-court)."""
     from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M

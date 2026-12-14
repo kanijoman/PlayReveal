@@ -109,7 +109,7 @@ class TestBallDetectionBypassesTracker:
     def test_ball_detections_reach_timeline_records(self, sample_config, tmp_path) -> None:
         """When the detector finds BALL in a frame, the timeline must contain that BALL record."""
         import numpy as np
-        from playreveal.detection.models import BoundingBox, Detection, DetectionClass
+
 
         video_path = _make_video_file(tmp_path)
 
@@ -157,11 +157,11 @@ class TestBallDetectionBypassesTracker:
         assert result.quality_report is not None
 
         # The ball must appear in at least one timeline record
-        from playreveal.export.models import GameTimeline
         import json
+
         timeline_data = json.loads(result.timeline_path.read_text())
         ball_records = [r for r in timeline_data["records"] if r["detection_class"] == "BALL"]
         assert len(ball_records) >= 1, (
-            f"Expected ≥1 BALL record in timeline but found 0. "
+            "Expected ≥1 BALL record in timeline but found 0. "
             "Ball detections are being dropped (likely by tracker min_hits threshold)."
         )

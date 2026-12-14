@@ -163,9 +163,9 @@ class TestDualModelDetector:
         self, sample_config
     ) -> None:
         """If the ball model happens to detect a non-ball class, it must be ignored."""
-        from playreveal.detection.models import DetectionClass
-
         import torch
+
+        from playreveal.detection.models import DetectionClass
 
         # Ball model returns a "person" class (id=0) with names={0: "person"}
         person_box = MagicMock()
