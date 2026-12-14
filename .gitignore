@@ -31,10 +31,14 @@ test_output*.txt
 test_green.txt
 test_red.txt
 coverage.json
-uvicorn.log
+*.log
+curl_out.txt
 
 # Models — large weight files (not tracked in git)
 *.pt
+
+# Claude Code local settings
+.claude/settings.local.json
 
 # Frontend
 frontend/node_modules/
