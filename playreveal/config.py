@@ -145,6 +145,9 @@ class PreannotationConfig(BaseModel):
     # Longest box side per class, as a fraction of the frame height: "basketball" also
     # finds the court and ball racks (boxes of 100-800 px at 1080p; a ball is 20-60 px).
     max_side_frac: dict[str, float] = Field(default_factory=lambda: {"BALL": 0.08})
+    # CVAT export keeps only the keyframes needed to rebuild each box within this many
+    # pixels by interpolation, so correcting a track means moving a few keyframes.
+    cvat_keyframe_tolerance_px: float = Field(default=2.0, ge=0.0)
 
 
 _default_config: Phase1Config | None = None

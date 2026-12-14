@@ -129,3 +129,50 @@ def test_labels_cover_every_class_and_landmark() -> None:
     assert {a["name"] for a in labels["player"]["attributes"]} == {"team", "jersey"}
     court_points = {s["name"] for s in labels["court"]["sublabels"]}
     assert {"m_c", "ft_l_b", "3p_r_c"} <= court_points
+
+
+def _keyframes(xml: str, label: str = "player") -> list[tuple[int, str]]:
+    track = next(t for t in ET.fromstring(xml).iter("track") if t.get("label") == label)
+    return [(int(b.get("frame", "-1")), b.get("outside", "")) for b in track.iter("box")]
+
+
+class TestKeyframeSimplification:
+    """SAM boxes are dense; correcting them in CVAT is only practical with sparse keyframes
+    that CVAT interpolates, so export keeps the fewest keyframes within a pixel tolerance."""
+
+    def _export(self, boxes: list[AnnotatedBox], tolerance: float) -> str:
+        return annotation_to_cvat_xml(ClipAnnotation(clip_id="c1", boxes=boxes), n_frames=_N_FRAMES,
+                                      width=1280, height=720, keyframe_tolerance_px=tolerance)
+
+    def test_linear_motion_needs_only_its_end_keyframes(self) -> None:
+        boxes = [_box(f, x=10.0 + 2 * f) for f in range(1, 11)]
+        xml = self._export(boxes, tolerance=1.0)
+        assert _keyframes(xml) == [(0, "0"), (9, "0"), (10, "1")]
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert [round(b.x, 6) for b in back.boxes] == [b.x for b in boxes]
+
+    def test_a_change_of_direction_keeps_its_keyframe(self) -> None:
+        xs = [10, 20, 30, 40, 30, 20]
+        xml = self._export([_box(f, x=x) for f, x in enumerate(xs, start=1)], tolerance=1.0)
+        assert [f for f, outside in _keyframes(xml) if outside == "0"] == [0, 3, 5]
+
+    def test_imported_boxes_stay_within_the_tolerance(self) -> None:
+        xs = [10.0, 10.4, 11.1, 11.3, 12.2, 12.4, 13.5]
+        boxes = [_box(f, x=x) for f, x in enumerate(xs, start=1)]
+        xml = self._export(boxes, tolerance=0.5)
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert len(_keyframes(xml)) < len(xs)
+        assert max(abs(a.x - b.x) for a, b in zip(back.boxes, boxes, strict=True)) <= 0.5
+
+    def test_gaps_and_visibility_changes_are_kept(self) -> None:
+        boxes = [_box(1), _box(2), _box(3).model_copy(update={"visibility": 0.0}), _box(4).model_copy(
+            update={"visibility": 0.0}), _box(7), _box(8)]
+        xml = self._export(boxes, tolerance=5.0)
+        # run ends stay keyframes (CVAT holds the last keyframe until "outside")
+        assert _keyframes(xml) == [(0, "0"), (2, "0"), (3, "0"), (4, "1"), (6, "0"), (7, "0"), (8, "1")]
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert [(b.frame, b.visibility) for b in back.boxes] == [(b.frame, b.visibility) for b in boxes]
+
+    def test_zero_tolerance_keeps_every_box_as_a_keyframe(self) -> None:
+        boxes = [_box(f, x=10.0 + 2 * f) for f in range(1, 6)]
+        assert len(_keyframes(self._export(boxes, tolerance=0.0))) == 6

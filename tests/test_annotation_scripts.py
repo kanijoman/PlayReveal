@@ -173,3 +173,119 @@ def test_preannotate_drops_court_sized_ball_boxes(tmp_path: Path) -> None:
     script.main(_pre_args(tmp_path, _manifest(tmp_path)), runner=court_as_ball)
     annotation = load_annotation(tmp_path / "pre" / "c1", clip_id="c1", n_frames=6)
     assert [b.track_id for b in annotation.boxes] == [2]
+
+
+class _FakeTask:
+    def __init__(self, task_id: int, name: str, size: int) -> None:
+        self.id, self.name, self.size = task_id, name, size
+        self.xml: str | None = None
+
+    def import_annotations(self, format_name: str, filename: str) -> None:
+        assert format_name == "CVAT 1.1"
+        self.xml = Path(filename).read_text(encoding="utf-8")
+
+    def export_dataset(self, format_name: str, filename: str, include_images: bool) -> None:
+        assert format_name == "CVAT for video 1.1" and not include_images
+        with zipfile.ZipFile(filename, "w") as zf:
+            zf.writestr("annotations.xml", self.xml or "")
+
+    def get_annotations(self):
+        has = self.xml is not None and "<track" in self.xml
+        return type("Labeled", (), {"tracks": [1] if has else [], "shapes": [], "tags": []})()
+
+
+class _FakeTasks:
+    def __init__(self) -> None:
+        self.items: list[_FakeTask] = []
+        self.created: list[dict] = []
+
+    def list(self) -> list[_FakeTask]:
+        return list(self.items)
+
+    def create_from_data(self, spec: dict, resources: list[str], **kwargs) -> _FakeTask:
+        self.created.append({"spec": spec, "resources": resources})
+        task = _FakeTask(len(self.items) + 1, spec["name"], 6)
+        self.items.append(task)
+        return task
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        self.tasks = _FakeTasks()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+def _pre_annotation(tmp_path: Path) -> Path:
+    pre = tmp_path / "pre"
+    save_annotation(ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=f, track_id=1, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER) for f in (1, 2, 3)]),
+        pre / "c1")
+    return pre
+
+
+def test_cvat_upload_creates_the_task_with_video_labels_and_annotations(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "upload", "c1", "--source", str(_pre_annotation(tmp_path))], client_factory=lambda: client)
+    assert code == 0
+    (created,) = client.tasks.created
+    assert created["spec"]["name"] == "c1"
+    assert {label["name"] for label in created["spec"]["labels"]} >= {"player", "court"}
+    assert created["resources"] == [str(tmp_path / "bench" / "clips" / "c1.mp4")]
+    assert 'label="player"' in (client.tasks.items[0].xml or "")
+
+
+def test_cvat_upload_never_overwrites_a_task_that_has_annotations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Re-uploading the SAM draft must not wipe a person's corrections."""
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    args = ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+            "upload", "c1", "--source", str(_pre_annotation(tmp_path))]
+    assert script.main(args, client_factory=lambda: client) == 0
+    client.tasks.items[0].xml = client.tasks.items[0].xml.replace('xtl="10.0"', 'xtl="99.0"')  # "corrected"
+    corrected = client.tasks.items[0].xml
+
+    assert script.main(args, client_factory=lambda: client) == 1
+    assert client.tasks.items[0].xml == corrected
+    assert len(client.tasks.created) == 1
+    assert "--force" in capsys.readouterr().out
+    assert script.main([*args, "--force"], client_factory=lambda: client) == 0
+    assert client.tasks.items[0].xml != corrected
+
+
+def test_cvat_download_imports_the_task_into_the_bench(tmp_path: Path) -> None:
+    script = _load("cvat_bench")
+    client = _FakeClient()
+    bench_dir = tmp_path / "bench"
+    common = ["--bench-dir", str(bench_dir), "--manifest", str(_manifest(tmp_path))]
+    script.main([*common, "upload", "c1", "--source", str(_pre_annotation(tmp_path))], client_factory=lambda: client)
+
+    assert script.main([*common, "download", "c1"], client_factory=lambda: client) == 0
+    annotation = load_annotation(bench_dir / "annotations" / "c1", clip_id="c1", n_frames=6)
+    assert [b.frame for b in annotation.boxes] == [1, 2, 3]
+
+
+def test_cvat_download_without_a_task_fails_with_a_clear_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("cvat_bench")
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "download", "c1"], client_factory=_FakeClient)
+    assert code == 1
+    assert "c1" in capsys.readouterr().out
+
+
+def test_cvat_client_requires_the_env_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = _load("cvat_bench")
+    for name in ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit, match="CVAT_USER"):
+        script.cvat_client_from_env()

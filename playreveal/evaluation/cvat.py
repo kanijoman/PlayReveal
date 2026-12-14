@@ -1,8 +1,12 @@
 """Bridge between bench annotations and CVAT ("CVAT for video 1.1" XML).
 
-Export: every bench box becomes a CVAT keyframe (frames are 0-based in CVAT),
-with an outside="1" box where a track pauses or ends; court keypoints become
-one "court" skeleton track whose nodes are the landmark ids.
+Export: bench boxes become CVAT keyframes (frames are 0-based in CVAT), with an
+outside="1" box where a track pauses or ends; with a keyframe tolerance only the
+keyframes needed to rebuild every box by linear interpolation within that many
+pixels are kept (Ramer-Douglas-Peucker per continuous run; run ends and changes
+of visibility always stay), so a person corrects a track by moving a few
+keyframes. Court keypoints become one "court" skeleton track whose nodes are the
+landmark ids.
 Import: boxes between keyframes are interpolated linearly, as CVAT does, and a
 track without a closing outside box lasts until the last frame; only keyframe
 skeleton nodes count as court keypoints (interpolated nodes are not ground truth).
@@ -14,6 +18,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from typing import Any
+
+import numpy as np
 
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
@@ -72,16 +78,54 @@ def _box_element(track: ET.Element, box: AnnotatedBox, *, outside: bool, attrs: 
             ET.SubElement(el, "attribute", {"name": name}).text = getattr(attrs, name) or ""
 
 
+def _runs(boxes: list[AnnotatedBox]) -> Iterator[list[AnnotatedBox]]:
+    """Maximal runs of consecutive frames."""
+    run: list[AnnotatedBox] = []
+    for box in boxes:
+        if run and box.frame != run[-1].frame + 1:
+            yield run
+            run = []
+        run.append(box)
+    if run:
+        yield run
+
+
+def _rdp_keep(xyxy: np.ndarray, tolerance: float) -> set[int]:
+    """Indices whose boxes rebuild the run by linear interpolation within *tolerance* px."""
+    keep = {0, len(xyxy) - 1}
+    stack = [(0, len(xyxy) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        t = (np.arange(i + 1, j) - i)[:, None] / (j - i)
+        error = np.abs(xyxy[i + 1:j] - (xyxy[i] + t * (xyxy[j] - xyxy[i]))).max(axis=1)
+        k = int(error.argmax())
+        if error[k] > tolerance:
+            keep.add(i + 1 + k)
+            stack += [(i, i + 1 + k), (i + 1 + k, j)]
+    return keep
+
+
+def _keyframe_indices(run: list[AnnotatedBox], tolerance: float) -> list[int]:
+    if tolerance <= 0:
+        return list(range(len(run)))
+    xyxy = np.array([(b.x, b.y, b.x + b.w, b.y + b.h) for b in run], dtype=float)
+    changes = {i for i in range(1, len(run)) if run[i].visibility != run[i - 1].visibility}
+    return sorted(_rdp_keep(xyxy, tolerance) | changes)
+
+
 def _export_track(root: ET.Element, track_id: int, boxes: list[AnnotatedBox],
-                  attrs: TrackAttributes | None, n_frames: int) -> None:
+                  attrs: TrackAttributes | None, n_frames: int, tolerance: float) -> None:
     label = _LABEL_BY_CLASS[boxes[0].cls]
     track = ET.SubElement(root, "track", {"id": str(track_id), "label": label, "source": "auto"})
     attrs = (attrs or TrackAttributes()) if label in _PEOPLE_LABELS else None
-    for box, nxt in zip(boxes, [*boxes[1:], None], strict=True):
-        _box_element(track, box, outside=False, attrs=attrs)
-        gap_or_end = nxt.frame > box.frame + 1 if nxt else box.frame < n_frames
-        if gap_or_end:
-            _box_element(track, box.model_copy(update={"frame": box.frame + 1}), outside=True, attrs=attrs)
+    for run in _runs(boxes):
+        for i in _keyframe_indices(run, tolerance):
+            _box_element(track, run[i], outside=False, attrs=attrs)
+        last = run[-1]
+        if last.frame < n_frames:
+            _box_element(track, last.model_copy(update={"frame": last.frame + 1}), outside=True, attrs=attrs)
 
 
 def _export_court(root: ET.Element, keypoints: dict[int, dict[str, tuple[float, float]]]) -> None:
@@ -96,7 +140,8 @@ def _export_court(root: ET.Element, keypoints: dict[int, dict[str, tuple[float, 
                 "points": f"{point[0]!r},{point[1]!r}" if point else "0,0"})
 
 
-def annotation_to_cvat_xml(annotation: ClipAnnotation, *, n_frames: int, width: int, height: int) -> str:
+def annotation_to_cvat_xml(annotation: ClipAnnotation, *, n_frames: int, width: int, height: int,
+                           keyframe_tolerance_px: float = 0.0) -> str:
     root = ET.Element("annotations")
     ET.SubElement(root, "version").text = "1.1"
     task = ET.SubElement(ET.SubElement(root, "meta"), "task")
@@ -109,7 +154,7 @@ def annotation_to_cvat_xml(annotation: ClipAnnotation, *, n_frames: int, width: 
     for box in annotation.boxes:
         by_track.setdefault(box.track_id, []).append(box)
     for track_id, boxes in by_track.items():
-        _export_track(root, track_id, boxes, annotation.tracks.get(track_id), n_frames)
+        _export_track(root, track_id, boxes, annotation.tracks.get(track_id), n_frames, keyframe_tolerance_px)
     if annotation.keypoints:
         _export_court(root, annotation.keypoints)
     return ET.tostring(root, encoding="unicode")

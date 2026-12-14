@@ -58,7 +58,8 @@ def _preannotate_clip(clip: BenchClip, args: argparse.Namespace, runner: Runner,
     target = args.out / clip.id
     save_annotation(annotation, target)
     (target / CVAT_FILE).write_text(
-        annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height),
+        annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height,
+                               keyframe_tolerance_px=pre.cvat_keyframe_tolerance_px),
         encoding="utf-8",
     )
     n_tracks = len({b.track_id for b in annotation.boxes})

@@ -44,6 +44,10 @@ dev = [
   "types-aiofiles>=23.2",
   "pandas-stubs>=2.0",
 ]
+# Bench annotation with a local CVAT server (scripts/cvat_bench.py upload/download)
+annotation = [
+  "cvat-sdk>=2.85,<3",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["playreveal"]
