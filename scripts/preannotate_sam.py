@@ -43,25 +43,39 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _counted(frames: Iterator[SamFrame], seen: list[int]) -> Iterator[SamFrame]:
+    for frame in frames:
+        seen.append(frame.frame_idx)
+        yield frame
+
+
+def _run_sam(clip: BenchClip, args: argparse.Namespace, runner: Runner, pre: PreannotationConfig) -> list:
+    """Bench boxes of a whole clip; an incomplete run (video stops early) is an error."""
+    seen: list[int] = []
+    frames = tqdm(_counted(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
+                                  model_id=pre.sam_model_id, device=args.device,
+                                  chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
+                                  max_objects=pre.max_objects, vram_fraction=pre.vram_fraction), seen),
+                  total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
+    prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}
+    boxes = sam_frames_to_boxes(frames, prompt_classes)
+    if seen != list(range(clip.frames)):
+        raise RuntimeError(f"SAM processed {len(seen)} of {clip.frames} frames")
+    max_side = {TrackClass[name]: frac for name, frac in pre.max_side_frac.items()}
+    return drop_oversized(boxes, max_side, frame_height=clip.height)
+
+
 def _preannotate_clip(clip: BenchClip, args: argparse.Namespace, runner: Runner,
                       pre: PreannotationConfig) -> None:
-    prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}
     start = time.perf_counter()
-    frames = tqdm(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
-                         model_id=pre.sam_model_id, device=args.device,
-                         chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
-                         max_objects=pre.max_objects, vram_fraction=pre.vram_fraction),
-                  total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
-    max_side = {TrackClass[name]: frac for name, frac in pre.max_side_frac.items()}
-    boxes = drop_oversized(sam_frames_to_boxes(frames, prompt_classes), max_side, frame_height=clip.height)
-    annotation = ClipAnnotation(clip_id=clip.id, boxes=boxes)
+    annotation = ClipAnnotation(clip_id=clip.id, boxes=_run_sam(clip, args, runner, pre))
     target = args.out / clip.id
     save_annotation(annotation, target)
-    (target / CVAT_FILE).write_text(
-        annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height,
-                               keyframe_tolerance_px=pre.cvat_keyframe_tolerance_px),
-        encoding="utf-8",
-    )
+    xml = annotation_to_cvat_xml(annotation, n_frames=clip.frames, width=clip.width, height=clip.height,
+                                 keyframe_tolerance_px=pre.cvat_keyframe_tolerance_px)
+    partial = target / f"{CVAT_FILE}.part"
+    partial.write_text(xml, encoding="utf-8")
+    partial.replace(target / CVAT_FILE)  # cvat.xml marks the clip done: publish it whole
     n_tracks = len({b.track_id for b in annotation.boxes})
     print(f"{clip.id}: {n_tracks} tracks, {len(annotation.boxes)} cajas, "
           f"{time.perf_counter() - start:.0f} s", flush=True)
@@ -82,6 +96,7 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
         if (args.out / clip.id / CVAT_FILE).is_file() and not args.force:
             print(f"{clip.id}: ya pre-anotado, se salta (--force para repetir)", flush=True)
             continue
+        (args.out / clip.id / CVAT_FILE).unlink(missing_ok=True)  # --force: no stale marker on failure
         try:
             _preannotate_clip(clip, args, runner, pre)
         except Exception as exc:  # noqa: BLE001 - report and go on with the next clip

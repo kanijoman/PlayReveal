@@ -168,11 +168,25 @@ class TestKeyframeSimplification:
         boxes = [_box(1), _box(2), _box(3).model_copy(update={"visibility": 0.0}), _box(4).model_copy(
             update={"visibility": 0.0}), _box(7), _box(8)]
         xml = self._export(boxes, tolerance=5.0)
-        # run ends stay keyframes (CVAT holds the last keyframe until "outside")
-        assert _keyframes(xml) == [(0, "0"), (2, "0"), (3, "0"), (4, "1"), (6, "0"), (7, "0"), (8, "1")]
+        # run ends and both sides of a visibility change stay keyframes
+        assert _keyframes(xml) == [(0, "0"), (1, "0"), (2, "0"), (3, "0"), (4, "1"), (6, "0"), (7, "0"), (8, "1")]
         back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
         assert [(b.frame, b.visibility) for b in back.boxes] == [(b.frame, b.visibility) for b in boxes]
 
     def test_zero_tolerance_keeps_every_box_as_a_keyframe(self) -> None:
         boxes = [_box(f, x=10.0 + 2 * f) for f in range(1, 6)]
         assert len(_keyframes(self._export(boxes, tolerance=0.0))) == 6
+
+
+class TestForcedKeyframeToleranceRegression:
+    """A visibility change used to be added after RDP, splitting an already validated
+    chord: x = (0, 0, 4, 3) with the change at index 1 rebuilt frame 3 at 1.5 instead of 4
+    (2.5 px > 2 px). Fix: RDP runs within each sub-run between visibility changes."""
+
+    def test_interpolation_error_stays_within_tolerance(self) -> None:
+        boxes = [_box(f, x=x) for f, x in enumerate((0.0, 0.0, 4.0, 3.0), start=1)]
+        boxes = [boxes[0]] + [b.model_copy(update={"visibility": 0.0}) for b in boxes[1:]]
+        xml = annotation_to_cvat_xml(ClipAnnotation(clip_id="c1", boxes=boxes), n_frames=_N_FRAMES,
+                                     width=1280, height=720, keyframe_tolerance_px=2.0)
+        back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
+        assert max(abs(a.x - b.x) for a, b in zip(back.boxes, boxes, strict=True)) <= 2.0

@@ -21,7 +21,8 @@ _PROMPTS = {"basketball player": TrackClass.PLAYER, "basketball": TrackClass.BAL
 def _frame(idx: int, ids: list[int], boxes: list[tuple[float, float, float, float]],
            prompt_to_obj_ids: dict[str, list[int]] | None = None) -> SamFrame:
     return SamFrame(frame_idx=idx, object_ids=ids, boxes_xyxy=boxes,
-                    prompt_to_obj_ids=prompt_to_obj_ids or {"basketball player": [1], "basketball": [2]})
+                    prompt_to_obj_ids=({"basketball player": [1], "basketball": [2]}
+                                       if prompt_to_obj_ids is None else prompt_to_obj_ids))
 
 
 def test_boxes_use_one_based_frames_xywh_and_the_prompt_class() -> None:
@@ -141,3 +142,16 @@ def test_oversized_boxes_of_a_capped_class_are_dropped() -> None:
 def test_drop_oversized_without_caps_keeps_everything() -> None:
     boxes = [_box(1, TrackClass.BALL, 500)]
     assert drop_oversized(boxes, {}, frame_height=1080) == boxes
+
+
+class TestStitchThresholdBeforeAssignmentRegression:
+    """The assignment maximised the IoU sum over all pairs and only then dropped those
+    under the threshold: two sub-threshold pairs (0.49 + 0.49) beat one valid pair (0.6)
+    and the object got a new id. Fix: sub-threshold weights are zeroed first."""
+
+    def test_the_valid_match_wins(self) -> None:
+        prev = [_frame(0, [1, 2], [(40, 0, 140, 100), (106, 0, 185.4, 100)], {_P: [1, 2]})]
+        nxt = [_frame(0, [5, 6], [(65, 0, 165, 100), (6, 0, 106, 100)], {_P: [5, 6]}),
+               _frame(1, [5, 6], [(65, 0, 165, 100), (6, 0, 106, 100)], {_P: [5, 6]})]
+        out = list(stitch_chunks([_chunk(0, prev), _chunk(0, nxt)], iou_threshold=0.5))
+        assert out[1].object_ids[0] == out[0].object_ids[0]  # local 5 continues global 1

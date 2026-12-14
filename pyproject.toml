@@ -24,7 +24,8 @@ dependencies = [
   "scikit-learn>=1.5",
   # Hungarian matching (SAM chunk stitching); also a scikit-learn dependency
   "scipy>=1.11",
-  "transformers>=4.40",
+  # Sam3VideoModel/Sam3VideoProcessor (bench pre-annotation) need Transformers 5
+  "transformers>=5.0,<6",
   "pillow>=10.0",
   # progress of long runs (bench scripts, pre-annotation)
   "tqdm>=4.66",

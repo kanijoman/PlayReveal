@@ -100,6 +100,7 @@ def _match_boundary(prev: SamFrame, first: SamFrame, iou_threshold: float) -> di
         for j, (glob, prev_box) in enumerate(zip(prev.object_ids, prev.boxes_xyxy, strict=True)):
             if first_prompt.get(local) == prev_prompt.get(glob):
                 iou[i, j] = _iou(box, prev_box)
+    iou[iou < iou_threshold] = 0.0  # sub-threshold pairs must not outweigh a valid one
     rows, cols = linear_sum_assignment(iou, maximize=True)
     return {first.object_ids[i]: prev.object_ids[j]
             for i, j in zip(rows, cols, strict=True) if iou[i, j] >= iou_threshold}

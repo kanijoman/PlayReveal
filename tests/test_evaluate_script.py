@@ -105,6 +105,7 @@ def test_report_groups_by_game_and_lists_skipped_clips(
     assert "g2-c1: sin predicciones" in report
     assert "g2-c2: sin anotar" in report
     assert "## Partido g2" not in report
+    assert "3/3" in capsys.readouterr().err  # progress over the manifest's clips
 
 
 def test_no_clip_evaluated_fails(tmp_path: Path) -> None:

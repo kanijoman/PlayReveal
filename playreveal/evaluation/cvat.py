@@ -111,8 +111,12 @@ def _keyframe_indices(run: list[AnnotatedBox], tolerance: float) -> list[int]:
     if tolerance <= 0:
         return list(range(len(run)))
     xyxy = np.array([(b.x, b.y, b.x + b.w, b.y + b.h) for b in run], dtype=float)
-    changes = {i for i in range(1, len(run)) if run[i].visibility != run[i - 1].visibility}
-    return sorted(_rdp_keep(xyxy, tolerance) | changes)
+    # Each visibility change starts a sub-run: RDP within it keeps every chord validated.
+    cuts = [0, *(i for i in range(1, len(run)) if run[i].visibility != run[i - 1].visibility), len(run)]
+    keep: set[int] = set()
+    for start, end in zip(cuts, cuts[1:], strict=False):
+        keep |= {start + k for k in _rdp_keep(xyxy[start:end], tolerance)}
+    return sorted(keep)
 
 
 def _export_track(root: ET.Element, track_id: int, boxes: list[AnnotatedBox],

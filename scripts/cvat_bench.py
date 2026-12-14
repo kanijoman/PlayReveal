@@ -28,7 +28,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
-from playreveal.evaluation.annotations import load_annotation, save_annotation  # noqa: E402
+from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.cvat import (  # noqa: E402
     annotation_to_cvat_xml,
@@ -94,16 +94,26 @@ def _export(clip: BenchClip, args: argparse.Namespace) -> int:
     return 0
 
 
+_MANUAL_PARTS = ("segments", "events", "clock")  # edited by hand, never in CVAT
+
+
+def _manual_parts(target: Path) -> dict[str, Any]:
+    """Hand-edited JSON parts already in the bench (kept by every import)."""
+    return {name: json.loads((target / f"{name}.json").read_text(encoding="utf-8"))
+            for name in _MANUAL_PARTS if (target / f"{name}.json").is_file()}
+
+
 def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     imported = cvat_xml_to_annotation(_read_export(args.export_file), clip_id=clip.id, n_frames=clip.frames)
     target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
-    if (target / "tracks.txt").is_file():
-        current = load_annotation(target, clip_id=clip.id, n_frames=clip.frames)
-        imported = current.model_copy(update={
-            "boxes": imported.boxes, "tracks": imported.tracks, "keypoints": imported.keypoints})
-    save_annotation(imported, target)
+    merged = ClipAnnotation.model_validate({
+        **imported.model_dump(), **_manual_parts(target), "clip_id": clip.id})
+    if merged.max_frame() > clip.frames:  # checked before any bench file is overwritten
+        raise ValueError(f"{clip.id}: annotation reaches frame {merged.max_frame()} "
+                         f"but the clip has {clip.frames} frames")
+    save_annotation(merged, target)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
-    print(f"{clip.id}: {len(imported.boxes)} cajas, {len(imported.keypoints)} frames con keypoints")
+    print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
     return 0
 
 
