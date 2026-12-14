@@ -8,6 +8,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - Comparativa de detección y seguimiento -> candidatos A/B/C y criterio.
 - Licencias -> qué se puede usar en el producto y qué solo para experimentar.
 - Hardware -> GPU de desarrollo y presupuesto de memoria.
+- Rendimiento -> palancas, artefactos de inferencia y perfilado.
 
 ## Estado actual por etapa
 **Detección** (`playreveal/detection/detector.py`)
@@ -79,3 +80,12 @@ Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue s
 
 ## Hardware
 Desarrollo en una RTX 5070 Laptop (Blackwell, sm_120, 8 GB): PyTorch ≥ 2.7 con CUDA ≥ 12.8 (instalación en [OPERATIONS.md](OPERATIONS.md)). Presupuesto orientativo: el pipeline completo debe caber en 8 GB a la vez o por etapas secuenciales (una etapa, un modelo en memoria).
+
+## Rendimiento
+Lenguaje único Python (DECISIONS). El tiempo se gana, por orden de impacto esperado:
+- **Inferencia optimizada** (#60): lotes de frames, FP16 y motores ONNX Runtime/TensorRT exportados desde el modelo de PyTorch. El motor es un artefacto versionado (manifiesto y suma de control), regenerado al cambiar el modelo y validado por un test de equivalencia (salidas dentro de una tolerancia sobre clips del banco); sin motor, se usa PyTorch.
+- **Decodificación por GPU** (#59): NVDEC con los frames y el preprocesado en la GPU, en lugar de OpenCV en CPU.
+- **Etapas solapadas** (#61): colas acotadas entre decodificación, inferencia y postprocesado, con orden de frames garantizado.
+- **Datos en columnas**: Arrow/Parquet y numpy vectorizado en vez de un objeto Python por detección.
+- **Algoritmo**: solo planos de juego en directo; detección a menos fps con interpolación del tracker.
+- **Perfilado** (#62): tiempo por etapa, uso de GPU, memoria pico y parte del tiempo en código Python, sobre un partido de 40 min, con un objetivo fijado antes de medir (propuesto: menos que la duración del partido). Una pérdida grande atribuible a Python reabre la decisión de lenguaje.
