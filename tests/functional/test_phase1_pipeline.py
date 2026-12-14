@@ -94,6 +94,57 @@ class TestPhase1PipelineEndToEnd:
         assert len(result.errors) > 0
 
 
+class TestPipelineEffectiveFpsRegression:
+    """Regression #23: the pipeline mixed three different frame rates.
+
+    Symptom: with a 25 fps video and target_fps=10 the reader yields every 2nd
+    frame (12.5 fps), but the tracker assumed 25, the signal derivator 10 and the
+    ball interpolation and timeline 25, so speeds and gaps were wrong.
+    Fix: one effective fps (VideoReader.effective_fps) feeds every consumer.
+    """
+
+    def test_every_consumer_uses_the_effective_fps(self, sample_config, tmp_path) -> None:
+        import supervision as sv
+
+        from playreveal.pipeline import phase1
+        from playreveal.signals.derivator import SignalDerivator
+
+        video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
+        cfg = sample_config.model_copy(update={"target_fps": 10.0})
+
+        mock_result = MagicMock()
+        mock_result.boxes = None
+        mock_model = MagicMock()
+        mock_model.predict.return_value = [mock_result]
+
+        with (
+            patch("ultralytics.YOLO", return_value=mock_model),
+            patch(
+                "playreveal.tracking.tracker.sv.ByteTrack", MagicMock(side_effect=sv.ByteTrack)
+            ) as byte_track,
+            patch.object(
+                phase1, "SignalDerivator", MagicMock(side_effect=SignalDerivator)
+            ) as derivator,
+            patch.object(
+                phase1,
+                "interpolate_ball_positions",
+                MagicMock(side_effect=phase1.interpolate_ball_positions),
+            ) as interpolate,
+        ):
+            result = Phase1Pipeline(config=cfg).run(video_path)
+
+        assert result.success is True, result.errors
+        assert byte_track.call_args.kwargs["frame_rate"] == 12.5
+        assert derivator.call_args.kwargs["fps"] == 12.5
+        assert interpolate.call_args.kwargs["fps"] == 12.5
+
+        import json
+
+        timeline = json.loads(result.timeline_path.read_text())
+        assert timeline["fps"] == 12.5
+        assert timeline["total_frames"] == 25
+
+
 class TestBallDetectionBypassesTracker:
     """Regression: BALL detections were dropped by ByteTrack (min_hits threshold).
 

@@ -15,7 +15,7 @@ Formatos que produce y consume PlayReveal: la línea temporal actual, el modelo 
 - Una posición sin calibración es `(0.0, 0.0)` y todo registro cuenta como dentro de pista: no confundir con una posición real.
 
 ## Línea temporal actual (`timeline.json` y CSV)
-`GameTimeline` (`playreveal/export/models.py`): `video_path`, `processed_at` (UTC), `fps`, `total_frames`, `records[]`, `proximity_records[]`.
+`GameTimeline` (`playreveal/export/models.py`): `video_path`, `processed_at` (UTC), `fps`, `total_frames`, `records[]`, `proximity_records[]`. `fps` y `total_frames` son los del flujo **procesado** (remuestreado a `target_fps`), igual que `frame_idx`: el tiempo de un registro es `frame_idx / fps`, no el del vídeo original.
 - `EnrichedTrackRecord`: `track_id` (−1 = balón inyectado), `frame_idx`, `timestamp_ms`, `bbox` (píxeles del frame original), `court_pos`, `confidence` (0,5 en registros de balón interpolados), `track_state`, `detection_class` (`PLAYER`/`BALL`), `velocity_ms`, `acceleration_ms2`, `heading_deg`, `is_stationary`, `is_in_court`.
 - `ProximityRecord`: `track_id_a`, `track_id_b`, `frame_idx`, `timestamp_ms`, `distance_m` (pares a ≤ `proximity_max_distance_m`).
 - CSV: una fila por registro con `court_x_m`, `court_y_m` y los campos escalares.

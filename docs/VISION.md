@@ -18,7 +18,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - `RoboflowPlayerDetector`: alternativa por API serverless (necesita red y `ROBOFLOW_API_KEY`).
 
 **Tracking** (`playreveal/tracking/tracker.py`)
-- ByteTrack de supervision: `track_activation_threshold = 0.45`, `lost_track_buffer = 60`, `minimum_matching_threshold = 0.4`, `frame_rate = 25` fijo (bug abierto: debe ser el fps real). Solo IoU, sin apariencia (sin ReID).
+- ByteTrack de supervision: `track_activation_threshold = 0.45`, `lost_track_buffer = 60`, `minimum_matching_threshold = 0.4`, `frame_rate` = fps efectivo del flujo procesado (`VideoReader.effective_fps`). Solo IoU, sin apariencia (sin ReID).
 - Medido en LF2 (157 frames, 10/04/2026): cambios de ID 191 → 45 tras el ajuste.
 
 **Balón** (`playreveal/pipeline/phase1.py`)

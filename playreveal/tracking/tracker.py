@@ -21,6 +21,8 @@ class TrackerConfig:
     min_hits: int = 3
     iou_threshold: float = 0.4
     track_activation_threshold: float = 0.45
+    # fps of the stream fed to update(); ByteTrack scales lost_track_buffer by it.
+    frame_rate: float = 25.0
 
 
 class MultiObjectTracker:
@@ -28,26 +30,24 @@ class MultiObjectTracker:
 
     def __init__(self, config: TrackerConfig = TrackerConfig()) -> None:
         self._config = config
-        self._tracker = sv.ByteTrack(
-            track_activation_threshold=config.track_activation_threshold,
-            lost_track_buffer=config.max_age,
-            minimum_matching_threshold=config.iou_threshold,
-            frame_rate=25,
-        )
+        self._tracker = self._new_byte_track()
         # Maps track_id → DetectionClass — preserved across frames for consistency.
         self._class_registry: dict[int, DetectionClass] = {}
         self._hits: dict[int, int] = {}
 
     def reset(self) -> None:
         """Reset tracker state. Call at the start of each new video."""
-        self._tracker = sv.ByteTrack(
+        self._tracker = self._new_byte_track()
+        self._class_registry.clear()
+        self._hits.clear()
+
+    def _new_byte_track(self) -> sv.ByteTrack:
+        return sv.ByteTrack(
             track_activation_threshold=self._config.track_activation_threshold,
             lost_track_buffer=self._config.max_age,
             minimum_matching_threshold=self._config.iou_threshold,
-            frame_rate=25,
+            frame_rate=self._config.frame_rate,
         )
-        self._class_registry.clear()
-        self._hits.clear()
 
     def update(self, batch: DetectionBatch) -> TrackFrame:
         """Feed a detection batch and get back a TrackFrame."""

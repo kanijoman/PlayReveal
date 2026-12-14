@@ -6,6 +6,7 @@ No detection, tracking, or business logic.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,6 +62,16 @@ class VideoReader:
         if self._metadata is None:
             self._metadata = self._read_metadata()
         return self._metadata
+
+    @property
+    def effective_fps(self) -> float:
+        """Frame rate of the yielded (resampled) stream: source fps / step."""
+        return self.metadata.fps / self._step()
+
+    @property
+    def effective_total_frames(self) -> int:
+        """Number of frames frames() yields, from the container's frame count."""
+        return math.ceil(self.metadata.total_frames / self._step())
 
     def _read_metadata(self) -> VideoMetadata:
         cap = cv2.VideoCapture(str(self._path))

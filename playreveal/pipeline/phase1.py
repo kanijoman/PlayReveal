@@ -194,7 +194,10 @@ class Phase1Pipeline:
 
         records: list[EnrichedTrackRecord] = []
         proximity_records: list[ProximityRecord] = []
-        total_frames = reader.metadata.total_frames
+        # Frame indices count the resampled stream: every fps-dependent consumer
+        # must use the effective fps and frame count, never the source ones.
+        fps = reader.effective_fps
+        total_frames = reader.effective_total_frames
 
         for frame in reader.frames():
             processed = preprocessor.process(frame)
@@ -287,13 +290,13 @@ class Phase1Pipeline:
 
         _cb(82.0, "Calculando señales")
 
-        records = interpolate_ball_positions(records, fps=reader.metadata.fps)
+        records = interpolate_ball_positions(records, fps=fps)
         records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
 
         timeline = GameTimeline(
             video_path=str(video_path),
             processed_at=datetime.now(UTC),
-            fps=reader.metadata.fps,
+            fps=fps,
             total_frames=total_frames,
             records=records,
             proximity_records=proximity_records,
@@ -356,10 +359,11 @@ class Phase1Pipeline:
                 min_hits=cfg.tracker_min_hits,
                 iou_threshold=cfg.tracker_iou_threshold,
                 track_activation_threshold=cfg.track_activation_threshold,
+                frame_rate=reader.effective_fps,
             )
         )
         derivator = SignalDerivator(
-            fps=cfg.target_fps,
+            fps=reader.effective_fps,
             stationary_threshold_ms=cfg.stationary_threshold_ms,
         )
         transformer = self._load_transformer(cfg, homography_matrix=homography_matrix)

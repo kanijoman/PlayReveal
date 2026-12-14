@@ -823,6 +823,8 @@ class TestHomographyInjectedIntoPipeline:
 
             MockVR.return_value.metadata.total_frames = 1
             MockVR.return_value.metadata.fps = 25.0
+            MockVR.return_value.effective_total_frames = 1
+            MockVR.return_value.effective_fps = 25.0
             MockVR.return_value.frames.return_value = iter([mock_frame])
             MockFP.return_value.process.return_value = MagicMock(source_frame=mock_frame)
             MockDet.return_value.detect.return_value = mock_batch

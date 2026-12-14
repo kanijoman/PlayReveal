@@ -102,7 +102,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 |---|---|
 | suponer una homografía válida para todo el vídeo | calibración por frame en emisión (VISION) |
 | proyectar el balón en vuelo con la homografía del suelo | solo vale con el balón en contacto o en mano (VISION, límite conocido) |
-| `frame_rate=25` o fps supuestos | fps reales del vídeo (`VideoMetadata.fps`) |
+| `frame_rate=25` o fps supuestos | fps efectivos del flujo procesado (`VideoReader.effective_fps`): `frame_idx` cuenta frames remuestreados |
 | reloj de FEB como tiempo transcurrido | es tiempo **restante** del periodo (DATA_FORMATS) |
 | medir un modelo con frames del partido de entrenamiento | separación por partido |
 | Python global | `.venv\Scripts\python.exe` |
