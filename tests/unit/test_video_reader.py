@@ -79,6 +79,52 @@ class TestVideoReader:
             VideoReader(path=Path("nonexistent_file.mp4"), target_fps=25.0)
 
 
+class TestVideoReaderEffectiveFpsRegression:
+    """Regression #23: consumers mixed the source fps with resampled frame indices.
+
+    Symptom: frame indices count the *resampled* stream, but the pipeline used the
+    source fps (or the requested target fps) to turn index gaps into seconds, so
+    velocities, interpolation and the timeline were off by the resampling step.
+    Fix: VideoReader exposes the fps and frame count of the stream it yields.
+    """
+
+    @pytest.mark.parametrize(
+        ("source_fps", "target_fps", "expected"),
+        [
+            (30.0, 5.0, 5.0),     # step 6
+            (30.0, 25.0, 30.0),   # target above source: every frame
+            (50.0, 25.0, 25.0),   # step 2
+            (25.0, 10.0, 12.5),   # round(2.5) == 2
+            (29.97, 30.0, 29.97), # NTSC, no resampling
+        ],
+    )
+    def test_effective_fps_matches_yielded_stream(
+        self, tmp_path: Path, source_fps: float, target_fps: float, expected: float
+    ) -> None:
+        fake_video = tmp_path / "fake.mp4"
+        fake_video.write_bytes(b"dummy")
+        cap_mock = _make_mock_cap(n_frames=60, source_fps=source_fps)
+
+        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+            reader = VideoReader(path=fake_video, target_fps=target_fps)
+            assert reader.effective_fps == pytest.approx(expected)
+
+    @pytest.mark.parametrize(("n_frames", "expected"), [(60, 10), (61, 11), (0, 0)])
+    def test_effective_total_frames_counts_yielded_frames(
+        self, tmp_path: Path, n_frames: int, expected: int
+    ) -> None:
+        fake_video = tmp_path / "fake.mp4"
+        fake_video.write_bytes(b"dummy")
+
+        with patch(
+            "playreveal.ingestion.video_reader.cv2.VideoCapture",
+            side_effect=lambda _p: _make_mock_cap(n_frames=n_frames, source_fps=30.0),
+        ):
+            reader = VideoReader(path=fake_video, target_fps=5.0)
+            assert reader.effective_total_frames == expected
+            assert len(list(reader.frames())) == expected
+
+
 class TestFramePreprocessor:
     """FramePreprocessor must resize frames and compute accurate scale factors."""
 

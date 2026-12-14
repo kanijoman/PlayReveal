@@ -19,7 +19,7 @@ from playreveal.db.session import SessionLocal
 
 # These module-level names are importable by tests for patching.
 # Actual heavy objects (cv2, sklearn, torch) are lazily imported inside functions.
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.detector import ModelLoadError, PlayerDetector, RoboflowPlayerDetector
 from playreveal.identification.color_extractor import JerseyColorExtractor
 from playreveal.identification.models import PlayerColorSample
 from playreveal.identification.team_clusterer import (
@@ -155,6 +155,7 @@ def _extract_colors_with_detection(
             confidence_threshold=cfg.confidence_threshold,
             device=cfg.device,
         )
+    detector.load()  # ModelLoadError must not degrade into pixel sampling
     preprocessor = FramePreprocessor(target_size=cfg.target_frame_size)
     extractor = JerseyColorExtractor(
         jersey_region_ratio=cfg.jersey_region_ratio,
@@ -313,6 +314,8 @@ def _run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config)
                 _g2.extraction_status = "CANCELLED"
                 session.commit()
             return
+        except ModelLoadError:
+            raise  # the outer handler marks the task as ERROR
         except Exception:
             logger.exception("Detection-based extraction failed for game %s", game_id)
             centers = [[0.0, 0.0, 0.0]] * cfg.n_team_clusters

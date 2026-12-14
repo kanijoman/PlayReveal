@@ -14,11 +14,11 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 **Detección** (`playreveal/detection/detector.py`)
 - YOLOv8 (Ultralytics) con carga perezosa: modelo principal (`PLAYREVEAL_MODEL_PATH`, COCO por defecto) y modelo de balón opcional (`PLAYREVEAL_BALL_MODEL_PATH`), del que solo se toman las detecciones `BALL`.
 - Mapeo de clases por nombre (`player`/`person`/`referee` → `PLAYER`; `ball` → `BALL`); fallback COCO 0/32. Árbitros y jugadores no se distinguen.
-- `confidence_threshold = 0.45`. Un fallo de inferencia devuelve un lote vacío (nunca rompe el pipeline).
+- `confidence_threshold = 0.45`. Los modelos se cargan antes del primer frame (`PlayerDetector.load()`): unos pesos ausentes o corruptos paran el análisis con `ModelLoadError`. Un fallo de inferencia en un frame devuelve un lote vacío (no rompe el pipeline).
 - `RoboflowPlayerDetector`: alternativa por API serverless (necesita red y `ROBOFLOW_API_KEY`).
 
 **Tracking** (`playreveal/tracking/tracker.py`)
-- ByteTrack de supervision: `track_activation_threshold = 0.45`, `lost_track_buffer = 60`, `minimum_matching_threshold = 0.4`, `frame_rate = 25` fijo (bug abierto: debe ser el fps real). Solo IoU, sin apariencia (sin ReID).
+- ByteTrack de supervision: `track_activation_threshold = 0.45`, `lost_track_buffer = 60`, `minimum_matching_threshold = 0.4`, `frame_rate` = fps efectivo del flujo procesado (`VideoReader.effective_fps`). Solo IoU, sin apariencia (sin ReID).
 - Medido en LF2 (157 frames, 10/04/2026): cambios de ID 191 → 45 tras el ajuste.
 
 **Balón** (`playreveal/pipeline/phase1.py`)

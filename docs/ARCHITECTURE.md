@@ -18,7 +18,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 ## Paquetes `playreveal/`
 | Paquete | Responsabilidad | Ficheros clave |
 |---|---|---|
-| `playreveal/ingestion` | lectura del vídeo con muestreo a `target_fps` y redimensionado | `video_reader.py`, `preprocessor.py` |
+| `playreveal/ingestion` | lectura del vídeo con muestreo a `target_fps` (`effective_fps` y `effective_total_frames` describen el flujo que se procesa) y redimensionado | `video_reader.py`, `preprocessor.py` |
 | `playreveal/detection` | inferencia YOLO (modelo principal + modelo de balón opcional) o Roboflow serverless; mapeo de clases por nombre | `detector.py`, `models.py` |
 | `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `models.py` |
 | `playreveal/court` | modelo de cancha FIBA (28 × 15 m, origen esquina inferior izquierda), homografía desde puntos de control, transformación píxel → metros | `models.py`, `homography.py`, `coordinates.py` |

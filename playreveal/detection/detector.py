@@ -1,9 +1,10 @@
 """YOLOv8 player/ball detector wrapper.
 
 Single responsibility: run inference and return a DetectionBatch.
-The YOLO model is loaded lazily on first call to avoid import-time GPU cost.
-On inference failure the method logs a warning and returns an empty batch —
-the pipeline must continue even with degraded frames.
+Models are loaded by load() (eagerly, before the first frame) so that missing
+or corrupt weights fail the run with ModelLoadError instead of an empty analysis.
+On a per-frame inference failure detect() logs a warning and returns an empty
+batch — the pipeline must continue even with degraded frames.
 
 Class mapping is inferred automatically from the model's `names` dict:
   Any class name containing "player", "person", or "referee" → PLAYER
@@ -16,6 +17,7 @@ Falls back to COCO IDs (0=person, 32=sports ball) for generic models.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -41,6 +43,14 @@ _PLAYER_KEYWORDS = ("player", "person", "referee", "jugador", "arbitro")
 _BALL_KEYWORDS = ("ball", "basketball", "balon", "balón")
 
 
+class ModelLoadError(RuntimeError):
+    """Raised when a detection model cannot be loaded (missing or corrupt weights)."""
+
+    def __init__(self, path: Path, cause: BaseException) -> None:
+        super().__init__(f"Cannot load detection model '{path}': {cause}")
+        self.path = path
+
+
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
     """Build YOLO class-id → DetectionClass map from model class names."""
     result: dict[int, DetectionClass] = {}
@@ -56,9 +66,9 @@ def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
 class PlayerDetector:
     """Wraps a YOLOv8 model for player and ball detection.
 
-    The underlying model is loaded on the first detect() call.
-    When *ball_model_path* is provided a second YOLO model is loaded lazily and
-    run in parallel; only BALL detections from it are merged into the batch.
+    Call load() before processing frames; detect() loads lazily as a fallback.
+    When *ball_model_path* is provided a second YOLO model is loaded and run on
+    each frame; only BALL detections from it are merged into the batch.
     """
 
     def __init__(
@@ -107,6 +117,13 @@ class PlayerDetector:
         else:
             self._ball_class_map = _COCO_CLASS_MAP
         return model
+
+    def load(self) -> None:
+        """Load every configured model now. Raises ModelLoadError naming the path."""
+        if self._model is None:
+            self._model = _load_or_raise(self._load_model, self._model_path)
+        if self._ball_model_path is not None and self._ball_model is None:
+            self._ball_model = _load_or_raise(self._load_ball_model, self._ball_model_path)
 
     @property
     def model(self) -> object:
@@ -193,6 +210,13 @@ class PlayerDetector:
         )
 
 
+def _load_or_raise(loader: Callable[[], object], path: Path) -> object:
+    try:
+        return loader()
+    except Exception as exc:  # noqa: BLE001 - any loader failure means unusable weights
+        raise ModelLoadError(path, exc) from exc
+
+
 _RF_PLAYER_KEYWORDS = {"player", "ref", "referee", "person"}
 _RF_BALL_KEYWORDS = {"ball", "basketball"}
 
@@ -226,6 +250,10 @@ class RoboflowPlayerDetector:
         self._api_key = api_key
         self._confidence_threshold = confidence_threshold
         self._client: object | None = None
+
+    def load(self) -> None:
+        """Create the API client now (no weights are loaded locally)."""
+        self._get_client()
 
     def _get_client(self) -> object:
         if self._client is None:

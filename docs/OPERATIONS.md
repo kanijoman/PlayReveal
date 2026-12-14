@@ -26,7 +26,7 @@ cd frontend; npm ci
 
 ## Pesos de modelos y datos
 - `*.pt`, `models/runs/`, `models/roboflow_dataset/`, `data/`, `outputs/` y `tests/fixtures/videos/` están ignorados por git.
-- El modelo de balón entrenado en abril (`models/basketball_ball.pt`) y su dataset **no se conservaron**: la fase 2 entrena desde cero. Sin pesos, `Phase1Config.model_path` (`models/basketball.pt`) no existe: cada inferencia falla y el detector devuelve lotes vacíos con un aviso por frame (hay un bug abierto para que falle al arrancar). Para probar sin pesos propios, `PLAYREVEAL_MODEL_PATH=yolov8n.pt` (COCO, lo descarga Ultralytics).
+- El modelo de balón entrenado en abril (`models/basketball_ball.pt`) y su dataset **no se conservaron**: la fase 2 entrena desde cero. Sin pesos, `Phase1Config.model_path` (`models/basketball.pt`) no existe: el análisis termina en `FAILED` y la extracción de colores en `ERROR`, con un `ModelLoadError` que nombra la ruta (los modelos se cargan antes del primer frame). Para probar sin pesos propios, `PLAYREVEAL_MODEL_PATH=yolov8n.pt` (COCO, lo descarga Ultralytics).
 - `scripts/download_models.py` descarga el dataset de Roboflow (`ROBOFLOW_*`) y afina YOLOv8n; se sustituirá por el flujo de RF-DETR de la fase 2 (pesos versionados con manifiesto y suma de control).
 - Vídeo de smoke: un clip corto en `tests/fixtures/videos/` (ver `make download-test-data`).
 

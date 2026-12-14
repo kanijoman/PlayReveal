@@ -221,3 +221,28 @@ class TestTrackerClassRegistry:
         assert f2.snapshots[0].detection_class == DetectionClass.PLAYER, (
             "Class must be preserved from registry across frames"
         )
+
+
+# ---------------------------------------------------------------------------
+# Frame rate (issue #23)
+# ---------------------------------------------------------------------------
+
+
+class TestTrackerFrameRateRegression:
+    """Regression #23: sv.ByteTrack always received frame_rate=25.
+
+    Symptom: ByteTrack scales lost_track_buffer by frame_rate / 30, so a stream
+    processed at 5 or 50 fps kept lost tracks for the wrong wall-clock time.
+    Fix: TrackerConfig carries the fps of the processed stream and the tracker
+    passes it to sv.ByteTrack on creation and on reset().
+    """
+
+    @pytest.mark.parametrize("fps", [5.0, 12.5, 29.97, 50.0])
+    def test_bytetrack_receives_configured_frame_rate(self, fps: float) -> None:
+        with patch("playreveal.tracking.tracker.sv.ByteTrack") as byte_track:
+            tracker = MultiObjectTracker(TrackerConfig(frame_rate=fps))
+            tracker.reset()
+
+        assert byte_track.call_count == 2
+        for call in byte_track.call_args_list:
+            assert call.kwargs["frame_rate"] == fps
