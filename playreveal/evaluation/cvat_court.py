@@ -1,7 +1,8 @@
 """Court skeleton draft applied to a CVAT track (plain dicts, as `Track.to_dict()` returns them).
 
 For every keyframe where the annotator placed at least 4 nodes, the missing nodes are added
-at their projected position (see `court_draft`). Nodes already placed are never moved; a node
+at their projected position (see `court_draft`), and nodes shown earlier that now project outside
+the image are closed with an `outside` shape. Nodes already placed are never moved; a node
 the annotator left `outside` is filled when it projects inside the image.
 """
 
@@ -22,6 +23,7 @@ class FrameDraft:
     placed: int
     added: int
     skipped: str | None = None
+    hidden: int = 0  # nodes shown before that fall outside the image here and were closed with `outside`
 
 
 def _shape_at(element: dict[str, Any], frame: int) -> dict[str, Any] | None:
@@ -40,6 +42,17 @@ def _put(element: dict[str, Any], frame: int, point: tuple[float, float]) -> Non
         element["frame"] = min(element["frame"], frame)
     else:
         shape.update(outside=False, occluded=False, points=[point[0], point[1]])
+
+
+def _close_if_visible(element: dict[str, Any], frame: int) -> bool:
+    """Add an `outside` shape at *frame* when the node would otherwise still show from before."""
+    earlier = [s for s in element["shapes"] if s["frame"] < frame]
+    if _shape_at(element, frame) is not None or not earlier or max(earlier, key=lambda s: s["frame"])["outside"]:
+        return False
+    last = max(earlier, key=lambda s: s["frame"])
+    element["shapes"] = sorted([*element["shapes"], {**_new_shape(frame, tuple(last["points"][:2])), "outside": True}],
+                               key=lambda s: s["frame"])
+    return True
 
 
 def _placed_at(by_name: dict[str, dict[str, Any]], frame: int) -> dict[str, tuple[float, float]]:
@@ -79,5 +92,6 @@ def draft_court_track(
                                  "source": drafted["source"], "attributes": [], "shapes": []}
                 drafted["elements"].append(by_name[name])
             _put(by_name[name], frame, point)
-        report.append(FrameDraft(frame, len(placed), len(completed)))
+        hidden = sum(_close_if_visible(e, frame) for n, e in by_name.items() if n not in placed and n not in completed)
+        report.append(FrameDraft(frame, len(placed), len(completed), hidden=hidden))
     return drafted, report

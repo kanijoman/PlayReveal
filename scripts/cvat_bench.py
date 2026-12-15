@@ -222,9 +222,9 @@ def _court_draft(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
     for track in tracks:
         drafted, report = draft_court_track(track, sublabels, width=clip.width, height=clip.height)
         for r in report:
-            note = r.skipped or f"+{r.added} nodos propuestos"
+            note = r.skipped or f"+{r.added} nodos propuestos" + (f", {r.hidden} cerrados como outside" if r.hidden else "")
             print(f"{clip.id}: fotograma clave {r.frame} (0-based, como en el XML): {r.placed} colocados, {note}")
-        if any(r.added for r in report):
+        if drafted != track:
             changed.append(drafted)
         added += sum(r.added for r in report)
     if changed and not args.dry_run:

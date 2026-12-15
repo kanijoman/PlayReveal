@@ -26,8 +26,8 @@ _LEFT_HALF = ("c_bl", "c_tl", "m_bl", "m_br")  # all inside a 700 px wide image
 _NARROW = 700
 
 
-def _truth(width: int = _W, height: int = _H) -> dict[str, tuple[float, float]]:
-    """Every landmark through a broadcast-like perspective (far touchline narrower)."""
+def _truth(pan: float = 0.0) -> dict[str, tuple[float, float]]:
+    """Every landmark through a broadcast-like perspective (far touchline narrower), panned *pan* px."""
     import cv2
 
     court = np.float32([[0, 0], [COURT_LENGTH_M, 0], [COURT_LENGTH_M, COURT_WIDTH_M], [0, COURT_WIDTH_M]])
@@ -35,7 +35,7 @@ def _truth(width: int = _W, height: int = _H) -> dict[str, tuple[float, float]]:
     matrix = cv2.getPerspectiveTransform(court, image)
     points = np.float32([[[lm.x_m, lm.y_m]] for lm in COURT_LANDMARKS])
     projected = cv2.perspectiveTransform(points, matrix)[:, 0, :]
-    return {lm.id: (float(u), float(v)) for lm, (u, v) in zip(COURT_LANDMARKS, projected, strict=True)}
+    return {lm.id: (float(u) + pan, float(v)) for lm, (u, v) in zip(COURT_LANDMARKS, projected, strict=True)}
 
 
 class TestTemplate:
@@ -78,6 +78,19 @@ class TestCompleteCourtPoints:
         line = ("c_bl", "3p_l_b", "ln_l_bb", "ln_l_bt")  # all on the baseline x = 0
         with pytest.raises(InsufficientControlPointsError):
             complete_court_points({k: truth[k] for k in line}, width=_W, height=_H)
+
+    def test_three_collinear_points_and_one_more_do_not_determine_a_homography(self) -> None:
+        """Regression: only "all collinear" was rejected, and this set drafts nonsense."""
+        truth = _truth()
+        three_on_a_line = ("c_bl", "m_bl", "c_br", "c_tl")  # the first three are on y = 0
+        with pytest.raises(InsufficientControlPointsError):
+            complete_court_points({k: truth[k] for k in three_on_a_line}, width=_W, height=_H)
+
+    def test_a_collinear_trio_is_fine_when_the_whole_set_still_determines_the_fit(self) -> None:
+        truth = _truth()
+        five = (*_CORNERS, "m_bl")  # m_bl is collinear with c_bl and c_br, but the corners fix it
+        drafted = complete_court_points({k: truth[k] for k in five}, width=_W, height=_H)
+        assert drafted["m_c"] == pytest.approx(truth["m_c"], abs=0.05)
 
 
 _IDS = {i + 100: lm.id for i, lm in enumerate(COURT_LANDMARKS)}
@@ -143,6 +156,20 @@ class TestDraftCourtTrack:
         assert "m_c" in _points_at(drafted, 1)
         again, report = draft_court_track(drafted, _IDS, width=_W, height=_H)
         assert again == drafted and report[0].added == 0
+
+    def test_a_node_that_leaves_the_image_in_a_later_keyframe_is_closed_with_outside(self) -> None:
+        """Regression: CVAT keeps a shape until another says `outside`, so it hung at its old place."""
+        near, panned = _truth(), _truth(pan=300)
+        keyframes = {3: {k: near[k] for k in (*_LEFT_HALF, "c_br")},  # c_br at u = 1220: inside
+                     9: {k: panned[k] for k in _LEFT_HALF}}  # panned right, c_br -> u = 1520: outside
+        drafted, report = draft_court_track(_track(keyframes), _IDS, width=_W, height=_H)
+
+        c_br = next(e for e in drafted["elements"] if _IDS[e["label_id"]] == "c_br")
+        assert [(s["frame"], s["outside"]) for s in c_br["shapes"]] == [(3, False), (9, True)]
+        assert "c_br" not in _points_at(drafted, 9)
+        assert report[-1].hidden >= 1
+        again, second = draft_court_track(drafted, _IDS, width=_W, height=_H)
+        assert again == drafted and second[-1].hidden == 0
 
     def test_landmarks_outside_the_image_stay_out(self) -> None:
         truth = _truth()

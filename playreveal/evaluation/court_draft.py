@@ -16,9 +16,31 @@ from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 MIN_PLACED_POINTS = 4  # a homography needs 4 non-collinear correspondences
 
 
-def _collinear(court_xy: np.ndarray) -> bool:
-    centred = court_xy - court_xy.mean(axis=0)
-    return bool(np.linalg.matrix_rank(centred, tol=1e-6) < 2)
+_RANK_TOLERANCE = 1e-6  # relative to the largest singular value of the (normalised) DLT system
+
+
+def _normalise(xy: np.ndarray) -> np.ndarray | None:
+    """Hartley normalisation: centroid at the origin, mean distance sqrt(2)."""
+    centred = xy - xy.mean(axis=0)
+    scale = np.linalg.norm(centred, axis=1).mean()
+    return None if scale == 0 else centred * (np.sqrt(2) / scale)
+
+
+def _determines_homography(court: np.ndarray, pixels: np.ndarray) -> bool:
+    """True when the correspondences fix a unique homography (DLT system of rank 8).
+
+    Fails for fewer than 4 points, for all of them on one line, and for 4 points with 3 on a
+    line; it holds for more points as long as 4 of them are in general position.
+    """
+    src, dst = _normalise(court), _normalise(pixels)
+    if src is None or dst is None:
+        return False
+    rows = []
+    for (x, y), (u, v) in zip(src, dst, strict=True):
+        rows.append([x, y, 1, 0, 0, 0, -u * x, -u * y, -u])
+        rows.append([0, 0, 0, x, y, 1, -v * x, -v * y, -v])
+    singular = np.linalg.svd(np.array(rows), compute_uv=False)
+    return bool(len(singular) >= 8 and singular[7] > _RANK_TOLERANCE * singular[0])
 
 
 def complete_court_points(
@@ -27,7 +49,7 @@ def complete_court_points(
     """Pixel position of every landmark not in *placed* that falls inside the image.
 
     *placed* maps landmark ids to pixels. Raises InsufficientControlPointsError with fewer
-    than 4 known landmarks or with all of them on one line. With more than 4 points the
+    than 4 known landmarks or when they do not determine a unique homography (e.g. 3 on a line). With more than 4 points the
     homography is the least-squares fit (a draft: the annotator corrects what is off).
     """
     import cv2
@@ -36,9 +58,9 @@ def complete_court_points(
     if len(known) < MIN_PLACED_POINTS:
         raise InsufficientControlPointsError(f"need at least {MIN_PLACED_POINTS} landmarks (got {len(known)})")
     court = np.array([[lm.x_m, lm.y_m] for lm, _ in known], dtype=np.float64)
-    if _collinear(court):
-        raise InsufficientControlPointsError("the placed landmarks lie on one line")
     pixels = np.array([uv for _, uv in known], dtype=np.float64)
+    if not _determines_homography(court, pixels):
+        raise InsufficientControlPointsError("the placed landmarks do not determine a homography (too many on one line)")
     matrix, _ = cv2.findHomography(court, pixels, 0)  # exact float pixels, no RANSAC: it is a draft
     if matrix is None:
         raise InsufficientControlPointsError("the placed landmarks do not define a homography")
