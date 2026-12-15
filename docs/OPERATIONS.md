@@ -38,6 +38,8 @@ cd frontend; npm ci
   4 bis. Pista: coloca 4 nodos del esqueleto `court` en un fotograma clave y ejecuta `scripts/cvat_bench.py court-draft <clip>` (`--dry-run` para ver qué añadiría); añade los demás nodos proyectados y se corrigen arrastrando (detalle y límites en DATA_FORMATS).
   5. `scripts/cvat_bench.py download <clip>` exporta «CVAT for video 1.1» y lo importa al banco (`import <clip> <zip>` hace lo mismo con un export manual); planos, eventos y lecturas del marcador físico a mano en los JSON; `scripts/bench.py verify`.
 
+- **Perfilado del pipeline**: `.venv\Scripts\python.exe scripts/profile_pipeline.py [--model ...] [--clips ...] [--sin-python]` mide por etapa (decodificación, preprocesado, detección, seguimiento, pista, señales, exportación) el tiempo, la utilización de la GPU (nvidia-smi), la VRAM y la cuota de Python (cProfile), y escribe el informe `AAAA-MM-DD_perfilado.md` en `docs/evaluaciones/` con el veredicto frente al presupuesto de tiempo real (`EvaluationConfig.budget_*`, `python_share_alert`).
+
 ## Servidores de desarrollo
 ```powershell
 .venv\Scripts\python.exe -m uvicorn playreveal.api.main:app --reload --port 8000
