@@ -39,7 +39,7 @@ _LABEL_BY_CLASS = {
     TrackClass.OTHER_PERSON: "other_person",
 }
 _CLASS_BY_LABEL = {label: cls for cls, label in _LABEL_BY_CLASS.items()}
-_ATTRIBUTES = ("team", "jersey")
+_ATTRIBUTES = ("team", "jersey", "name")
 _PEOPLE_LABELS = ("player", "referee")
 
 

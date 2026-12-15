@@ -27,7 +27,7 @@ def _annotation() -> ClipAnnotation:
     return ClipAnnotation(
         clip_id="c1",
         boxes=[_box(1), _box(2, x=12), _box(3, x=14), _box(5, track_id=4, cls=TrackClass.BALL)],
-        tracks={3: TrackAttributes(team="A", jersey="35")},
+        tracks={3: TrackAttributes(team="A", jersey="35", name="Marta Pérez")},
         keypoints={2: {"m_c": (640.0, 360.0), "cc_t": (640.5, 300.25)}},
     )
 
@@ -101,6 +101,28 @@ class TestImportFromCvat:
         tracks = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).tracks
         assert tracks == {0: TrackAttributes(team=None, jersey="7")}
 
+    def test_free_text_name_without_a_jersey_is_kept(self) -> None:
+        xml = _cvat_xml(
+            '<track id="0" label="player"><box frame="0" keyframe="1" outside="0" occluded="0" '
+            'xtl="0" ytl="0" xbr="10" ybr="20"><attribute name="team">A</attribute>'
+            '<attribute name="jersey"></attribute><attribute name="name">Ana M. Ñúñez</attribute></box>'
+            '<box frame="1" keyframe="1" outside="1" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            "</track>"
+        )
+        tracks = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).tracks
+        assert tracks == {0: TrackAttributes(team="A", jersey=None, name="Ana M. Ñúñez")}
+        assert tracks[0].name == "Ana M. Ñúñez"
+
+    def test_a_name_typed_in_jersey_before_name_existed_moves_to_name(self) -> None:
+        xml = _cvat_xml(
+            '<track id="0" label="player"><box frame="0" keyframe="1" outside="0" occluded="0" '
+            'xtl="0" ytl="0" xbr="10" ybr="20"><attribute name="jersey">Marta</attribute></box>'
+            '<box frame="1" keyframe="1" outside="1" occluded="0" xtl="0" ytl="0" xbr="10" ybr="20"/>'
+            "</track>"
+        )
+        tracks = cvat_xml_to_annotation(xml, clip_id="c", n_frames=20).tracks
+        assert tracks == {0: TrackAttributes(jersey=None, name="Marta")}
+
     def test_unknown_label_is_rejected(self) -> None:
         xml = _cvat_xml('<track id="0" label="car"><box frame="0" keyframe="1" outside="0" '
                         'occluded="0" xtl="0" ytl="0" xbr="1" ybr="1"/></track>')
@@ -126,7 +148,7 @@ class TestImportFromCvat:
 def test_labels_cover_every_class_and_landmark() -> None:
     labels = {label["name"]: label for label in cvat_labels()}
     assert {"player", "referee", "ball", "hoop", "other_person", "court"} <= set(labels)
-    assert {a["name"] for a in labels["player"]["attributes"]} == {"team", "jersey"}
+    assert {a["name"] for a in labels["player"]["attributes"]} == {"team", "jersey", "name"}
     court_points = {s["name"] for s in labels["court"]["sublabels"]}
     assert {"m_c", "ft_l_b", "3p_r_c"} <= court_points
 
