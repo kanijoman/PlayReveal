@@ -16,7 +16,7 @@ Segments, events and clock readings are not edited in CVAT.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import numpy as np
@@ -62,6 +62,23 @@ def cvat_labels() -> list[dict[str, Any]]:
     sublabels = [{"name": lm.id, "type": "points", "attributes": []} for lm in COURT_LANDMARKS]
     labels.append({"name": COURT_LABEL, "type": "skeleton", "sublabels": sublabels, "svg": svg})
     return labels
+
+
+def label_attribute_updates(current: Iterable[tuple[int, str, Iterable[str]]]) -> list[dict[str, Any]]:
+    """Label patches (id + the attributes it lacks) that bring a task up to `cvat_labels()`.
+
+    A task keeps the labels it was created with, so tasks older than an attribute need this.
+    *current* is (label id, label name, attribute names) per label of the task; labels the
+    task does not have are never created and existing attributes are never touched.
+    """
+    wanted = {label["name"]: label["attributes"] for label in cvat_labels() if label.get("attributes")}
+    updates: list[dict[str, Any]] = []
+    for label_id, name, attribute_names in current:
+        have = set(attribute_names)
+        missing = [a for a in wanted.get(name, []) if a["name"] not in have]
+        if missing:
+            updates.append({"id": label_id, "attributes": missing})
+    return updates
 
 
 # --------------------------------------------------------------------------- export

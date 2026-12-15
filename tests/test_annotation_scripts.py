@@ -7,6 +7,7 @@ import json
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -357,3 +358,73 @@ def test_preannotate_force_invalidates_the_done_marker_first(tmp_path: Path) -> 
 
     assert script.main(_pre_args(tmp_path, manifest, "--force"), runner=broken) == 1
     assert not (tmp_path / "pre" / "c1" / "cvat.xml").exists()
+
+
+class _LegacyTask:
+    """A CVAT task created before the `name` attribute: its labels are fixed, updates add attributes."""
+
+    def __init__(self, task_id: int, name: str, *, with_name: bool = False) -> None:
+        self.id, self.name = task_id, name
+        people = ["team", "jersey", *(["name"] if with_name else [])]
+        self.labels = {"player": (1, people), "referee": (2, list(people)), "other_person": (3, [])}
+        self.updates: list[dict] = []
+
+    def get_labels(self) -> list[SimpleNamespace]:
+        return [SimpleNamespace(id=i, name=n, attributes=[SimpleNamespace(name=a) for a in attrs])
+                for n, (i, attrs) in self.labels.items()]
+
+    def update(self, payload: dict) -> None:
+        self.updates.append(payload)
+        by_id = {i: n for n, (i, _) in self.labels.items()}
+        for label in payload["labels"]:
+            self.labels[by_id[label["id"]]][1].extend(a["name"] for a in label["attributes"])
+
+
+def _labels_client() -> _FakeClient:
+    client = _FakeClient()
+    client.tasks.items = [_LegacyTask(1, "c1"), _LegacyTask(2, "c2", with_name=True)]
+    return client
+
+
+def _update_labels(tmp_path: Path, client: _FakeClient, *extra: str) -> int:
+    ids = ("c1", "c2", "c3")
+    return _load("cvat_bench").main(
+        ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path, ids)),
+         "update-labels", *extra], client_factory=lambda: client)
+
+
+def test_update_labels_adds_the_missing_attribute_only_to_tasks_that_lack_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = _labels_client()
+    assert _update_labels(tmp_path, client) == 0  # c3 has no task: reported, not an error
+    c1, c2 = client.tasks.items
+    (update,) = c1.updates
+    assert [(lab["id"], [a["name"] for a in lab["attributes"]]) for lab in update["labels"]] == [
+        (1, ["name"]), (2, ["name"])]
+    assert c2.updates == []
+    out = capsys.readouterr().out
+    assert "c1" in out and "c2" in out and "c3" in out
+
+
+def test_update_labels_is_idempotent(tmp_path: Path) -> None:
+    client = _labels_client()
+    _update_labels(tmp_path, client)
+    _update_labels(tmp_path, client)
+    assert len(client.tasks.items[0].updates) == 1
+
+
+def test_update_labels_dry_run_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    client = _labels_client()
+    assert _update_labels(tmp_path, client, "--dry-run") == 0
+    assert all(task.updates == [] for task in client.tasks.items)
+    assert "c1" in capsys.readouterr().out
+
+
+def test_update_labels_with_clips_touches_only_those_and_fails_when_one_has_no_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = _labels_client()
+    assert _update_labels(tmp_path, client, "c2", "c3") == 1
+    assert all(task.updates == [] for task in client.tasks.items)
+    assert "c3" in capsys.readouterr().out
