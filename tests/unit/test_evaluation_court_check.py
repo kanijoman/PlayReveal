@@ -1,0 +1,94 @@
+"""Unit tests for the court keypoint check (playreveal/evaluation/court_check.py + consistency).
+
+The regression frame is real: keyframe 96 (CVAT, 0-based) of bfl-zamora-1 as annotated before the
+fix, with `m_c` ~170 px off the line `cc_b`-`cc_t` and `3p_r_c` (arc apex) ~30 px off.
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import pytest
+
+from playreveal.court.landmarks import COURT_LANDMARKS
+from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+from playreveal.evaluation.consistency import keypoint_warnings
+from playreveal.evaluation.court_check import deviating_landmarks
+
+_THRESHOLD = 20.0  # PreannotationConfig default: well-annotated frames of the bench stay under ~13 px
+
+_REAL_BAD_FRAME = {
+    "c_br": (1790.7, 570.6), "c_tr": (1039.9, 368.3), "m_bl": (230.4, 866.6), "m_br": (171.3, 450.8),
+    "m_c": (363.7, 614.8), "cc_b": (196.9, 628.1), "cc_t": (182.8, 541.4), "ft_r_b": (1016.3, 531.0),
+    "ft_r_t": (845.0, 455.7), "ln_r_bb": (1436.0, 471.6), "ln_r_bt": (1208.1, 408.7),
+    "3p_r_b": (1710.5, 550.1), "3p_r_t": (1068.3, 384.4), "3p_r_c": (753.9, 545.4),
+}
+
+
+def _truth() -> dict[str, tuple[float, float]]:
+    court = np.float32([[0, 0], [COURT_LENGTH_M, 0], [COURT_LENGTH_M, COURT_WIDTH_M], [0, COURT_WIDTH_M]])
+    image = np.float32([[60, 680], [1220, 680], [900, 200], [380, 200]])
+    matrix = cv2.getPerspectiveTransform(court, image)
+    points = np.float32([[[lm.x_m, lm.y_m]] for lm in COURT_LANDMARKS])
+    projected = cv2.perspectiveTransform(points, matrix)[:, 0, :]
+    return {lm.id: (float(u), float(v)) for lm, (u, v) in zip(COURT_LANDMARKS, projected, strict=True)}
+
+
+_ELEVEN = ("c_bl", "c_br", "c_tr", "c_tl", "m_bl", "m_br", "cc_b", "cc_t", "ft_l_b", "ft_l_t", "ln_l_bb")
+
+
+class TestDeviatingLandmarks:
+    def test_the_real_misplaced_centre_and_arc_apex_are_found_and_nothing_else(self) -> None:
+        """Regression: nothing flagged these at import; the fit per keyframe was computed by hand."""
+        found = dict(deviating_landmarks(_REAL_BAD_FRAME, threshold_px=_THRESHOLD))
+        assert set(found) == {"m_c", "3p_r_c"}
+        assert found["m_c"] > 100 and found["3p_r_c"] > _THRESHOLD
+
+    def test_a_node_moved_by_60_px_is_the_only_one_flagged_with_about_that_deviation(self) -> None:
+        truth = _truth()
+        placed = {k: truth[k] for k in _ELEVEN}
+        placed["cc_t"] = (placed["cc_t"][0] + 60, placed["cc_t"][1])
+        ((name, deviation),) = deviating_landmarks(placed, threshold_px=_THRESHOLD)
+        assert name == "cc_t" and deviation == pytest.approx(60, abs=2)
+
+    def test_clicking_noise_within_the_threshold_flags_nothing(self) -> None:
+        rng = np.random.default_rng(7)
+        truth = _truth()
+        placed = {k: (truth[k][0] + rng.normal(0, 3), truth[k][1] + rng.normal(0, 3)) for k in _ELEVEN}
+        assert deviating_landmarks(placed, threshold_px=_THRESHOLD) == []
+
+    @pytest.mark.parametrize("count", [0, 3, 4])
+    def test_too_few_nodes_cannot_be_checked(self, count: int) -> None:
+        truth = _truth()
+        placed = {k: truth[k] for k in _ELEVEN[:count]}
+        if placed:
+            placed[_ELEVEN[count - 1]] = (0.0, 0.0)  # a wild node cannot be told apart from an exact fit
+        assert deviating_landmarks(placed, threshold_px=_THRESHOLD) == []
+
+    def test_the_result_is_deterministic_and_does_not_depend_on_node_order(self) -> None:
+        def rounded(found: list[tuple[str, float]]) -> list[tuple[str, float]]:
+            return sorted((name, round(dev, 3)) for name, dev in found)
+
+        first = rounded(deviating_landmarks(_REAL_BAD_FRAME, threshold_px=_THRESHOLD))
+        reversed_order = dict(reversed(list(_REAL_BAD_FRAME.items())))
+        assert rounded(deviating_landmarks(reversed_order, threshold_px=_THRESHOLD)) == first
+        assert rounded(deviating_landmarks(_REAL_BAD_FRAME, threshold_px=_THRESHOLD)) == first
+
+
+class TestKeypointWarnings:
+    def test_a_deviated_node_is_named_with_both_frame_numberings(self) -> None:
+        (warning,) = keypoint_warnings({97: _REAL_BAD_FRAME}, deviation_px=_THRESHOLD)
+        assert "fotograma 97 (CVAT 96)" in warning and "m_c" in warning and "3p_r_c" in warning
+
+    def test_keyframes_with_fewer_than_four_nodes_are_listed_in_one_warning(self) -> None:
+        truth = _truth()
+        keypoints = {78: {"c_tr": truth["c_tr"]}, 167: {k: truth[k] for k in _ELEVEN[:3]},
+                     77: {k: truth[k] for k in _ELEVEN}, 90: {k: truth[k] for k in _ELEVEN[:4]}}
+        (warning,) = keypoint_warnings(keypoints, deviation_px=_THRESHOLD)
+        assert "78 (1" in warning and "167 (3" in warning
+        assert "90" not in warning and "77 (" not in warning  # 4+ nodes are not "too few"
+
+    def test_consistent_keypoints_have_no_warnings(self) -> None:
+        truth = _truth()
+        assert keypoint_warnings({5: {k: truth[k] for k in _ELEVEN}}, deviation_px=_THRESHOLD) == []
+        assert keypoint_warnings({}, deviation_px=_THRESHOLD) == []

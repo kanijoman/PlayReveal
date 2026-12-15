@@ -113,6 +113,12 @@ class EvaluationConfig(BaseModel):
     iou_threshold: float = Field(0.5, gt=0.0, le=1.0)  # CLEAR/Identity matching (MOT standard)
     ball_match_factor: float = Field(1.0, gt=0.0)  # match radius = factor × GT ball size
     event_tolerance_s: float = Field(1.0, ge=0.0)
+    # Performance budget (scripts/profile_pipeline.py, #62), fixed before measuring: the game is
+    # processed in less than its duration. The Python-share alert is a proposal: above it the
+    # language evaluation (Rust/C++ in the hot spot) opens.
+    budget_realtime_factor: float = Field(1.0, gt=0.0)
+    budget_game_minutes: float = Field(40.0, gt=0.0)
+    python_share_alert: float = Field(0.25, gt=0.0, le=1.0)
 
 
 class PreannotationConfig(BaseModel):
@@ -148,6 +154,10 @@ class PreannotationConfig(BaseModel):
     # CVAT export keeps only the keyframes needed to rebuild each box within this many
     # pixels by interpolation, so correcting a track means moving a few keyframes.
     cvat_keyframe_tolerance_px: float = Field(default=2.0, ge=0.0)
+    # Importing from CVAT warns about a court node this far (px) from where the homography of
+    # the other nodes of its keyframe puts it. Measured on bfl-zamora-1: well-annotated frames
+    # stay under ~13 px, the misplaced nodes found were 30-170 px off.
+    court_node_deviation_px: float = Field(default=20.0, gt=0.0)
 
 
 _default_config: Phase1Config | None = None

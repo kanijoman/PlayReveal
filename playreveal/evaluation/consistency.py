@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Mapping
 
 from playreveal.evaluation.annotations import ClipAnnotation, TrackAttributes, TrackClass
+from playreveal.evaluation.court_check import MIN_CHECKED_NODES, deviating_landmarks
+from playreveal.evaluation.court_draft import MIN_PLACED_POINTS
 
 MAX_PLAYER_TEAMS = 2
 _REFEREE_NAME = re.compile(r"^Árbitro \d+$")
@@ -45,4 +48,28 @@ def annotation_warnings(annotation: ClipAnnotation) -> list[str]:
     if len(by_team) > MAX_PLAYER_TEAMS:
         listing = "; ".join(f"{team} ({_ids(ts)})" for team, ts in sorted(by_team.items()))
         warnings.append(f"{len(by_team)} equipos distintos entre los jugadores (como máximo {MAX_PLAYER_TEAMS}): {listing}")
+    return warnings
+
+
+def keypoint_warnings(
+    keypoints: Mapping[int, Mapping[str, tuple[float, float]]], *, deviation_px: float
+) -> list[str]:
+    """Warnings about court keypoints: keyframes too sparse to calibrate and misplaced nodes.
+
+    Frames are the bench's (1-based); each warning also gives CVAT's (0-based) number.
+    """
+    warnings: list[str] = []
+    sparse = [(f, len(nodes)) for f, nodes in sorted(keypoints.items()) if len(nodes) < MIN_PLACED_POINTS]
+    if sparse:
+        listing = ", ".join(f"{f} ({n} {'nodo' if n == 1 else 'nodos'})" for f, n in sparse)
+        warnings.append(f"fotogramas clave con menos de {MIN_PLACED_POINTS} nodos (no sirven para calibrar; "
+                        f"numeración del banco, en CVAT resta 1): {listing}")
+    for frame, nodes in sorted(keypoints.items()):
+        if len(nodes) < MIN_CHECKED_NODES:
+            continue
+        found = deviating_landmarks(nodes, threshold_px=deviation_px)
+        if found:
+            detail = ", ".join(f"{name} ({dev:.0f} px)" for name, dev in found)
+            warnings.append(f"fotograma {frame} (CVAT {frame - 1}): nodos desviados de lo que predicen "
+                            f"los demás (más de {deviation_px:g} px): {detail}")
     return warnings

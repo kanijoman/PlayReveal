@@ -11,6 +11,8 @@ import pytest
 
 from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+from playreveal.evaluation.annotations import AnnotatedBox, ClipAnnotation, TrackClass
+from playreveal.evaluation.cvat import annotation_to_cvat_xml
 from tests.test_annotation_scripts import _FakeClient, _load, _manifest
 
 _IDS = {i + 100: lm.id for i, lm in enumerate(COURT_LANDMARKS)}  # node label id -> landmark id
@@ -91,3 +93,22 @@ def test_court_draft_without_a_task_or_a_skeleton_fails_with_a_clear_message(
 ) -> None:
     assert _run(tmp_path, tasks) == 1
     assert "c1" in capsys.readouterr().out
+
+
+def test_import_warns_about_a_court_node_far_from_where_the_others_put_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    truth = _truth()
+    nodes = {k: truth[k] for k in ("c_bl", "c_br", "c_tr", "c_tl", "m_bl", "m_br", "cc_b", "cc_t")}
+    nodes["cc_t"] = (nodes["cc_t"][0] + 40, nodes["cc_t"][1])  # 40 px off on a 320 px wide frame
+    annotation = ClipAnnotation(
+        clip_id="c1", keypoints={4: nodes},
+        boxes=[AnnotatedBox(frame=1, track_id=1, x=1, y=1, w=5, h=5, cls=TrackClass.BALL)])
+    export = tmp_path / "export.xml"
+    export.write_text(annotation_to_cvat_xml(annotation, n_frames=6, width=320, height=180), encoding="utf-8")
+
+    code = _load("cvat_bench").main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                                     "import", "c1", str(export)])
+
+    out = capsys.readouterr().out
+    assert code == 0 and "AVISO c1: fotograma 4 (CVAT 3)" in out and "cc_t" in out
