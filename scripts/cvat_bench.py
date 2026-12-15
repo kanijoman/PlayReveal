@@ -6,15 +6,20 @@
     python scripts/cvat_bench.py upload <clip> [--source data/bench/preannotations] [--force]
     python scripts/cvat_bench.py download <clip>
     python scripts/cvat_bench.py update-labels [<clip> ...] [--dry-run]
+    python scripts/cvat_bench.py court-draft <clip> [--dry-run]
 
 import (and download) replaces boxes, track attributes and court keypoints of
-<bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings.
+<bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings; it warns
+(AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
 update-labels adds to existing tasks the label attributes they lack (a task keeps the labels
 it was created with); it never touches annotations or existing attributes, and a task that is
 up to date is left alone (no clips = every clip of the manifest that has a task).
+court-draft completes the `court` skeleton of a task: in every keyframe where the person placed
+at least 4 nodes, the others are added at their projected position (court_draft.py) so they
+only drag what is off. Nodes already placed are never moved; boxes are never touched.
 """
 
 from __future__ import annotations
@@ -36,12 +41,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
+from playreveal.evaluation.consistency import annotation_warnings  # noqa: E402
 from playreveal.evaluation.cvat import (  # noqa: E402
+    COURT_LABEL,
     annotation_to_cvat_xml,
     cvat_labels,
     cvat_xml_to_annotation,
     label_attribute_updates,
 )
+from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
 
 ClientFactory = Callable[[], Any]
 _ENV = ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD")
@@ -81,6 +89,9 @@ def _parser() -> argparse.ArgumentParser:
     upd = sub.add_parser("update-labels")
     upd.add_argument("clips", nargs="*", help="clip ids (default: every clip of the manifest)")
     upd.add_argument("--dry-run", action="store_true", help="report what would change, change nothing")
+    cdr = sub.add_parser("court-draft")
+    cdr.add_argument("clip")
+    cdr.add_argument("--dry-run", action="store_true", help="report what would be added, change nothing")
     return parser
 
 
@@ -124,6 +135,8 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     save_annotation(merged, target)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
+    for warning in annotation_warnings(merged):  # conventions of docs/DATA_FORMATS.md; never blocks
+        print(f"AVISO {clip.id}: {warning}")
     return 0
 
 
@@ -193,6 +206,33 @@ def _update_labels(clip_ids: list[str], explicit: bool, dry_run: bool, client: A
     return 1 if explicit and missing else 0
 
 
+def _court_draft(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
+    task = _find_task(client, clip.id)
+    if task is None:
+        print(f"FALLO {clip.id}: no hay ninguna tarea de CVAT con ese nombre")
+        return 1
+    court = next((label for label in task.get_labels() if label.name == COURT_LABEL), None)
+    tracks = [t.to_dict() for t in task.get_annotations().tracks if court and t.label_id == court.id]
+    if not tracks:
+        print(f"FALLO {clip.id}: la tarea no tiene ningún esqueleto court; coloca al menos 4 nodos "
+              f"en un fotograma clave y vuelve a ejecutarlo")
+        return 1
+    sublabels = {s.id: s.name for s in court.sublabels}
+    changed, added = [], 0
+    for track in tracks:
+        drafted, report = draft_court_track(track, sublabels, width=clip.width, height=clip.height)
+        for r in report:
+            note = r.skipped or f"+{r.added} nodos propuestos" + (f", {r.hidden} cerrados como outside" if r.hidden else "")
+            print(f"{clip.id}: fotograma clave {r.frame} (0-based, como en el XML): {r.placed} colocados, {note}")
+        if drafted != track:
+            changed.append(drafted)
+        added += sum(r.added for r in report)
+    if changed and not args.dry_run:
+        task.update_annotations({"tracks": changed})
+    print(f"{clip.id}: {'por proponer' if args.dry_run else 'propuestos'} {added} nodos en la tarea {task.id}")
+    return 0
+
+
 def main(argv: list[str] | None = None, client_factory: ClientFactory | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "labels":
@@ -207,7 +247,8 @@ def main(argv: list[str] | None = None, client_factory: ClientFactory | None = N
     if args.command in ("export", "import"):
         return _export(clip, args) if args.command == "export" else _import(clip, args)
     with (client_factory or cvat_client_from_env)() as client:
-        return _upload(clip, args, client) if args.command == "upload" else _download(clip, args, client)
+        run = {"upload": _upload, "download": _download, "court-draft": _court_draft}[args.command]
+        return run(clip, args, client)
 
 
 if __name__ == "__main__":

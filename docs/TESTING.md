@@ -15,7 +15,7 @@
 | Unitarios | `tests/unit/` | `unit` | nada (modelos mockeados en la frontera) |
 | Funcionales | `tests/functional/` | `functional` | nada (módulos reales, vídeo sintético) |
 | Smoke | `tests/smoke/` | `smoke` | vídeo real en `tests/fixtures/videos/` (ignorado por git) y pesos; se saltan si faltan |
-| Docs y scripts | `tests/test_docs_consistency.py`, `tests/test_pre_pr.py`, `tests/test_red_proof.py`, `tests/test_bench_script.py`, `tests/test_evaluate_script.py`, `tests/test_predict_pipeline_script.py`, `tests/test_annotation_scripts.py` | — | git (los de `scripts/bench.py`, `scripts/evaluate.py`, `scripts/predict_pipeline.py`, `scripts/preannotate_sam.py` y `scripts/cvat_bench.py`: vídeo y anotaciones sintéticos; YOLO, SAM y el cliente de CVAT simulados) |
+| Docs y scripts | `tests/test_docs_consistency.py`, `tests/test_pre_pr.py`, `tests/test_red_proof.py`, `tests/test_bench_script.py`, `tests/test_evaluate_script.py`, `tests/test_predict_pipeline_script.py`, `tests/test_annotation_scripts.py`, `tests/test_cvat_court_draft_script.py` | — | git (los de `scripts/bench.py`, `scripts/evaluate.py`, `scripts/predict_pipeline.py`, `scripts/preannotate_sam.py` y `scripts/cvat_bench.py`: vídeo y anotaciones sintéticos; YOLO, SAM y el cliente de CVAT simulados) |
 | Web | `frontend/src/**/__tests__/*.test.ts` | — | `npm ci` |
 - `pytest` excluye `smoke` por defecto (`addopts` en `pyproject.toml`); `pytest -m smoke` los ejecuta. `regression` marca los tests de un bug concreto.
 - Regresiones de la API: `tests/unit/test_calibration_regression.py` (deuda: 2.271 líneas, partir al tocarlo).

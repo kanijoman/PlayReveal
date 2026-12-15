@@ -103,6 +103,27 @@ def test_cvat_import_from_zip_keeps_segments_and_validates(tmp_path: Path) -> No
     assert merged.segments == [Segment(start=1, end=6, kind=SegmentKind.LIVE)]
 
 
+def test_cvat_import_warns_about_inconsistent_attributes_but_still_imports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("cvat_bench")
+    bench_dir = tmp_path / "bench"
+    corrected = ClipAnnotation(
+        clip_id="c1",
+        boxes=[AnnotatedBox(frame=1, track_id=2, x=10, y=20, w=40, h=90, cls=TrackClass.REFEREE)],
+        tracks={2: TrackAttributes(team="arbitro", name="cabecera")},
+    )
+    export = tmp_path / "export.xml"
+    export.write_text(annotation_to_cvat_xml(corrected, n_frames=6, width=320, height=180), encoding="utf-8")
+
+    code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(export)])
+
+    out = capsys.readouterr().out
+    assert code == 0 and "AVISO c1" in out and "árbitro con team" in out
+    assert load_annotation(bench_dir / "annotations" / "c1", clip_id="c1", n_frames=6).tracks == corrected.tracks
+
+
 def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
     script = _load("cvat_bench")
     pre = tmp_path / "pre"
