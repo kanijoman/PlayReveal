@@ -12,7 +12,12 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
 )
-from playreveal.evaluation.cvat import annotation_to_cvat_xml, cvat_labels, cvat_xml_to_annotation
+from playreveal.evaluation.cvat import (
+    annotation_to_cvat_xml,
+    cvat_labels,
+    cvat_xml_to_annotation,
+    label_attribute_updates,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -212,3 +217,26 @@ class TestForcedKeyframeToleranceRegression:
                                      width=1280, height=720, keyframe_tolerance_px=2.0)
         back = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES)
         assert max(abs(a.x - b.x) for a, b in zip(back.boxes, boxes, strict=True)) <= 2.0
+
+
+class TestLabelAttributeUpdates:
+    """Tasks keep the labels they were created with: this is what an old task lacks."""
+
+    _LEGACY = [(1, "player", ["team", "jersey"]), (2, "referee", ["team", "jersey"]),
+               (5, "other_person", []), (9, "ball", []), (10, "court", [])]
+
+    def test_an_old_task_only_lacks_the_new_attribute_on_people(self) -> None:
+        updates = label_attribute_updates(self._LEGACY)
+        assert [(u["id"], [a["name"] for a in u["attributes"]]) for u in updates] == [
+            (1, ["name"]), (2, ["name"])]
+        wanted = next(a for a in next(lab for lab in cvat_labels() if lab["name"] == "player")["attributes"]
+                      if a["name"] == "name")
+        assert updates[0]["attributes"] == [wanted]
+
+    def test_a_task_that_is_up_to_date_needs_nothing(self) -> None:
+        current = [(i, lab["name"], [a["name"] for a in lab.get("attributes", [])])
+                   for i, lab in enumerate(cvat_labels(), start=1)]
+        assert label_attribute_updates(current) == []
+
+    def test_labels_the_task_does_not_have_are_not_created(self) -> None:
+        assert label_attribute_updates([(1, "player", ["team", "jersey", "name"])]) == []

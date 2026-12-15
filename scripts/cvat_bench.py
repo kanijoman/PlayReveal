@@ -5,12 +5,16 @@
     python scripts/cvat_bench.py import <clip> <export.zip|annotations.xml>
     python scripts/cvat_bench.py upload <clip> [--source data/bench/preannotations] [--force]
     python scripts/cvat_bench.py download <clip>
+    python scripts/cvat_bench.py update-labels [<clip> ...] [--dry-run]
 
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
+update-labels adds to existing tasks the label attributes they lack (a task keeps the labels
+it was created with); it never touches annotations or existing attributes, and a task that is
+up to date is left alone (no clips = every clip of the manifest that has a task).
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
@@ -34,6 +40,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     annotation_to_cvat_xml,
     cvat_labels,
     cvat_xml_to_annotation,
+    label_attribute_updates,
 )
 
 ClientFactory = Callable[[], Any]
@@ -71,6 +78,9 @@ def _parser() -> argparse.ArgumentParser:
     up.add_argument("--force", action="store_true", help="replace the annotations of an existing task")
     down = sub.add_parser("download")
     down.add_argument("clip")
+    upd = sub.add_parser("update-labels")
+    upd.add_argument("clips", nargs="*", help="clip ids (default: every clip of the manifest)")
+    upd.add_argument("--dry-run", action="store_true", help="report what would change, change nothing")
     return parser
 
 
@@ -158,12 +168,42 @@ def _download(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
         return _import(clip, args)
 
 
+def _update_labels(clip_ids: list[str], explicit: bool, dry_run: bool, client: Any) -> int:
+    """Add the missing label attributes to each clip's task; a named clip without a task fails."""
+    tasks = {task.name: task for task in client.tasks.list()}
+    updated = current = missing = 0
+    for clip_id in tqdm(clip_ids, desc="etiquetas", unit="tarea"):
+        task = tasks.get(clip_id)
+        if task is None:
+            missing += 1
+            print(f"{clip_id}: sin tarea en CVAT")
+            continue
+        labels = [(lab.id, lab.name, [a.name for a in lab.attributes]) for lab in task.get_labels()]
+        updates = label_attribute_updates(labels)
+        if not updates:
+            current += 1
+            print(f"{clip_id}: tarea {task.id} al día")
+            continue
+        updated += 1
+        names = sorted({a["name"] for u in updates for a in u["attributes"]})
+        print(f"{clip_id}: tarea {task.id} {'necesita' if dry_run else 'actualizada con'} {', '.join(names)}")
+        if not dry_run:
+            task.update({"labels": updates})
+    print(f"{'por actualizar' if dry_run else 'actualizadas'}: {updated} · al día: {current} · sin tarea: {missing}")
+    return 1 if explicit and missing else 0
+
+
 def main(argv: list[str] | None = None, client_factory: ClientFactory | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "labels":
         print(json.dumps(cvat_labels(), ensure_ascii=False, indent=1))
         return 0
-    clip = load_manifest(args.manifest).get(args.clip)
+    manifest = load_manifest(args.manifest)
+    if args.command == "update-labels":
+        ids = [manifest.get(c).id for c in args.clips] or [c.id for c in manifest.clips]
+        with (client_factory or cvat_client_from_env)() as client:
+            return _update_labels(ids, bool(args.clips), args.dry_run, client)
+    clip = manifest.get(args.clip)
     if args.command in ("export", "import"):
         return _export(clip, args) if args.command == "export" else _import(clip, args)
     with (client_factory or cvat_client_from_env)() as client:
