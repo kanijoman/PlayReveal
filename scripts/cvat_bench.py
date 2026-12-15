@@ -10,7 +10,8 @@
 
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings; it warns
-(AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md.
+(AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md and
+about court nodes far from where the others of their keyframe put them.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
@@ -41,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
-from playreveal.evaluation.consistency import annotation_warnings  # noqa: E402
+from playreveal.evaluation.consistency import annotation_warnings, keypoint_warnings  # noqa: E402
 from playreveal.evaluation.cvat import (  # noqa: E402
     COURT_LABEL,
     annotation_to_cvat_xml,
@@ -135,8 +136,9 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     save_annotation(merged, target)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
-    for warning in annotation_warnings(merged):  # conventions of docs/DATA_FORMATS.md; never blocks
-        print(f"AVISO {clip.id}: {warning}")
+    deviation_px = PreannotationConfig().court_node_deviation_px
+    for warning in [*annotation_warnings(merged), *keypoint_warnings(merged.keypoints, deviation_px=deviation_px)]:
+        print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
     return 0
 
 

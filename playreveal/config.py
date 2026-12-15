@@ -148,6 +148,10 @@ class PreannotationConfig(BaseModel):
     # CVAT export keeps only the keyframes needed to rebuild each box within this many
     # pixels by interpolation, so correcting a track means moving a few keyframes.
     cvat_keyframe_tolerance_px: float = Field(default=2.0, ge=0.0)
+    # Importing from CVAT warns about a court node this far (px) from where the homography of
+    # the other nodes of its keyframe puts it. Measured on bfl-zamora-1: well-annotated frames
+    # stay under ~13 px, the misplaced nodes found were 30-170 px off.
+    court_node_deviation_px: float = Field(default=20.0, gt=0.0)
 
 
 _default_config: Phase1Config | None = None
