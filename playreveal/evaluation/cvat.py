@@ -22,13 +22,13 @@ from typing import Any
 import numpy as np
 
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
     TrackAttributes,
     TrackClass,
 )
+from playreveal.evaluation.cvat_template import court_svg
 
 COURT_LABEL = "court"
 _LABEL_BY_CLASS = {
@@ -53,14 +53,8 @@ def cvat_labels() -> list[dict[str, Any]]:
         {"name": label, "type": "rectangle", "attributes": attrs if label in _PEOPLE_LABELS else []}
         for label in _LABEL_BY_CLASS.values()
     ]
-    svg = "".join(
-        f'<circle r="0.75" cx="{lm.x_m / COURT_LENGTH_M * 100:.2f}" '
-        f'cy="{(1 - lm.y_m / COURT_WIDTH_M) * 100:.2f}" data-type="element node" '
-        f'data-element-id="{i}" data-node-id="{i}" data-label-name="{lm.id}"></circle>'
-        for i, lm in enumerate(COURT_LANDMARKS, start=1)
-    )
     sublabels = [{"name": lm.id, "type": "points", "attributes": []} for lm in COURT_LANDMARKS]
-    labels.append({"name": COURT_LABEL, "type": "skeleton", "sublabels": sublabels, "svg": svg})
+    labels.append({"name": COURT_LABEL, "type": "skeleton", "sublabels": sublabels, "svg": court_svg()})
     return labels
 
 
