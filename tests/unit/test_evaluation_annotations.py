@@ -145,3 +145,32 @@ class TestClockReading:
     def test_score_and_shot_clock_are_optional(self) -> None:
         reading = ClockReading(frame=3, period=2, clock_s=0.0)
         assert reading.home is None and reading.away is None and reading.shot_clock_s is None
+
+
+class TestTrackName:
+    """`name` is a free-text identity; `jersey` stays a number so it can match a roster."""
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            ({"jersey": "7"}, TrackAttributes(jersey="7")),
+            ({"jersey": "Marta Pérez"}, TrackAttributes(name="Marta Pérez")),  # legacy: name typed in jersey
+            ({"jersey": "Marta", "name": "Marta Pérez"}, TrackAttributes(jersey="Marta", name="Marta Pérez")),
+            ({"jersey": "7", "name": "Marta Pérez"}, TrackAttributes(jersey="7", name="Marta Pérez")),
+            ({"name": "Marta Pérez"}, TrackAttributes(name="Marta Pérez")),
+            ({"jersey": ""}, TrackAttributes()),
+        ],
+    )
+    def test_a_non_numeric_jersey_is_a_name_written_in_the_wrong_field(
+        self, fields: dict[str, str], expected: TrackAttributes
+    ) -> None:
+        assert TrackAttributes.model_validate(fields) == expected
+
+    def test_name_survives_save_and_load(self, tmp_path: Path) -> None:
+        annotation = ClipAnnotation(
+            clip_id="c1",
+            boxes=[AnnotatedBox(frame=1, track_id=1, x=0, y=0, w=10, h=20, cls=TrackClass.PLAYER)],
+            tracks={1: TrackAttributes(team="A", name="Marta Pérez")},
+        )
+        save_annotation(annotation, tmp_path)
+        assert load_annotation(tmp_path, clip_id="c1", n_frames=10).tracks == annotation.tracks

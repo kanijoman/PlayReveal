@@ -2,7 +2,7 @@
 
 One directory per clip (frames are 1-based source frames, as in MOT):
   tracks.txt      MOT: frame,track_id,x,y,w,h,1,class,visibility  (pixels, top-left + size)
-  tracks.json     per-track attributes: {"<track_id>": {"team": "A", "jersey": "35"}}
+  tracks.json     per-track attributes: {"<track_id>": {"team": "A", "jersey": "35", "name": "Marta"}}
   keypoints.json  court landmarks seen per frame: {"<frame>": {"<landmark_id>": [u, v]}}
   segments.json   shot intervals: [{"start": f, "end": f, "kind": "live"}]  (inclusive)
   events.json     game events: [{"frame": f, "kind": "shot"}]
@@ -54,10 +54,29 @@ class AnnotatedBox(BaseModel):
 
 
 class TrackAttributes(BaseModel):
+    """Who a person track is: `jersey` is the shirt number (matches a roster), `name` free text.
+
+    `name` exists for players recognised without a visible number and for unofficial games
+    (pre-season, training) that have no roster. A non-numeric `jersey` is a name typed in the
+    wrong field (before `name` existed): it moves to `name` unless one is already set.
+    """
+
     model_config = {"frozen": True}
 
     team: str | None = None
     jersey: str | None = None
+    name: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_name_from_jersey(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        fields = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in data.items()}
+        jersey = fields.get("jersey")
+        if isinstance(jersey, str) and not jersey.isdigit() and not fields.get("name"):
+            fields["name"], fields["jersey"] = jersey, None
+        return fields
 
 
 class Segment(BaseModel):
