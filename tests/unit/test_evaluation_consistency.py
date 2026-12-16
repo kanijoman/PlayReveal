@@ -98,3 +98,75 @@ def test_role_suggested_by_the_attributes(attrs: TrackAttributes, role: TrackCla
     from playreveal.evaluation.consistency import role_from_attributes
 
     assert role_from_attributes(attrs) == role
+
+
+def _boxes(track_id: int, cls: TrackClass, frames: range, x: float = 0.0) -> list[AnnotatedBox]:
+    return [AnnotatedBox(frame=f, track_id=track_id, x=x, y=0, w=40, h=100, cls=cls) for f in frames]
+
+
+class TestCrowd:
+    def test_frames_over_the_limit_are_reported_with_their_tracks(self) -> None:
+        from playreveal.evaluation.consistency import crowd_warnings
+
+        boxes = (_boxes(1, _R, range(1, 101), 0) + _boxes(2, _R, range(1, 101), 100)
+                 + _boxes(3, _R, range(41, 61), 200))
+        (warning,) = crowd_warnings(ClipAnnotation(clip_id="c", boxes=boxes), limits={_R: 2})
+        assert "más de 2 árbitros" in warning and "CVAT 40-59" in warning  # CVAT numbers frames from 0
+        assert "3 a la vez" in warning and "tracks 1, 2, 3" in warning
+
+    def test_no_warning_up_to_the_limit(self) -> None:
+        from playreveal.evaluation.consistency import crowd_warnings
+
+        boxes = _boxes(1, _R, range(1, 20), 0) + _boxes(2, _R, range(1, 20), 100)
+        assert crowd_warnings(ClipAnnotation(clip_id="c", boxes=boxes), limits={_R: 2}) == []
+
+    def test_separate_stretches_are_separate_ranges(self) -> None:
+        from playreveal.evaluation.consistency import crowd_warnings
+
+        boxes = (_boxes(1, _R, range(1, 101), 0) + _boxes(2, _R, range(1, 101), 100)
+                 + _boxes(3, _R, [11, 12, 13, 71, 72], 200))
+        (warning,) = crowd_warnings(ClipAnnotation(clip_id="c", boxes=boxes), limits={_R: 2})
+        assert "CVAT 10-12, 70-71" in warning
+
+    def test_each_class_has_its_own_limit_and_other_classes_are_not_counted(self) -> None:
+        from playreveal.evaluation.consistency import crowd_warnings
+
+        players = [b for i in range(11) for b in _boxes(i, _P, range(1, 10), 100 * i)]
+        referees = _boxes(50, _R, range(1, 10), 5000)
+        warnings = crowd_warnings(ClipAnnotation(clip_id="c", boxes=players + referees),
+                                  limits={_R: 3, _P: 10})
+        assert len(warnings) == 1 and "11 jugadores".replace("11 jugadores", "jugadores") in warnings[0]
+        assert "11 a la vez" in warnings[0]
+
+
+class TestDuplicateBoxes:
+    def test_two_people_with_almost_the_same_box_for_several_frames_are_reported(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        boxes = _boxes(7, _P, range(10, 31), 0) + _boxes(9, _R, range(10, 31), 2)
+        (warning,) = duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3)
+        assert "tracks 7 y 9" in warning and "CVAT 9-29" in warning
+
+    def test_neighbours_and_brief_overlaps_are_not_duplicates(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        apart = _boxes(1, _P, range(1, 30), 0) + _boxes(2, _P, range(1, 30), 25)  # IoU well under 0.7
+        brief = _boxes(3, _P, range(1, 30), 300) + _boxes(4, _P, range(1, 3), 301)
+        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=apart + brief), iou_threshold=0.7, min_frames=3) == []
+
+    def test_players_in_contact_with_contradicting_attributes_are_not_duplicates(self) -> None:
+        """Two opponents whose boxes overlap in a contest are different people (team/jersey differ)."""
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        boxes = _boxes(1, _P, range(1, 20), 0) + _boxes(2, _P, range(1, 20), 2)
+        tracks = {1: TrackAttributes(team="A", jersey="7"), 2: TrackAttributes(team="B", jersey="9")}
+        clip = ClipAnnotation(clip_id="c", boxes=boxes, tracks=tracks)
+        assert duplicate_warnings(clip, iou_threshold=0.7, min_frames=3) == []
+        same_team_unknown = ClipAnnotation(clip_id="c", boxes=boxes, tracks={1: TrackAttributes(team="A")})
+        assert len(duplicate_warnings(same_team_unknown, iou_threshold=0.7, min_frames=3)) == 1
+
+    def test_the_ball_and_hoops_are_not_people(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        boxes = _boxes(1, TrackClass.BALL, range(1, 20)) + _boxes(2, TrackClass.BALL, range(1, 20), 1)
+        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3) == []

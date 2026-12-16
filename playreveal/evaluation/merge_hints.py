@@ -16,6 +16,7 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
 )
+from playreveal.evaluation.consistency import attributes_compatible as _compatible
 from playreveal.evaluation.consistency import role_from_attributes
 
 _PERSON = (TrackClass.PLAYER, TrackClass.REFEREE)
@@ -37,11 +38,6 @@ def _spans(annotation: ClipAnnotation) -> list[_Span]:
             by_track.setdefault(box.track_id, []).append(box)
     return [_Span(t, boxes[0].cls, min(boxes, key=lambda b: b.frame), max(boxes, key=lambda b: b.frame))
             for t, boxes in by_track.items()]
-
-
-def _compatible(a: TrackAttributes, b: TrackAttributes) -> bool:
-    return all(getattr(a, f) is None or getattr(b, f) is None or getattr(a, f) == getattr(b, f)
-               for f in _FIELDS)
 
 
 def _score(prev: _Span, nxt: _Span, max_gap: int, max_shift_heights: float) -> float | None:

@@ -41,9 +41,19 @@ from tqdm import tqdm
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
-from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
+from playreveal.evaluation.annotations import (  # noqa: E402
+    ClipAnnotation,
+    TrackClass,
+    load_annotation,
+    save_annotation,
+)
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
-from playreveal.evaluation.consistency import annotation_warnings, keypoint_warnings  # noqa: E402
+from playreveal.evaluation.consistency import (  # noqa: E402
+    annotation_warnings,
+    crowd_warnings,
+    duplicate_warnings,
+    keypoint_warnings,
+)
 from playreveal.evaluation.cvat import (  # noqa: E402
     COURT_LABEL,
     annotation_to_cvat_xml,
@@ -127,6 +137,15 @@ def _manual_parts(target: Path) -> dict[str, Any]:
             for name in _MANUAL_PARTS if (target / f"{name}.json").is_file()}
 
 
+def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]:
+    """Every consistency warning of an imported annotation (conventions, court, crowd, duplicates)."""
+    limits = {TrackClass.REFEREE: pre.max_referees_on_court, TrackClass.PLAYER: pre.max_players_on_court}
+    return [*annotation_warnings(annotation),
+            *keypoint_warnings(annotation.keypoints, deviation_px=pre.court_node_deviation_px),
+            *crowd_warnings(annotation, limits=limits),
+            *duplicate_warnings(annotation, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames)]
+
+
 def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     imported = cvat_xml_to_annotation(_read_export(args.export_file), clip_id=clip.id, n_frames=clip.frames)
     target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
@@ -138,10 +157,9 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     save_annotation(merged, target)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
-    deviation_px = PreannotationConfig().court_node_deviation_px
-    for warning in [*annotation_warnings(merged), *keypoint_warnings(merged.keypoints, deviation_px=deviation_px)]:
-        print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
     pre = PreannotationConfig()
+    for warning in _warnings(merged, pre):
+        print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
     for hint in merge_suggestions(merged, max_gap_frames=pre.merge_max_gap_frames,
                                   max_shift_heights=pre.merge_max_shift_heights):
         print(f"SUGERENCIA {clip.id}: {hint}")  # read-only: merging stays manual in CVAT
