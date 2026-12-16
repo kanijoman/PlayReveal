@@ -55,6 +55,7 @@ def _run_sam(clip: BenchClip, args: argparse.Namespace, runner: Runner, pre: Pre
     frames = tqdm(_counted(runner(args.bench_dir / CLIPS_SUBDIR / clip.file, list(pre.prompts),
                                   model_id=pre.sam_model_id, device=args.device,
                                   chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
+                                  stitch_grace_frames=pre.stitch_grace_frames,
                                   max_objects=pre.max_objects, vram_fraction=pre.vram_fraction), seen),
                   total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
     prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}

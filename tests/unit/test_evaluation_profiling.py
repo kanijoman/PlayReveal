@@ -179,3 +179,11 @@ class TestProfileReport:
     ) -> None:
         report = self._report(PythonShare(total_s=10.0, python_s=python_s, top=[("a.py:1 f", python_s)]))
         assert ("evaluación de lenguaje" in report.lower() and "no se abre" not in report.lower()) is opens
+
+
+def test_python_share_text_does_not_call_the_approved_threshold_a_proposal() -> None:
+    from playreveal.evaluation.profiling import PythonShare, _python_section
+
+    for fraction in (0.4, 0.1):
+        share = PythonShare(total_s=10.0, python_s=10.0 * fraction, top=[("f", 1.0)])
+        assert "propuesto" not in " ".join(_python_section(share, 0.25))

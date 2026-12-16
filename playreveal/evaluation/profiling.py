@@ -228,10 +228,10 @@ def _python_section(python: PythonShare | None, alert: float) -> list[str]:
              f"`cProfile` encarece las llamadas Python, así que es una cota alta).",
              "- Funciones Python con más tiempo propio: " + "; ".join(f"`{n}` {_num(t, 2)} s" for n, t in python.top)]
     if python.fraction >= alert:
-        lines.append(f"- La cuota supera el umbral propuesto ({_num(100 * alert, 0)} %): **se abre la evaluación de lenguaje** "
+        lines.append(f"- La cuota supera el umbral fijado ({_num(100 * alert, 0)} %): **se abre la evaluación de lenguaje** "
                      f"(Rust por PyO3 en el punto caliente, o C++ como ejecutor; DECISIONS).")
     else:
-        lines.append(f"- La cuota queda por debajo del umbral propuesto ({_num(100 * alert, 0)} %): **no se abre la evaluación "
+        lines.append(f"- La cuota queda por debajo del umbral fijado ({_num(100 * alert, 0)} %): **no se abre la evaluación "
                      f"de lenguaje**; el cuello de botella no es Python.")
     return lines
 

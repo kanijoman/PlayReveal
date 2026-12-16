@@ -119,21 +119,48 @@ def _to_global(frame: SamFrame, start: int, mapping: dict[int, int], new_ids: It
     )
 
 
+def _subset(frame: SamFrame, keep: set[int]) -> SamFrame:
+    """*frame* restricted to the object ids in *keep* (boxes and prompts follow)."""
+    pairs = [(i, b) for i, b in zip(frame.object_ids, frame.boxes_xyxy, strict=True) if i in keep]
+    return SamFrame(
+        frame_idx=frame.frame_idx,
+        object_ids=[i for i, _ in pairs],
+        boxes_xyxy=[b for _, b in pairs],
+        prompt_to_obj_ids={p: [i for i in ids if i in keep] for p, ids in frame.prompt_to_obj_ids.items()},
+    )
+
+
+def _claim_late(
+    boundary: SamFrame, frame: SamFrame, mapping: dict[int, int], iou_threshold: float
+) -> None:
+    """Let the ids new on *frame* claim boundary objects nobody continues yet (in place)."""
+    unclaimed = set(boundary.object_ids) - set(mapping.values())
+    fresh = set(frame.object_ids) - set(mapping)
+    if unclaimed and fresh:
+        mapping.update(_match_boundary(_subset(boundary, unclaimed), _subset(frame, fresh), iou_threshold))
+
+
 def stitch_chunks(
-    chunks: Iterable[tuple[int, Iterable[SamFrame]]], *, iou_threshold: float
+    chunks: Iterable[tuple[int, Iterable[SamFrame]]], *, iou_threshold: float, grace_frames: int = 0
 ) -> Iterator[SamFrame]:
     """Frames of overlapping chunks (local indices and ids) as one video with global ids.
 
     The first frame of every chunk after the first repeats the previous chunk's last
-    frame: it is only used to carry ids across and is not yielded again.
+    frame: it is only used to carry ids across and is not yielded again. A new session
+    can take a few frames to re-detect an object of that frame: during the first
+    *grace_frames* frames of a chunk a new local id may still claim a boundary object
+    that no other id continues (same prompt, IoU with its boundary box).
     """
     new_ids = count(1)
     last: SamFrame | None = None
     for start, frames in chunks:
         mapping: dict[int, int] = {}
+        boundary = last
         for local_frame in frames:
             if last is not None and local_frame.frame_idx == 0:
                 mapping = _match_boundary(last, local_frame, iou_threshold)
                 continue
+            if boundary is not None and local_frame.frame_idx <= grace_frames:
+                _claim_late(boundary, local_frame, mapping, iou_threshold)
             last = _to_global(local_frame, start, mapping, new_ids)
             yield last

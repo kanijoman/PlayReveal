@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def _auto_device() -> str:
@@ -25,6 +25,27 @@ def _auto_device() -> str:
     except ImportError:
         pass
     return "cpu"
+
+
+class PlayFilterConfig(BaseModel):
+    """Which tracked people are in play (playreveal/tracking/play_filter.py, #70)."""
+
+    model_config = {"frozen": True}
+
+    # The court polygon is widened by this margin (m): runs along the sideline, throw-ins and
+    # chases after the ball leave the lines. Bench, table and crowd stay further out.
+    margin_m: float = Field(2.0, ge=0.0)
+    # Decision window (centred, s): a track enters play when this share of it is on the court
+    # and leaves when it falls below the lower share; two thresholds avoid flicker (hysteresis).
+    window_s: float = Field(3.0, gt=0.0)
+    enter_fraction: float = Field(0.6, gt=0.0, le=1.0)
+    exit_fraction: float = Field(0.3, ge=0.0, lt=1.0)
+
+    @model_validator(mode="after")
+    def _ordered_thresholds(self) -> PlayFilterConfig:
+        if self.exit_fraction > self.enter_fraction:
+            raise ValueError(f"exit_fraction {self.exit_fraction} above enter_fraction {self.enter_fraction}")
+        return self
 
 
 class Phase1Config(BaseModel):
@@ -74,6 +95,9 @@ class Phase1Config(BaseModel):
 
     # --- Tracking quality ---
     min_track_frames: int = Field(10, gt=0)
+    # Calibrated videos only: people outside the court (bench, crowd) are dropped from the timeline.
+    drop_out_of_play: bool = True
+    play_filter: PlayFilterConfig = Field(default_factory=PlayFilterConfig)
 
     # --- Team identification ---
     color_sample_frames: int = Field(150, gt=0)
@@ -114,7 +138,7 @@ class EvaluationConfig(BaseModel):
     ball_match_factor: float = Field(1.0, gt=0.0)  # match radius = factor × GT ball size
     event_tolerance_s: float = Field(1.0, ge=0.0)
     # Performance budget (scripts/profile_pipeline.py, #62), fixed before measuring: the game is
-    # processed in less than its duration. The Python-share alert is a proposal: above it the
+    # processed in less than its duration. Above the Python-share alert (approved 16/12/2026) the
     # language evaluation (Rust/C++ in the hot spot) opens.
     budget_realtime_factor: float = Field(1.0, gt=0.0)
     budget_game_minutes: float = Field(40.0, gt=0.0)
@@ -141,6 +165,9 @@ class PreannotationConfig(BaseModel):
     # Ids are stitched on the shared boundary frame; no VRAM is left behind between chunks.
     chunk_frames: int = Field(default=40, ge=2)
     stitch_iou: float = Field(default=0.5, gt=0.0, le=1.0)
+    # A new session re-detects objects of the boundary frame late (SAM hotstart delay, ~15
+    # frames): within this many frames a new id may still continue an unclaimed object (#68).
+    stitch_grace_frames: int = Field(default=15, ge=0)
     # SAM's memory grows with every tracked object (default cap 10000) and crowds are
     # found as "basketball player": 10 players + 3 referees + ball + 2 hoops + spare.
     max_objects: int = Field(default=40, ge=1)
@@ -158,6 +185,11 @@ class PreannotationConfig(BaseModel):
     # the other nodes of its keyframe puts it. Measured on bfl-zamora-1: well-annotated frames
     # stay under ~13 px, the misplaced nodes found were 30-170 px off.
     court_node_deviation_px: float = Field(default=20.0, gt=0.0)
+    # Importing from CVAT suggests merging a track with the one that ended up to this many frames
+    # before it (5 s at 30 fps) if the jump is at most this many body heights per frame (a sprint
+    # is ~0.15 heights/frame at 30 fps; the broadcast camera pans, hence the slack).
+    merge_max_gap_frames: int = Field(default=150, ge=1)
+    merge_max_shift_heights: float = Field(default=0.15, gt=0.0)
 
 
 _default_config: Phase1Config | None = None
@@ -187,6 +219,12 @@ def get_config() -> Phase1Config:
         bench_dir_override = os.getenv("PLAYREVEAL_BENCH_DIR")
         if bench_dir_override:
             kwargs["bench_dir"] = Path(bench_dir_override)
+        drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
+        if drop:
+            kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
+        margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
+        if margin:
+            kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))
         _default_config = Phase1Config(**kwargs)
     return _default_config
 

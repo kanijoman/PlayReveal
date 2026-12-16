@@ -11,7 +11,8 @@
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings; it warns
 (AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md and
-about court nodes far from where the others of their keyframe put them.
+about court nodes far from where the others of their keyframe put them, and suggests
+(SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
@@ -51,6 +52,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     label_attribute_updates,
 )
 from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
+from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
 ClientFactory = Callable[[], Any]
 _ENV = ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD")
@@ -139,6 +141,10 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     deviation_px = PreannotationConfig().court_node_deviation_px
     for warning in [*annotation_warnings(merged), *keypoint_warnings(merged.keypoints, deviation_px=deviation_px)]:
         print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
+    pre = PreannotationConfig()
+    for hint in merge_suggestions(merged, max_gap_frames=pre.merge_max_gap_frames,
+                                  max_shift_heights=pre.merge_max_shift_heights):
+        print(f"SUGERENCIA {clip.id}: {hint}")  # read-only: merging stays manual in CVAT
     return 0
 
 

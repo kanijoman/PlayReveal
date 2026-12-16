@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from playreveal.config import PreannotationConfig
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
@@ -47,8 +48,9 @@ def _manifest(tmp_path: Path, ids: tuple[str, ...] = ("c1",)) -> Path:
 
 def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str,
                  chunk_frames: int, stitch_iou: float, max_objects: int,
-                 vram_fraction: float):
+                 vram_fraction: float, stitch_grace_frames: int):
     assert video_path.suffix == ".mp4" and "basketball player" in prompts
+    assert stitch_grace_frames == PreannotationConfig().stitch_grace_frames  # the config reaches the runner
     for idx in range(6):
         ids = [5] if idx < 3 else []
         yield SamFrame(frame_idx=idx, object_ids=ids, boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)] * len(ids),
@@ -122,6 +124,23 @@ def test_cvat_import_warns_about_inconsistent_attributes_but_still_imports(
     out = capsys.readouterr().out
     assert code == 0 and "AVISO c1" in out and "árbitro con team" in out
     assert load_annotation(bench_dir / "annotations" / "c1", clip_id="c1", n_frames=6).tracks == corrected.tracks
+
+
+def test_cvat_import_suggests_merging_cut_tracks_with_the_attributes_to_refill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("cvat_bench")
+    boxes = [AnnotatedBox(frame=f, track_id=1, x=100, y=50, w=40, h=90, cls=TrackClass.PLAYER) for f in (1, 2)]
+    boxes += [AnnotatedBox(frame=f, track_id=2, x=104, y=50, w=40, h=90, cls=TrackClass.PLAYER) for f in (4, 5)]
+    corrected = ClipAnnotation(clip_id="c1", boxes=boxes, tracks={1: TrackAttributes(team="A", jersey="7")})
+    export = tmp_path / "export.xml"
+    export.write_text(annotation_to_cvat_xml(corrected, n_frames=6, width=320, height=180), encoding="utf-8")
+
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(export)])
+
+    out = capsys.readouterr().out
+    assert code == 0 and "SUGERENCIA c1: track 2" in out and "team=A jersey=7" in out
 
 
 def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
