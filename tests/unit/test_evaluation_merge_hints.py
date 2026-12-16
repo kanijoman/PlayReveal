@@ -122,3 +122,17 @@ def test_a_chain_never_joins_contradicting_identities() -> None:
     boxes = _track(1, 1, 50, 500) + _track(2, 60, 100, 505) + _track(3, 110, 150, 510)
     attrs = {1: TrackAttributes(team="A", jersey="7"), 3: TrackAttributes(team="B", jersey="9")}
     assert len(_hints(_annotation(boxes, attrs))) == 1  # the second link would merge two people
+
+
+def test_a_wrong_class_warning_points_at_the_track_whose_attributes_disagree() -> None:
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+    attrs = {1: TrackAttributes(team="A", jersey="7"), 2: TrackAttributes(team="A")}
+    (line,) = _hints(_annotation(boxes, attrs))
+    assert "el track 2 es jugador" in line and "su clase la errónea" in line
+
+
+def test_a_wrong_class_warning_says_when_the_attributes_confirm_both_classes() -> None:
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+    attrs = {1: TrackAttributes(team="A"), 2: TrackAttributes(name="Árbitro 1")}
+    (line,) = _hints(_annotation(boxes, attrs))
+    assert "confirman" in line and "personas distintas" in line

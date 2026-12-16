@@ -16,6 +16,7 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
 )
+from playreveal.evaluation.consistency import role_from_attributes
 
 _PERSON = (TrackClass.PLAYER, TrackClass.REFEREE)
 _FIELDS = ("team", "jersey", "name")
@@ -118,6 +119,24 @@ def _select(annotation: ClipAnnotation, spans: list[_Span], candidates: list[_Li
     return chosen
 
 
+_ROLE = {TrackClass.PLAYER: "jugador", TrackClass.REFEREE: "árbitro"}
+
+
+def _which_class(link: _Link, annotation: ClipAnnotation) -> str:
+    """Which of the two classes the attributes (team/jersey: player; «Árbitro N»: referee) doubt."""
+    empty = TrackAttributes()
+    inferred = {sp.track_id: role_from_attributes(annotation.tracks.get(sp.track_id, empty))
+                for sp in (link.prev, link.nxt)}
+    suspects = [sp for sp in (link.prev, link.nxt) if inferred[sp.track_id] not in (None, sp.cls)]
+    if len(suspects) == 1:
+        sp = suspects[0]
+        return (f"Por sus atributos el track {sp.track_id} es {_ROLE[inferred[sp.track_id]]}: "  # type: ignore[index]
+                f"probablemente es su clase la errónea; corrígela antes de fusionar")
+    if all(inferred[sp.track_id] == sp.cls for sp in (link.prev, link.nxt)):
+        return "Los atributos confirman las dos clases: probablemente son personas distintas (falso aviso)"
+    return "Corrígela antes de fusionar"
+
+
 def _describe(link: _Link, annotation: ClipAnnotation) -> str:
     empty = TrackAttributes()
     prev, nxt = link.prev, link.nxt
@@ -125,7 +144,7 @@ def _describe(link: _Link, annotation: ClipAnnotation) -> str:
              f"track {prev.track_id} (hasta el {prev.last.frame - 1}; hueco de {link.gap - 1})")
     if link.wrong_class:
         return (f"{where}, pero son de clase distinta ({prev.cls.name.lower()} y {nxt.cls.name.lower()}): "
-                f"una clase está mal (un jugador no pasa a árbitro ni al revés); corrígela antes de fusionar")
+                f"una clase está mal (un jugador no pasa a árbitro ni al revés). {_which_class(link, annotation)}")
     refill = _refill(annotation.tracks.get(prev.track_id, empty), annotation.tracks.get(nxt.track_id, empty))
     return f"{where}: fusionar en CVAT y rellenar {refill}"
 

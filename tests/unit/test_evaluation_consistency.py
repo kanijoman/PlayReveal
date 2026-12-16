@@ -73,3 +73,28 @@ def test_several_tracks_with_the_same_problem_are_one_warning() -> None:
     clip = _clip({**_CONSISTENT, 2: (_P, None), 3: (_P, None)})
     (warning,) = annotation_warnings(clip)
     assert "2" in warning and "3" in warning
+
+
+def test_a_player_with_a_referee_name_is_reported_even_with_a_team() -> None:
+    """A name «Árbitro N» only exists for referees: the class (or the name) is wrong."""
+    (warning,) = annotation_warnings(_clip({**_CONSISTENT, 2: (_P, _team("Zamora", name="Árbitro 2"))}))
+    assert "jugador con nombre de árbitro" in warning and "2" in warning
+
+
+def test_a_referee_with_a_jersey_is_reported() -> None:
+    (warning,) = annotation_warnings(_clip({**_CONSISTENT, 4: (_R, _team(None, name="Árbitro 1", jersey="7"))}))
+    assert "árbitro con dorsal" in warning and "4" in warning
+
+
+@pytest.mark.parametrize(("attrs", "role"), [
+    (_team("Zamora"), _P),
+    (_team(None, jersey="7"), _P),
+    (_team(None, name="Árbitro 1"), _R),
+    (_team(None, name="Kati"), None),  # a name alone says nothing
+    (_team(None), None),
+    (_team("Zamora", name="Árbitro 1"), None),  # contradictory evidence
+])
+def test_role_suggested_by_the_attributes(attrs: TrackAttributes, role: TrackClass | None) -> None:
+    from playreveal.evaluation.consistency import role_from_attributes
+
+    assert role_from_attributes(attrs) == role

@@ -22,6 +22,19 @@ def _ids(tracks: list[int]) -> str:
     return ", ".join(str(t) for t in sorted(tracks))
 
 
+def role_from_attributes(attrs: TrackAttributes) -> TrackClass | None:
+    """The role a track's attributes point to, if they point to one clearly.
+
+    A name «Árbitro N» only exists for referees; a team or a jersey only for players. Both
+    kinds of evidence together are contradictory (nothing is inferred), and so is a name alone.
+    """
+    referee = bool(attrs.name and _REFEREE_NAME.match(attrs.name))
+    player = bool(attrs.team or attrs.jersey)
+    if referee == player:
+        return None
+    return TrackClass.REFEREE if referee else TrackClass.PLAYER
+
+
 def annotation_warnings(annotation: ClipAnnotation) -> list[str]:
     """One warning per broken convention, naming the offending tracks (empty = consistent)."""
     classes: dict[int, TrackClass] = {}
@@ -38,6 +51,12 @@ def annotation_warnings(annotation: ClipAnnotation) -> list[str]:
     bad_name = [t for t, a in referees.items() if a.name and not _REFEREE_NAME.match(a.name)]
     if bad_name:
         warnings.append(f"nombre de árbitro que no sigue «Árbitro N»: tracks {_ids(bad_name)}")
+    referee_named = [t for t, a in players.items() if a.name and _REFEREE_NAME.match(a.name)]
+    if referee_named:
+        warnings.append(f"jugador con nombre de árbitro (¿la clase o el nombre están mal?): tracks {_ids(referee_named)}")
+    with_jersey = [t for t, a in referees.items() if a.jersey]
+    if with_jersey:
+        warnings.append(f"árbitro con dorsal (¿es un jugador?): tracks {_ids(with_jersey)}")
     no_team = [t for t, a in players.items() if not a.team]
     if no_team:
         warnings.append(f"jugador sin team: tracks {_ids(no_team)}")
