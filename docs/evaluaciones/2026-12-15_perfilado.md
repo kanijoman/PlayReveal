@@ -45,5 +45,5 @@ Régimen estacionario (sin la carga del modelo, 0,4 s): factor de tiempo real **
 
 ## Lectura y decisión
 - Con `yolov8n.pt` (el modelo más pequeño, 85 MB de VRAM, GPU al 14 %) el pipeline cumple el presupuesto con margen (×1,71); el cuello es la detección (53 %), después la decodificación (20 %) y el seguimiento (15 %, Python puro de ByteTrack). La GPU está infrautilizada: el trabajo es secuencial CPU↔GPU.
-- La cuota de Python (40,5 %) supera el 25 % **propuesto**, pero es una cota alta (cProfile encarece las llamadas) y lo midió un modelo que no será el definitivo. **No se decide el lenguaje todavía**: el umbral del 25 % está pendiente de validar por el usuario, y la medición se repite con el detector candidato de la fase 2 (RF-DETR/YOLO mayor), que desplazará el reparto hacia la GPU.
+- La cuota de Python (40,5 %) supera el umbral del 25 % (aprobado por el usuario el 16/12/2026), pero es una cota alta (cProfile encarece las llamadas) y lo midió un modelo que no será el definitivo. **No se decide el lenguaje todavía**: el umbral queda fijado y la medición se repite con el detector candidato de la fase 2 (RF-DETR/YOLO mayor), que desplazará el reparto hacia la GPU.
 - Candidatos de optimización sin cambiar de lenguaje: solapar decodificación y detección (hilo/cola), procesar por lotes, y vectorizar `tlwh`/`tlbr` del seguimiento.
