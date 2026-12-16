@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
+    SegmentKind,
     TrackAttributes,
     TrackClass,
 )
@@ -26,6 +27,20 @@ _REFEREE_NAME = re.compile(r"^Árbitro \d+$")
 
 def _ids(tracks: list[int]) -> str:
     return ", ".join(str(t) for t in sorted(tracks))
+
+
+def live_view(annotation: ClipAnnotation) -> ClipAnnotation:
+    """The annotation restricted to live play, when the clip declares segments.
+
+    Replays and wipes are not annotated, so people warnings (missing team, crowds, duplicates,
+    merge hints) only make sense on live frames. Without segments every frame counts.
+    """
+    if not annotation.segments:
+        return annotation
+    boxes = [b for b in annotation.boxes if annotation.segment_kind(b.frame) == SegmentKind.LIVE]
+    present = {b.track_id for b in boxes}
+    return annotation.model_copy(update={
+        "boxes": boxes, "tracks": {t: a for t, a in annotation.tracks.items() if t in present}})
 
 
 def role_from_attributes(attrs: TrackAttributes) -> TrackClass | None:
