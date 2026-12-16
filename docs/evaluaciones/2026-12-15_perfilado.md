@@ -36,7 +36,7 @@ Régimen estacionario (sin la carga del modelo, 0,4 s): factor de tiempo real **
 ## Python
 - Cuota de Python (tiempo propio de funciones en Python sobre el total): **40,5 %**; si fueran gratis, el rendimiento subiría como máximo ×1,68 (cota de Amdahl; `cProfile` encarece las llamadas Python, así que es una cota alta).
 - Funciones Python con más tiempo propio: `single_object_track.py:139 tlwh` 0,64 s; `single_object_track.py:151 tlbr` 0,48 s; `detector.py:149 _extract_detections` 0,46 s; `typing.py:168 _type_check` 0,33 s; `module.py:1787 _call_impl` 0,23 s; `typing.py:1054 __typing_subst__` 0,18 s; `phase1.py:178 _execute` 0,16 s; `kalman_filter.py:121 multi_predict` 0,15 s
-- La cuota supera el umbral propuesto (25 %): **se abre la evaluación de lenguaje** (Rust por PyO3 en el punto caliente, o C++ como ejecutor; DECISIONS).
+- La cuota supera el umbral fijado (25 %): **se abre la evaluación de lenguaje** (Rust por PyO3 en el punto caliente, o C++ como ejecutor; DECISIONS).
 
 ## Reproducir
 ```powershell

@@ -106,3 +106,42 @@ def test_pipeline_cleaning_drops_people_out_of_play_only_when_calibrated() -> No
     off = clean_records(records, fps=FPS, cfg=cfg.model_copy(update={"drop_out_of_play": False}),
                         calibrated=True)
     assert {r.track_id for r in off} == {1, 2}
+
+
+def test_hysteresis_thresholds_must_be_ordered() -> None:
+    """An exit share above the enter share made a constant 0.5 flip every record (review of #84)."""
+    with pytest.raises(ValueError, match="exit_fraction"):
+        PlayFilterConfig(enter_fraction=0.4, exit_fraction=0.6)
+
+
+def test_the_window_is_measured_in_frames_not_in_records() -> None:
+    """Detection gaps: 10 records inside, a 100-frame hole, then 10 outside. By record count the
+    outside run looks 'mostly inside' (a 30-record window spans both); by time it is not."""
+    records = _track(1, [10.0] * 10) + _track(1, [-8.0] * 10, first=110)
+    kept = _kept(records, 1)
+    assert kept and max(kept) < 110
+
+
+def test_proximity_pairs_of_dropped_people_are_dropped_too() -> None:
+    from playreveal.export.models import ProximityRecord
+    from playreveal.pipeline.phase1 import clean_proximity
+
+    kept = filter_in_play(_track(1, [10.0] * 5) + _track(2, [-8.0] * 5) + _track(4, [11.0] * 5), fps=FPS, config=CFG)
+
+    def pair(a: int, b: int) -> ProximityRecord:
+        return ProximityRecord(track_id_a=a, track_id_b=b, frame_idx=2, timestamp_ms=200.0, distance_m=1.0)
+
+    assert clean_proximity([pair(1, 2), pair(1, 4)], kept) == [pair(1, 4)]
+
+
+def test_play_filter_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    import playreveal.config as config
+
+    monkeypatch.setattr(config, "_default_config", None)
+    monkeypatch.setenv("PLAYREVEAL_DROP_OUT_OF_PLAY", "false")
+    monkeypatch.setenv("PLAYREVEAL_PLAY_MARGIN_M", "3.5")
+    try:
+        cfg = config.get_config()
+        assert cfg.drop_out_of_play is False and cfg.play_filter.margin_m == 3.5
+    finally:
+        config._default_config = None

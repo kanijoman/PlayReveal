@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def _auto_device() -> str:
@@ -40,6 +40,12 @@ class PlayFilterConfig(BaseModel):
     window_s: float = Field(3.0, gt=0.0)
     enter_fraction: float = Field(0.6, gt=0.0, le=1.0)
     exit_fraction: float = Field(0.3, ge=0.0, lt=1.0)
+
+    @model_validator(mode="after")
+    def _ordered_thresholds(self) -> PlayFilterConfig:
+        if self.exit_fraction > self.enter_fraction:
+            raise ValueError(f"exit_fraction {self.exit_fraction} above enter_fraction {self.enter_fraction}")
+        return self
 
 
 class Phase1Config(BaseModel):
@@ -213,6 +219,12 @@ def get_config() -> Phase1Config:
         bench_dir_override = os.getenv("PLAYREVEAL_BENCH_DIR")
         if bench_dir_override:
             kwargs["bench_dir"] = Path(bench_dir_override)
+        drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
+        if drop:
+            kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
+        margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
+        if margin:
+            kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))
         _default_config = Phase1Config(**kwargs)
     return _default_config
 

@@ -46,7 +46,7 @@ def _compatible(a: TrackAttributes, b: TrackAttributes) -> bool:
 def _score(prev: _Span, nxt: _Span, max_gap: int, max_shift_heights: float) -> float | None:
     """Distance of the jump over what a runner covers in the gap (≤ 1 = plausible), or None."""
     gap = nxt.first.frame - prev.last.frame
-    if prev.cls != nxt.cls or not 0 < gap <= max_gap:
+    if prev.cls != nxt.cls or not 0 < gap <= max_gap + 1:  # max_gap counts the missing frames
         return None
     dx = (nxt.first.x + nxt.first.w / 2) - (prev.last.x + prev.last.w / 2)
     dy = (nxt.first.y + nxt.first.h / 2) - (prev.last.y + prev.last.h / 2)
@@ -79,14 +79,25 @@ def merge_suggestions(
             score = _score(prev, nxt, max_gap_frames, max_shift_heights)
             if prev is not nxt and score is not None and _compatible(*attrs):
                 pairs.append((score, prev, nxt))
+    chain_attrs = {sp.track_id: annotation.tracks.get(sp.track_id, empty) for sp in spans}
+    chain_of = {sp.track_id: sp.track_id for sp in spans}  # track -> chain id (union of linked tracks)
     used_prev: set[int] = set()
     used_next: set[int] = set()
     chosen: list[tuple[_Span, _Span]] = []
     for _, prev, nxt in sorted(pairs, key=lambda p: (p[2].first.frame - p[1].last.frame, p[0])):
-        if prev.track_id not in used_prev and nxt.track_id not in used_next:
-            used_prev.add(prev.track_id)
-            used_next.add(nxt.track_id)
-            chosen.append((prev, nxt))
+        if prev.track_id in used_prev or nxt.track_id in used_next:
+            continue
+        a, b = chain_of[prev.track_id], chain_of[nxt.track_id]
+        if a == b or not _compatible(chain_attrs[a], chain_attrs[b]):
+            continue  # the whole chain must stay one person, not only each pair
+        used_prev.add(prev.track_id)
+        used_next.add(nxt.track_id)
+        chain_attrs[a] = TrackAttributes(**{f: getattr(chain_attrs[a], f) or getattr(chain_attrs[b], f)
+                                            for f in _FIELDS})
+        for track, chain in chain_of.items():
+            if chain == b:
+                chain_of[track] = a
+        chosen.append((prev, nxt))
     lines = []
     for prev, nxt in sorted(chosen, key=lambda p: p[1].first.frame):
         a = annotation.tracks.get(prev.track_id, empty)

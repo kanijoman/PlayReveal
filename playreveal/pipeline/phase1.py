@@ -163,6 +163,15 @@ def clean_records(
     return records
 
 
+def clean_proximity(
+    pairs: list[ProximityRecord], records: list[EnrichedTrackRecord]
+) -> list[ProximityRecord]:
+    """Proximity pairs whose two tracks both still have a record on that frame."""
+    present = {(r.track_id, r.frame_idx) for r in records}
+    return [p for p in pairs
+            if (p.track_id_a, p.frame_idx) in present and (p.track_id_b, p.frame_idx) in present]
+
+
 class Phase1Pipeline:
     """Runs the full Phase 1 processing for a single video file."""
 
@@ -310,7 +319,7 @@ class Phase1Pipeline:
             fps=fps,
             total_frames=total_frames,
             records=records,
-            proximity_records=proximity_records,
+            proximity_records=clean_proximity(proximity_records, records),
         )
         _cb(88.0, "Exportando resultados")
         timeline_path = exporter.export_json(timeline)

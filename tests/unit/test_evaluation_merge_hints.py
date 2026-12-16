@@ -88,3 +88,17 @@ def test_a_chain_of_fragments_gives_one_suggestion_per_link() -> None:
 def test_a_suggestion_without_attributes_says_there_is_nothing_to_refill() -> None:
     out = _hints(_annotation(_track(1, 1, 100, 500) + _track(2, 105, 200, 505)))
     assert "sin atributos" in out[0]
+
+
+def test_a_gap_of_exactly_the_maximum_is_suggested() -> None:
+    """Reported gap = missing frames (track ends at 100, next starts at 251: 150 missing)."""
+    boxes = _track(1, 1, 100, 500) + _track(2, 251, 300, 500)
+    assert len(_hints(_annotation(boxes), gap=150, shift=5.0)) == 1
+    assert _hints(_annotation(_track(1, 1, 100, 500) + _track(2, 252, 300, 500)), gap=150, shift=5.0) == []
+
+
+def test_a_chain_never_joins_contradicting_identities() -> None:
+    """1 (team A, #7) -> 2 (nothing) -> 3 (team B, #9): each pair is compatible, the chain is not."""
+    boxes = _track(1, 1, 50, 500) + _track(2, 60, 100, 505) + _track(3, 110, 150, 510)
+    attrs = {1: TrackAttributes(team="A", jersey="7"), 3: TrackAttributes(team="B", jersey="9")}
+    assert len(_hints(_annotation(boxes, attrs))) == 1  # the second link would merge two people
