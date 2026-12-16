@@ -90,3 +90,19 @@ def test_link_before_the_first_import_only_stores_the_group(tmp_path: Path) -> N
     assert not (target / "tracks.txt").exists()  # no half-made annotation that would break verify
     assert script.main([*base, "import", "c1", str(xml)]) == 0
     assert {b.track_id for b in load_annotation(target, clip_id="c1", n_frames=6).boxes} == {3}
+
+
+def test_import_warns_only_about_the_live_play(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Regression: replay tracks (no team, crowds, duplicates) flooded the import with warnings."""
+    script, (base, _, target) = _script(), _setup(tmp_path)
+    target.mkdir(parents=True)
+    (target / "segments.json").write_text(
+        '[{"start": 1, "end": 2, "kind": "live"}, {"start": 3, "end": 6, "kind": "replay"}]', encoding="utf-8")
+    boxes = [AnnotatedBox(frame=f, track_id=7, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER) for f in (4, 5)]
+    xml = tmp_path / "replay.xml"
+    xml.write_text(annotation_to_cvat_xml(ClipAnnotation(clip_id="c1", boxes=[
+        AnnotatedBox(frame=1, track_id=3, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER), *boxes],
+        tracks={3: TrackAttributes(team="Domusa")}), n_frames=6, width=320, height=180), encoding="utf-8")
+    assert script.main([*base, "import", "c1", str(xml)]) == 0
+    out = capsys.readouterr().out
+    assert "sin team" not in out and "SUGERENCIA" not in out

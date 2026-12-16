@@ -11,7 +11,7 @@
 
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and keeps its segments, events, clock readings and identity links; it warns
-(AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md and
+(AVISO, never blocks), on live play only when segments are declared, about attributes that break the conventions of docs/DATA_FORMATS.md and
 about court nodes far from where the others of their keyframe put them, and suggests
 (SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
 link records that tracks are one person (after a replay or a cut the person comes back as a new
@@ -58,6 +58,7 @@ from playreveal.evaluation.consistency import (  # noqa: E402
     crowd_warnings,
     duplicate_warnings,
     keypoint_warnings,
+    live_view,
 )
 from playreveal.evaluation.cvat import (  # noqa: E402
     COURT_LABEL,
@@ -151,10 +152,11 @@ def _manual_parts(target: Path) -> dict[str, Any]:
 def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]:
     """Every consistency warning of an imported annotation (conventions, court, crowd, duplicates)."""
     limits = {TrackClass.REFEREE: pre.max_referees_on_court, TrackClass.PLAYER: pre.max_players_on_court}
-    return [*annotation_warnings(annotation),
+    live = live_view(annotation)  # replays and wipes are not annotated: no people warnings there
+    return [*annotation_warnings(live),
             *keypoint_warnings(annotation.keypoints, deviation_px=pre.court_node_deviation_px),
-            *crowd_warnings(annotation, limits=limits),
-            *duplicate_warnings(annotation, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames)]
+            *crowd_warnings(live, limits=limits),
+            *duplicate_warnings(live, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames)]
 
 
 def _read_links(target: Path) -> list[list[int]]:
@@ -182,7 +184,7 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     pre = PreannotationConfig()
     for warning in [*link_warnings, *_warnings(merged, pre)]:
         print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
-    for hint in merge_suggestions(merged, max_gap_frames=pre.merge_max_gap_frames,
+    for hint in merge_suggestions(live_view(merged), max_gap_frames=pre.merge_max_gap_frames,
                                   max_shift_heights=pre.merge_max_shift_heights):
         print(f"SUGERENCIA {clip.id}: {hint}")  # read-only: merging stays manual in CVAT
     return 0

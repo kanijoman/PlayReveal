@@ -7,10 +7,12 @@ import pytest
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
+    Segment,
+    SegmentKind,
     TrackAttributes,
     TrackClass,
 )
-from playreveal.evaluation.consistency import annotation_warnings
+from playreveal.evaluation.consistency import annotation_warnings, crowd_warnings, live_view
 
 _P, _R = TrackClass.PLAYER, TrackClass.REFEREE
 
@@ -170,3 +172,31 @@ class TestDuplicateBoxes:
 
         boxes = _boxes(1, TrackClass.BALL, range(1, 20)) + _boxes(2, TrackClass.BALL, range(1, 20), 1)
         assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3) == []
+
+
+class TestLiveView:
+    """Warnings about people are for the live play: replays and wipes are not annotated (#94)."""
+
+    @staticmethod
+    def _annotation(segments: list[Segment]) -> ClipAnnotation:
+        boxes = [AnnotatedBox(frame=f, track_id=1, x=0, y=0, w=10, h=20, cls=TrackClass.PLAYER) for f in (1, 2, 3)]
+        boxes += [AnnotatedBox(frame=f, track_id=2, x=0, y=0, w=10, h=20, cls=TrackClass.PLAYER) for f in (3, 4)]
+        return ClipAnnotation(clip_id="c", boxes=boxes, tracks={1: TrackAttributes(team="A"),
+                                                                 2: TrackAttributes(team="B")},
+                              segments=segments)
+
+    def test_without_segments_everything_counts(self) -> None:
+        annotation = self._annotation([])
+        assert live_view(annotation) == annotation
+
+    def test_only_boxes_and_tracks_of_live_frames_remain(self) -> None:
+        live = live_view(self._annotation([Segment(start=1, end=2, kind=SegmentKind.LIVE),
+                                           Segment(start=3, end=4, kind=SegmentKind.REPLAY)]))
+        assert {b.frame for b in live.boxes} == {1, 2} and sorted(live.tracks) == [1]
+
+    def test_a_replay_only_crowd_raises_no_warning(self) -> None:
+        annotation = self._annotation([Segment(start=1, end=2, kind=SegmentKind.LIVE),
+                                       Segment(start=3, end=4, kind=SegmentKind.REPLAY)])
+        limits = {TrackClass.PLAYER: 1}
+        assert crowd_warnings(annotation, limits=limits)  # frame 3 has two players
+        assert crowd_warnings(live_view(annotation), limits=limits) == []
