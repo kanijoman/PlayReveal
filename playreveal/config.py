@@ -27,6 +27,19 @@ def _auto_device() -> str:
     return "cpu"
 
 
+class BallContactConfig(BaseModel):
+    """When the ball counts as in a player's hands (playreveal/tracking/ball_state.py, #36)."""
+
+    model_config = {"frozen": True}
+
+    # The holder's box is widened by this fraction of its height around the ball (hands reach out).
+    margin_frac: float = Field(0.1, ge=0.0)
+    # The ball must stay on the same player this long: a pass crossing a defender's box in the
+    # image overlaps it for a few frames only. Shorter gaps (hands hide the ball) do not break it.
+    min_contact_s: float = Field(0.3, gt=0.0)
+    gap_s: float = Field(0.2, ge=0.0)
+
+
 class PlayFilterConfig(BaseModel):
     """Which tracked people are in play (playreveal/tracking/play_filter.py, #70)."""
 
@@ -98,6 +111,8 @@ class Phase1Config(BaseModel):
     # Calibrated videos only: people outside the court (bench, crowd) are dropped from the timeline.
     drop_out_of_play: bool = True
     play_filter: PlayFilterConfig = Field(default_factory=PlayFilterConfig)
+    # Calibrated videos only: the ball in the air has no floor position (#36).
+    ball_contact: BallContactConfig = Field(default_factory=BallContactConfig)
 
     # --- Team identification ---
     color_sample_frames: int = Field(150, gt=0)
@@ -222,6 +237,12 @@ def get_config() -> Phase1Config:
         drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
         if drop:
             kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
+        contact = {f: float(v) for f, env in (("min_contact_s", "PLAYREVEAL_BALL_MIN_CONTACT_S"),
+                                              ("gap_s", "PLAYREVEAL_BALL_GAP_S"),
+                                              ("margin_frac", "PLAYREVEAL_BALL_MARGIN_FRAC"))
+                   if (v := os.getenv(env))}
+        if contact:
+            kwargs["ball_contact"] = BallContactConfig(**contact)
         margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
         if margin:
             kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

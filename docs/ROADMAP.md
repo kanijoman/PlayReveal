@@ -35,7 +35,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 ## Límites conocidos
 - **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2.
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
-- **Balón en vuelo** con posición falsa (proyección al suelo) hasta la fase 4.
+- **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
 - **No escala a un partido completo**: línea temporal en memoria y un JSON único.
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.

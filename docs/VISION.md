@@ -33,6 +33,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 **Señales** (`playreveal/signals/derivator.py`)
 - Velocidad con `dt` real entre apariciones; un hueco > 10 frames reinicia velocidad y aceleración a 0. Parado si < 0,3 m/s. Pares a menos de 4 m.
 - Filtro de tracks con < 10 apariciones (`min_track_frames`).
+- **Balón en mano o en vuelo** (`playreveal/tracking/ball_state.py`, solo con calibración; `BallContactConfig`): el balón está en manos de quien contiene su centro en su caja ampliada `margin_frac` (0,1 de su altura) durante al menos `min_contact_s` (0,3 s; huecos de hasta `gap_s` = 0,2 s no cortan el contacto, y un pase que cruza la caja de un defensor en la imagen no cuenta). En mano toma la posición del portador y una velocidad real; si no, `ball_in_flight`: sin velocidad y sin interpolación lineal sobre el suelo. Límite: si el balón desaparece durante un pase y sus dos últimas detecciones caen en manos, la interpolación (hueco ≤ 60 frames) puede rellenar el pase sobre el suelo con `ball_in_flight=false`. La trayectoria parabólica con la altura del aro queda para la calibración por frame.
 - **Personas en juego** (`playreveal/tracking/play_filter.py`, solo con calibración; `Phase1Config.drop_out_of_play`): por track y en el tiempo, nunca por frame. Un track está en juego mientras una ventana centrada de `PlayFilterConfig.window_s` (3 s) de sus posiciones cae sobre todo dentro de la pista ampliada `margin_m` (2 m); entra por encima de `enter_fraction` (0,6) y sale por debajo de `exit_fraction` (0,3), así un saque de banda o una persecución del balón no lo expulsan y banquillo, mesa y público (fuera de forma sostenida) sí; el balón no se filtra. Pendiente de #70: árbitro frente a entrenador, imágenes publicitarias y cotas 5 + 5 jugadores / `n_referees`.
 
 **Equipos** (`playreveal/identification`)
@@ -43,7 +44,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 
 ## Límites conocidos de la percepción actual
 - **Homografía única**: inválida con una cámara que se mueve o hace zoom (emisión). Sin detección de cortes ni repeticiones.
-- **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire cae en una posición falsa (velocidades irreales). Solo es aceptable con el balón en mano o en contacto.
+- **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire no tiene posición en cancha. Se marca `ball_in_flight` y no lleva posición ni velocidad; su trayectoria se estimará con la calibración por frame.
 - **Sin identidad**: no hay dorsales; las estadísticas por jugador no son posibles.
 - **Escala**: todo en memoria y un JSON único; no apto para un partido completo (ver DATA_FORMATS).
 - **Emisión**: aunque se resuelva todo lo anterior, solo se observa a quien está en plano; toda métrica física llevará su cobertura.

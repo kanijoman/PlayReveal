@@ -45,6 +45,9 @@ class EnrichedTrackRecord(BaseModel):
     # True when court_pos is within FIBA court bounds (or no homography available).
     # Out-of-court records are kept in the timeline for Ola 3 event detection.
     is_in_court: bool = True
+    # Ball only: True when it is not in anyone's hands. Its court_pos is then NOT a position (the
+    # floor homography does not hold in the air) and velocity/acceleration are 0 (#36).
+    ball_in_flight: bool = False
 
 
 class ProximityRecord(BaseModel):
@@ -93,6 +96,7 @@ class GameTimeline(BaseModel):
                     "heading_deg": r.heading_deg,
                     "is_stationary": r.is_stationary,
                     "is_in_court": r.is_in_court,
+                    "ball_in_flight": r.ball_in_flight,
                     "confidence": r.confidence,
                     "track_state": r.track_state.value,
                     "detection_class": r.detection_class.value,

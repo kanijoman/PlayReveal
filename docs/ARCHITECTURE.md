@@ -20,7 +20,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 |---|---|---|
 | `playreveal/ingestion` | lectura del vídeo con muestreo a `target_fps` (`effective_fps` y `effective_total_frames` describen el flujo que se procesa) y redimensionado | `video_reader.py`, `preprocessor.py` |
 | `playreveal/detection` | inferencia YOLO (modelo principal + modelo de balón opcional) o Roboflow serverless; mapeo de clases por nombre | `detector.py`, `models.py` |
-| `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `play_filter.py`, `models.py` |
+| `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `play_filter.py`, `ball_state.py`, `models.py` |
 | `playreveal/court` | modelo de cancha FIBA (28 × 15 m, origen esquina inferior izquierda), puntos de referencia FIBA con nombre, homografía desde puntos de control, transformación píxel → metros | `models.py`, `landmarks.py`, `homography.py`, `coordinates.py` |
 | `playreveal/signals` | velocidad, aceleración, rumbo, parado; pares por proximidad | `derivator.py` |
 | `playreveal/identification` | color de camiseta (HSV), clustering de equipos (KMeans) y sugerencia de etiqueta con fashion-CLIP | `color_extractor.py`, `team_clusterer.py`, `models.py` |
@@ -50,7 +50,7 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 
 ## Configuración y entorno
 - `playreveal/config.py`: `Phase1Config` inmutable con todos los umbrales (modelo, fps objetivo, tamaño de frame, ByteTrack, calidad, señales, equipos, almacenamiento, banco); `get_config()` la crea una vez y lee `.env`. `EvaluationConfig`: umbrales de las métricas del banco (IoU, radio del balón, tolerancia de eventos). `PreannotationConfig`: modelo SAM 3, prompts → clase, tamaño de tramo, IoU de empalme de ids, topes de objetos y de VRAM, tamaño máximo por clase y tolerancia de fotogramas clave para CVAT.
-- Variables: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR` (banco de evaluación, por defecto `data/bench`), `PLAYREVEAL_DROP_OUT_OF_PLAY` (`false` desactiva el filtro de personas fuera de juego) y `PLAYREVEAL_PLAY_MARGIN_M` (margen de la pista en metros), `ROBOFLOW_MODEL_ID` + `ROBOFLOW_API_KEY` (detector serverless opcional); `ROBOFLOW_*` también para descargar el dataset (`scripts/download_models.py`). Ejemplo en `.env.example`.
+- Variables: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR` (banco de evaluación, por defecto `data/bench`), `PLAYREVEAL_DROP_OUT_OF_PLAY` (`false` desactiva el filtro de personas fuera de juego) y `PLAYREVEAL_PLAY_MARGIN_M` (margen de la pista en metros), `PLAYREVEAL_BALL_MIN_CONTACT_S`/`PLAYREVEAL_BALL_GAP_S`/`PLAYREVEAL_BALL_MARGIN_FRAC` (contacto del balón con el portador), `ROBOFLOW_MODEL_ID` + `ROBOFLOW_API_KEY` (detector serverless opcional); `ROBOFLOW_*` también para descargar el dataset (`scripts/download_models.py`). Ejemplo en `.env.example`.
 - Dispositivo automático: `cuda` > `mps` > `cpu`.
 
 ## Frontend
