@@ -26,6 +26,7 @@ from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
+from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.models import TrackSnapshot, TrackState
 from playreveal.tracking.play_filter import filter_in_play
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
@@ -79,8 +80,8 @@ def interpolate_ball_positions(
         anchor = ball_records[i]
         next_det = ball_records[i + 1]
         gap = next_det.frame_idx - anchor.frame_idx
-        if gap > max_gap_frames:
-            continue
+        if gap > max_gap_frames or anchor.ball_in_flight or next_det.ball_in_flight:
+            continue  # no floor position in the air: nothing to interpolate on the floor plane
         dist_m = math.hypot(
             next_det.court_pos.x_m - anchor.court_pos.x_m,
             next_det.court_pos.y_m - anchor.court_pos.y_m,
@@ -156,6 +157,8 @@ def clean_records(
     records: list[EnrichedTrackRecord], *, fps: float, cfg: Phase1Config, calibrated: bool
 ) -> list[EnrichedTrackRecord]:
     """Fill ball gaps, drop short tracks and, with a calibration, people out of play."""
+    if calibrated:  # ball in hand vs in flight needs court positions (#36)
+        records = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact)
     records = interpolate_ball_positions(records, fps=fps)
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated

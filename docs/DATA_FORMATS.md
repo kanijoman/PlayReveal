@@ -16,10 +16,10 @@ Formatos que produce y consume PlayReveal: la línea temporal actual, el modelo 
 
 ## Línea temporal actual (`timeline.json` y CSV)
 `GameTimeline` (`playreveal/export/models.py`): `video_path`, `processed_at` (UTC), `fps`, `total_frames`, `records[]`, `proximity_records[]`. `fps` y `total_frames` son los del flujo **procesado** (remuestreado a `target_fps`), igual que `frame_idx`: el tiempo de un registro es `frame_idx / fps`, no el del vídeo original.
-- `EnrichedTrackRecord`: `track_id` (−1 = balón inyectado), `frame_idx`, `timestamp_ms`, `bbox` (píxeles del frame original), `court_pos`, `confidence` (0,5 en registros de balón interpolados), `track_state`, `detection_class` (`PLAYER`/`BALL`), `velocity_ms`, `acceleration_ms2`, `heading_deg`, `is_stationary`, `is_in_court`.
+- `EnrichedTrackRecord`: `track_id` (−1 = balón inyectado), `frame_idx`, `timestamp_ms`, `bbox` (píxeles del frame original), `court_pos`, `confidence` (0,5 en registros de balón interpolados), `track_state`, `detection_class` (`PLAYER`/`BALL`), `velocity_ms`, `acceleration_ms2`, `heading_deg`, `is_stationary`, `is_in_court`, `ball_in_flight` (solo balón: `true` si no está en manos de nadie; su `court_pos` **no es una posición** y `velocity_ms`/`acceleration_ms2` son 0).
 - `ProximityRecord`: `track_id_a`, `track_id_b`, `frame_idx`, `timestamp_ms`, `distance_m` (pares a ≤ `proximity_max_distance_m`).
 - CSV: una fila por registro con `court_x_m`, `court_y_m` y los campos escalares.
-- **Límites**: un solo fichero en memoria (no escala a un partido completo); sin identidad de jugador ni equipo por registro; los registros de balón en vuelo tienen posición falsa (VISION).
+- **Límites**: un solo fichero en memoria (no escala a un partido completo); sin identidad de jugador ni equipo por registro; el balón en vuelo no tiene posición ni velocidad (`ball_in_flight`, VISION).
 
 ## Informe de calidad
 `QualityReport` (`playreveal/metrics/quality.py`): `total_frames`, `avg_detections_per_frame`, `frames_below_min_players`, `track_id_switch_count`, `ball_visibility_ratio`, `avg_track_confidence`, `lost_track_ratio`; `is_acceptable(config)` aplica los umbrales de `Phase1Config`. Solo cuenta registros dentro de pista.
