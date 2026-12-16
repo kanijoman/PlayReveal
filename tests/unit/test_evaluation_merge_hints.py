@@ -54,9 +54,29 @@ def test_tracks_overlapping_in_time_are_two_people() -> None:
     assert _hints(_annotation(boxes)) == []
 
 
-def test_different_classes_are_never_suggested() -> None:
-    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+def test_a_player_and_a_referee_that_look_like_one_person_flag_a_wrong_class() -> None:
+    """A person never changes role: one of the two labels is wrong (and CVAT cannot merge them)."""
+    for first, second in ((TrackClass.PLAYER, TrackClass.REFEREE), (TrackClass.REFEREE, TrackClass.PLAYER)):
+        boxes = _track(1, 1, 100, 500, cls=first) + _track(2, 105, 200, 505, cls=second)
+        out = _hints(_annotation(boxes))
+        assert len(out) == 1
+        assert "clase" in out[0] and "track 1" in out[0] and "track 2" in out[0]
+        assert "fusionar en CVAT y rellenar" not in out[0]  # no merge is offered between two classes
+
+
+def test_a_player_going_to_the_bench_or_coming_from_it_is_not_flagged() -> None:
+    """player -> other_person is legitimate (substitution): the bench is not a person to merge."""
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.OTHER_PERSON)
     assert _hints(_annotation(boxes)) == []
+    boxes = _track(1, 1, 100, 500, cls=TrackClass.OTHER_PERSON) + _track(2, 105, 200, 505)
+    assert _hints(_annotation(boxes)) == []
+
+
+def test_a_same_class_continuation_wins_over_a_wrong_class_one() -> None:
+    boxes = (_track(1, 1, 100, 500) + _track(2, 105, 200, 502)
+             + _track(3, 105, 200, 500, cls=TrackClass.REFEREE))
+    out = _hints(_annotation(boxes))
+    assert len(out) == 1 and "fusionar" in out[0] and "track 2" in out[0]
 
 
 def test_ball_and_hoops_are_not_suggested() -> None:
@@ -102,3 +122,17 @@ def test_a_chain_never_joins_contradicting_identities() -> None:
     boxes = _track(1, 1, 50, 500) + _track(2, 60, 100, 505) + _track(3, 110, 150, 510)
     attrs = {1: TrackAttributes(team="A", jersey="7"), 3: TrackAttributes(team="B", jersey="9")}
     assert len(_hints(_annotation(boxes, attrs))) == 1  # the second link would merge two people
+
+
+def test_a_wrong_class_warning_points_at_the_track_whose_attributes_disagree() -> None:
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+    attrs = {1: TrackAttributes(team="A", jersey="7"), 2: TrackAttributes(team="A")}
+    (line,) = _hints(_annotation(boxes, attrs))
+    assert "el track 2 es jugador" in line and "su clase la errónea" in line
+
+
+def test_a_wrong_class_warning_says_when_the_attributes_confirm_both_classes() -> None:
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+    attrs = {1: TrackAttributes(team="A"), 2: TrackAttributes(name="Árbitro 1")}
+    (line,) = _hints(_annotation(boxes, attrs))
+    assert "confirman" in line and "personas distintas" in line

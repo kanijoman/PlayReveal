@@ -8,18 +8,43 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
-from playreveal.evaluation.annotations import ClipAnnotation, TrackAttributes, TrackClass
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    ClipAnnotation,
+    TrackAttributes,
+    TrackClass,
+)
 from playreveal.evaluation.court_check import MIN_CHECKED_NODES, deviating_landmarks
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS
 
 MAX_PLAYER_TEAMS = 2
+_PEOPLE = (TrackClass.PLAYER, TrackClass.REFEREE, TrackClass.OTHER_PERSON)
 _REFEREE_NAME = re.compile(r"^Árbitro \d+$")
 
 
 def _ids(tracks: list[int]) -> str:
     return ", ".join(str(t) for t in sorted(tracks))
+
+
+def role_from_attributes(attrs: TrackAttributes) -> TrackClass | None:
+    """The role a track's attributes point to, if they point to one clearly.
+
+    A name «Árbitro N» only exists for referees; a team or a jersey only for players. Both
+    kinds of evidence together are contradictory (nothing is inferred), and so is a name alone.
+    """
+    referee = bool(attrs.name and _REFEREE_NAME.match(attrs.name))
+    player = bool(attrs.team or attrs.jersey)
+    if referee == player:
+        return None
+    return TrackClass.REFEREE if referee else TrackClass.PLAYER
+
+
+def attributes_compatible(a: TrackAttributes, b: TrackAttributes) -> bool:
+    """False when team, jersey or name are set on both tracks and differ: two different people."""
+    return all(getattr(a, f) is None or getattr(b, f) is None or getattr(a, f) == getattr(b, f)
+               for f in ("team", "jersey", "name"))
 
 
 def annotation_warnings(annotation: ClipAnnotation) -> list[str]:
@@ -38,6 +63,12 @@ def annotation_warnings(annotation: ClipAnnotation) -> list[str]:
     bad_name = [t for t, a in referees.items() if a.name and not _REFEREE_NAME.match(a.name)]
     if bad_name:
         warnings.append(f"nombre de árbitro que no sigue «Árbitro N»: tracks {_ids(bad_name)}")
+    referee_named = [t for t, a in players.items() if a.name and _REFEREE_NAME.match(a.name)]
+    if referee_named:
+        warnings.append(f"jugador con nombre de árbitro (¿la clase o el nombre están mal?): tracks {_ids(referee_named)}")
+    with_jersey = [t for t, a in referees.items() if a.jersey]
+    if with_jersey:
+        warnings.append(f"árbitro con dorsal (¿es un jugador?): tracks {_ids(with_jersey)}")
     no_team = [t for t, a in players.items() if not a.team]
     if no_team:
         warnings.append(f"jugador sin team: tracks {_ids(no_team)}")
@@ -73,3 +104,65 @@ def keypoint_warnings(
             warnings.append(f"fotograma {frame} (CVAT {frame - 1}): nodos desviados de lo que predicen "
                             f"los demás (más de {deviation_px:g} px): {detail}")
     return warnings
+
+
+def _cvat_ranges(frames: Iterable[int]) -> str:
+    """Bench frames (1-based) as CVAT ranges (0-based): «10-25, 40»."""
+    ordered = sorted(set(frames))
+    runs: list[list[int]] = []
+    for f in ordered:
+        if runs and f == runs[-1][1] + 1:
+            runs[-1][1] = f
+        else:
+            runs.append([f, f])
+    return ", ".join(str(a - 1) if a == b else f"{a - 1}-{b - 1}" for a, b in runs)
+
+
+_ROLE_PLURAL = {TrackClass.REFEREE: "árbitros", TrackClass.PLAYER: "jugadores"}
+
+
+def crowd_warnings(annotation: ClipAnnotation, *, limits: Mapping[TrackClass, int]) -> list[str]:
+    """Frames with more people of a class on screen than the rules allow on court at once.
+
+    More referees or players than the limit means a wrong class or a duplicate box (the count in
+    view changes along a clip, so only the rule limits are checked).
+    """
+    warnings: list[str] = []
+    for cls, limit in limits.items():
+        per_frame: dict[int, set[int]] = defaultdict(set)
+        for box in annotation.boxes:
+            if box.cls == cls:
+                per_frame[box.frame].add(box.track_id)
+        over = {f: ids for f, ids in per_frame.items() if len(ids) > limit}
+        if over:
+            peak = max(len(ids) for ids in over.values())
+            warnings.append(
+                f"más de {limit} {_ROLE_PLURAL[cls]} a la vez en los fotogramas CVAT {_cvat_ranges(over)} "
+                f"({peak} a la vez como máximo): tracks {_ids(sorted(set().union(*over.values())))}")
+    return warnings
+
+
+def _iou(a: AnnotatedBox, b: AnnotatedBox) -> float:
+    iw = max(0.0, min(a.x + a.w, b.x + b.w) - max(a.x, b.x))
+    ih = max(0.0, min(a.y + a.h, b.y + b.h) - max(a.y, b.y))
+    inter = iw * ih
+    return inter / (a.w * a.h + b.w * b.h - inter)
+
+
+def duplicate_warnings(annotation: ClipAnnotation, *, iou_threshold: float, min_frames: int) -> list[str]:
+    """Pairs of people whose boxes are almost the same on at least *min_frames* frames."""
+    by_frame: dict[int, list[AnnotatedBox]] = defaultdict(list)
+    for box in annotation.boxes:
+        if box.cls in _PEOPLE:
+            by_frame[box.frame].append(box)
+    shared: dict[tuple[int, int], list[int]] = defaultdict(list)
+    empty = TrackAttributes()
+    for frame, boxes in by_frame.items():
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                if a.track_id != b.track_id and _iou(a, b) >= iou_threshold and attributes_compatible(
+                        annotation.tracks.get(a.track_id, empty), annotation.tracks.get(b.track_id, empty)):
+                    shared[tuple(sorted((a.track_id, b.track_id)))].append(frame)  # type: ignore[index]
+    return [f"tracks {a} y {b} con cajas casi idénticas (IoU de al menos {iou_threshold:g}) en los fotogramas CVAT "
+            f"{_cvat_ranges(frames)}: ¿caja duplicada? borra o reclasifica una de las dos"
+            for (a, b), frames in sorted(shared.items()) if len(frames) >= min_frames]

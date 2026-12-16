@@ -33,24 +33,31 @@ class SamFrame:
 def sam_frames_to_boxes(
     frames: Iterable[SamFrame], prompt_classes: Mapping[str, TrackClass]
 ) -> list[AnnotatedBox]:
-    """Bench boxes (1-based frames) whose class comes from the prompt that found each object."""
-    obj_class: dict[int, TrackClass] = {}
-    boxes: list[AnnotatedBox] = []
+    """Bench boxes (1-based frames) whose class is decided per object by vote.
+
+    A person never changes role, so a different prompt on some frames is a SAM mistake: the
+    object takes the class of the prompt that found it on most of its frames (a tie keeps the
+    class seen first) and every one of its boxes carries it.
+    """
+    votes: dict[int, dict[TrackClass, int]] = {}  # insertion order = first seen first
+    raw: list[tuple[int, int, tuple[float, float, float, float]]] = []
     for frame in frames:
         for prompt, obj_ids in frame.prompt_to_obj_ids.items():
             if prompt in prompt_classes:
                 for obj_id in obj_ids:
-                    obj_class.setdefault(obj_id, prompt_classes[prompt])
-        for obj_id, (x1, y1, x2, y2) in zip(frame.object_ids, frame.boxes_xyxy, strict=True):
-            cls = obj_class.get(obj_id)
-            if cls is None or x2 <= x1 or y2 <= y1:
-                continue
-            boxes.append(
-                AnnotatedBox(frame=frame.frame_idx + 1, track_id=obj_id, x=x1, y=y1,
-                             w=x2 - x1, h=y2 - y1, cls=cls)
-            )
+                    tally = votes.setdefault(obj_id, {})
+                    tally[prompt_classes[prompt]] = tally.get(prompt_classes[prompt], 0) + 1
+        for obj_id, box in zip(frame.object_ids, frame.boxes_xyxy, strict=True):
+            raw.append((frame.frame_idx, obj_id, box))
+    obj_class = {obj: max(tally, key=tally.__getitem__) for obj, tally in votes.items()}
+    boxes: list[AnnotatedBox] = []
+    for frame_idx, obj_id, (x1, y1, x2, y2) in raw:
+        cls = obj_class.get(obj_id)
+        if cls is None or x2 <= x1 or y2 <= y1:
+            continue
+        boxes.append(AnnotatedBox(frame=frame_idx + 1, track_id=obj_id, x=x1, y=y1,
+                                  w=x2 - x1, h=y2 - y1, cls=cls))
     return boxes
-
 
 
 def drop_oversized(
@@ -88,8 +95,14 @@ def _iou(a: tuple[float, float, float, float], b: tuple[float, float, float, flo
     return inter / union if union > 0 else 0.0
 
 
-def _match_boundary(prev: SamFrame, first: SamFrame, iou_threshold: float) -> dict[int, int]:
-    """Local id of *first* -> global id of *prev* for the same object (same prompt, best IoU)."""
+def _match_boundary(
+    prev: SamFrame, first: SamFrame, iou_threshold: float, person_prompts: frozenset[str] = frozenset()
+) -> dict[int, int]:
+    """Local id of *first* -> global id of *prev* for the same object (best IoU).
+
+    The prompt must match, except among *person_prompts*: a person is one person whichever
+    prompt SAM used on each session.
+    """
     from scipy.optimize import linear_sum_assignment
 
     if not prev.object_ids or not first.object_ids:
@@ -98,7 +111,8 @@ def _match_boundary(prev: SamFrame, first: SamFrame, iou_threshold: float) -> di
     iou = np.zeros((len(first.object_ids), len(prev.object_ids)))
     for i, (local, box) in enumerate(zip(first.object_ids, first.boxes_xyxy, strict=True)):
         for j, (glob, prev_box) in enumerate(zip(prev.object_ids, prev.boxes_xyxy, strict=True)):
-            if first_prompt.get(local) == prev_prompt.get(glob):
+            a, b = first_prompt.get(local), prev_prompt.get(glob)
+            if a == b or (a in person_prompts and b in person_prompts):
                 iou[i, j] = _iou(box, prev_box)
     iou[iou < iou_threshold] = 0.0  # sub-threshold pairs must not outweigh a valid one
     rows, cols = linear_sum_assignment(iou, maximize=True)
@@ -131,17 +145,20 @@ def _subset(frame: SamFrame, keep: set[int]) -> SamFrame:
 
 
 def _claim_late(
-    boundary: SamFrame, frame: SamFrame, mapping: dict[int, int], iou_threshold: float
+    boundary: SamFrame, frame: SamFrame, mapping: dict[int, int], iou_threshold: float,
+    person_prompts: frozenset[str],
 ) -> None:
     """Let the ids new on *frame* claim boundary objects nobody continues yet (in place)."""
     unclaimed = set(boundary.object_ids) - set(mapping.values())
     fresh = set(frame.object_ids) - set(mapping)
     if unclaimed and fresh:
-        mapping.update(_match_boundary(_subset(boundary, unclaimed), _subset(frame, fresh), iou_threshold))
+        mapping.update(_match_boundary(_subset(boundary, unclaimed), _subset(frame, fresh), iou_threshold,
+                                       person_prompts))
 
 
 def stitch_chunks(
-    chunks: Iterable[tuple[int, Iterable[SamFrame]]], *, iou_threshold: float, grace_frames: int = 0
+    chunks: Iterable[tuple[int, Iterable[SamFrame]]], *, iou_threshold: float, grace_frames: int = 0,
+    person_prompts: frozenset[str] = frozenset(),
 ) -> Iterator[SamFrame]:
     """Frames of overlapping chunks (local indices and ids) as one video with global ids.
 
@@ -149,7 +166,8 @@ def stitch_chunks(
     frame: it is only used to carry ids across and is not yielded again. A new session
     can take a few frames to re-detect an object of that frame: during the first
     *grace_frames* frames of a chunk a new local id may still claim a boundary object
-    that no other id continues (same prompt, IoU with its boundary box).
+    that no other id continues (same prompt, IoU with its boundary box). *person_prompts* are
+    interchangeable when matching (see _match_boundary).
     """
     new_ids = count(1)
     last: SamFrame | None = None
@@ -158,9 +176,9 @@ def stitch_chunks(
         boundary = last
         for local_frame in frames:
             if last is not None and local_frame.frame_idx == 0:
-                mapping = _match_boundary(last, local_frame, iou_threshold)
+                mapping = _match_boundary(last, local_frame, iou_threshold, person_prompts)
                 continue
             if boundary is not None and local_frame.frame_idx <= grace_frames:
-                _claim_late(boundary, local_frame, mapping, iou_threshold)
+                _claim_late(boundary, local_frame, mapping, iou_threshold, person_prompts)
             last = _to_global(local_frame, start, mapping, new_ids)
             yield last

@@ -205,6 +205,14 @@ class PreannotationConfig(BaseModel):
     # is ~0.15 heights/frame at 30 fps; the broadcast camera pans, hence the slack).
     merge_max_gap_frames: int = Field(default=150, ge=1)
     merge_max_shift_heights: float = Field(default=0.15, gt=0.0)
+    # Importing from CVAT also reports two people whose boxes are this similar (IoU) on at least
+    # this many frames: SAM draws a second box on the same person with another prompt.
+    duplicate_iou: float = Field(default=0.7, gt=0.0, le=1.0)
+    # Rule limits on court at once (importing warns above them; people come and go from the shot,
+    # so no per-clip count is stored): at most 3 referees and 5 + 5 players.
+    max_referees_on_court: int = Field(default=3, ge=1)
+    max_players_on_court: int = Field(default=10, ge=1)
+    duplicate_min_frames: int = Field(default=3, ge=1)
 
 
 _default_config: Phase1Config | None = None

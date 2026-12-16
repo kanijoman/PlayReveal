@@ -88,7 +88,7 @@ def _run_session(model: Any, processor: Any, frames: list[np.ndarray], prompts: 
 def run_sam_video(
     video_path: Path, prompts: Sequence[str], *, model_id: str, device: str,
     chunk_frames: int, stitch_iou: float, max_objects: int, vram_fraction: float,
-    stitch_grace_frames: int = 0,
+    stitch_grace_frames: int = 0, person_prompts: frozenset[str] = frozenset(),
 ) -> Iterator[SamFrame]:
     """Yield the objects SAM 3 tracks on every frame of *video_path* (global ids)."""
     model, processor, dtype = _load(model_id, device, vram_fraction)
@@ -97,4 +97,5 @@ def run_sam_video(
         (start, _run_session(model, processor, frames, prompts, device, dtype))
         for start, frames in overlapping_chunks(_iter_rgb_frames(video_path), chunk_frames)
     )
-    yield from stitch_chunks(chunks, iou_threshold=stitch_iou, grace_frames=stitch_grace_frames)
+    yield from stitch_chunks(chunks, iou_threshold=stitch_iou, grace_frames=stitch_grace_frames,
+                           person_prompts=person_prompts)
