@@ -205,3 +205,51 @@ class TestLateRedetectionKeepsTheIdRegression:
         second = [_frame(0, [], [], {}), _frame(1, [9], [self._BOX], {_P: [9]})]
         out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5))
         assert out[-1].object_ids != out[0].object_ids
+
+
+_R = "referee"
+_PERSONS = {"basketball player": TrackClass.PLAYER, "referee": TrackClass.REFEREE, "basketball": TrackClass.BALL}
+
+
+class TestClassIsDecidedPerTrackRegression:
+    """A person never changes role: a different prompt on some frames is a SAM mistake. The
+    class used to be the one of the first frame that saw the object (#87); now the track takes
+    the class of the prompt that found it on most of its frames."""
+
+    _BOX = (10.0, 20.0, 50.0, 110.0)
+
+    def _frames(self, prompts: list[str]) -> list[SamFrame]:
+        return [_frame(i, [7], [self._BOX], {p: [7]}) for i, p in enumerate(prompts)]
+
+    def test_the_majority_prompt_decides_the_class_of_every_frame(self) -> None:
+        boxes = sam_frames_to_boxes(self._frames([_R, _P, _P, _P]), _PERSONS)
+        assert [b.cls for b in boxes] == [TrackClass.PLAYER] * 4
+
+    def test_a_tie_keeps_the_class_seen_first(self) -> None:
+        boxes = sam_frames_to_boxes(self._frames([_R, _R, _P, _P]), _PERSONS)
+        assert {b.cls for b in boxes} == {TrackClass.REFEREE}
+
+    def test_frames_before_the_first_prompt_hit_belong_to_the_track_too(self) -> None:
+        frames = [_frame(0, [7], [self._BOX], {}), *self._frames([_P])[:1]]
+        frames[1] = _frame(1, [7], [self._BOX], {_P: [7]})
+        assert [b.frame for b in sam_frames_to_boxes(frames, _PERSONS)] == [1, 2]
+
+    def test_person_prompts_stitch_across_chunks_by_geometry(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [4], [self._BOX], {_R: [4]}), _frame(1, [4], [self._BOX], {_R: [4]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5,
+                                 person_prompts=frozenset({_P, _R})))
+        assert out[1].object_ids == out[0].object_ids
+
+    def test_without_person_prompts_the_prompt_must_match(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [4], [self._BOX], {_R: [4]}), _frame(1, [4], [self._BOX], {_R: [4]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5))
+        assert out[1].object_ids != out[0].object_ids
+
+    def test_a_person_never_stitches_with_the_ball(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [4], [self._BOX], {_B: [4]}), _frame(1, [4], [self._BOX], {_B: [4]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5,
+                                 person_prompts=frozenset({_P, _R})))
+        assert out[1].object_ids != out[0].object_ids

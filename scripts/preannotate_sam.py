@@ -43,6 +43,14 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+PERSON_CLASSES = (TrackClass.PLAYER, TrackClass.REFEREE, TrackClass.OTHER_PERSON)
+
+
+def _person_prompts(pre: PreannotationConfig) -> frozenset[str]:
+    """Prompts whose objects are people: one person whichever of them SAM used per session."""
+    return frozenset(p for p, name in pre.prompts.items() if TrackClass[name] in PERSON_CLASSES)
+
+
 def _counted(frames: Iterator[SamFrame], seen: list[int]) -> Iterator[SamFrame]:
     for frame in frames:
         seen.append(frame.frame_idx)
@@ -56,6 +64,7 @@ def _run_sam(clip: BenchClip, args: argparse.Namespace, runner: Runner, pre: Pre
                                   model_id=pre.sam_model_id, device=args.device,
                                   chunk_frames=pre.chunk_frames, stitch_iou=pre.stitch_iou,
                                   stitch_grace_frames=pre.stitch_grace_frames,
+                                  person_prompts=_person_prompts(pre),
                                   max_objects=pre.max_objects, vram_fraction=pre.vram_fraction), seen),
                   total=clip.frames, desc=clip.id, unit="frame", mininterval=5)
     prompt_classes = {prompt: TrackClass[name] for prompt, name in pre.prompts.items()}
