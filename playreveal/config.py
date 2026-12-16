@@ -179,6 +179,11 @@ class PreannotationConfig(BaseModel):
     # the other nodes of its keyframe puts it. Measured on bfl-zamora-1: well-annotated frames
     # stay under ~13 px, the misplaced nodes found were 30-170 px off.
     court_node_deviation_px: float = Field(default=20.0, gt=0.0)
+    # Importing from CVAT suggests merging a track with the one that ended up to this many frames
+    # before it (5 s at 30 fps) if the jump is at most this many body heights per frame (a sprint
+    # is ~0.15 heights/frame at 30 fps; the broadcast camera pans, hence the slack).
+    merge_max_gap_frames: int = Field(default=150, ge=1)
+    merge_max_shift_heights: float = Field(default=0.15, gt=0.0)
 
 
 _default_config: Phase1Config | None = None

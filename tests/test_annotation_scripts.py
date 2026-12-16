@@ -126,6 +126,23 @@ def test_cvat_import_warns_about_inconsistent_attributes_but_still_imports(
     assert load_annotation(bench_dir / "annotations" / "c1", clip_id="c1", n_frames=6).tracks == corrected.tracks
 
 
+def test_cvat_import_suggests_merging_cut_tracks_with_the_attributes_to_refill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load("cvat_bench")
+    boxes = [AnnotatedBox(frame=f, track_id=1, x=100, y=50, w=40, h=90, cls=TrackClass.PLAYER) for f in (1, 2)]
+    boxes += [AnnotatedBox(frame=f, track_id=2, x=104, y=50, w=40, h=90, cls=TrackClass.PLAYER) for f in (4, 5)]
+    corrected = ClipAnnotation(clip_id="c1", boxes=boxes, tracks={1: TrackAttributes(team="A", jersey="7")})
+    export = tmp_path / "export.xml"
+    export.write_text(annotation_to_cvat_xml(corrected, n_frames=6, width=320, height=180), encoding="utf-8")
+
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(export)])
+
+    out = capsys.readouterr().out
+    assert code == 0 and "SUGERENCIA c1: track 2" in out and "team=A jersey=7" in out
+
+
 def test_cvat_export_from_preannotation(tmp_path: Path) -> None:
     script = _load("cvat_bench")
     pre = tmp_path / "pre"
