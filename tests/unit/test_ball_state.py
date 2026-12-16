@@ -123,3 +123,70 @@ def test_pipeline_cleaning_resolves_the_ball_only_when_calibrated() -> None:
     assert all(r.ball_in_flight for r in calibrated if r.track_id == -1)
     plain = clean_records(records, fps=FPS, cfg=cfg, calibrated=False)
     assert not any(r.ball_in_flight for r in plain)  # court positions mean nothing without a calibration
+
+
+class TestHeldBallSignalsRegression:
+    """Review of #86. Symptoms: the first record after a change of holder (or a long absence)
+    got the distance between two different contacts as speed; stationary/heading/in-court kept
+    the values of the discarded floor projection; frame limits were rounded the loose way."""
+
+    def test_speed_restarts_when_the_holder_changes(self) -> None:
+        a = [_rec(1, f, _PLAYER_BOX, (10.0, 5.0)) for f in range(10)]
+        b = [_rec(2, f, (400.0, 100.0, 460.0, 280.0), (12.0, 5.0)) for f in range(10)]
+        balls = ([_ball(f, 130, 200, court=(0.0, 0.0)) for f in range(5)]
+                 + [_ball(f, 430, 200, court=(0.0, 0.0)) for f in range(5, 10)])
+        out = _resolved(a + b + balls)
+        assert out[5].velocity_ms == 0.0 and out[5].acceleration_ms2 == 0.0
+
+    def test_speed_restarts_after_a_long_absence_of_the_ball(self) -> None:
+        player = [_rec(1, f, _PLAYER_BOX, (10.0 + f, 5.0)) for f in range(40)]
+        balls = [_ball(f, 130, 200, court=(0.0, 0.0)) for f in (*range(6), *range(30, 36))]
+        out = _resolved(player + balls)
+        assert out[6].frame_idx == 30 and out[6].velocity_ms == 0.0
+
+    def test_stationary_heading_and_in_court_follow_the_holder(self) -> None:
+        player = [_rec(1, f, _PLAYER_BOX, (10.0 + 0.5 * f, 5.0)) for f in range(10)]
+        balls = [_ball(f, 130, 200, court=(-9.0, 5.0)) for f in range(10)]  # floor projection: off the court
+        out = _resolved(player + balls)
+        assert out[5].is_in_court is True
+        assert out[5].is_stationary is False and out[5].heading_deg == pytest.approx(0.0)
+        still = _resolved(_player(range(10)) + balls)
+        assert still[5].is_stationary is True
+
+    def test_frame_limits_are_never_looser_than_the_configured_seconds(self) -> None:
+        """24 fps: 0.3 s is 7.2 frames (needs 8) and 0.2 s is 4.8 (at most 4 apart)."""
+        cfg = BallContactConfig(min_contact_s=0.3, gap_s=0.2, margin_frac=0.1)
+        seven = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(7)]
+        out = [r for r in resolve_ball_contact(_player(range(7)) + seven, fps=24.0, config=cfg)
+               if r.track_id == -1]
+        assert all(r.ball_in_flight for r in out)
+        eight = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(8)]
+        out = [r for r in resolve_ball_contact(_player(range(8)) + eight, fps=24.0, config=cfg)
+               if r.track_id == -1]
+        assert not any(r.ball_in_flight for r in out)
+        split = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in (0, 1, 2, 3, 4, 10, 11, 12, 13, 14)]
+        out = [r for r in resolve_ball_contact(_player(range(15)) + split, fps=24.0, config=cfg)
+               if r.track_id == -1]
+        assert all(r.ball_in_flight for r in out)  # a 6-frame hole is over 0.2 s: two short contacts
+
+    def test_exact_seconds_are_not_pushed_up_by_float_noise(self) -> None:
+        """0.3 s at 10 fps is 3 frames (0.3 * 10 = 3.0000000000000004 must not become 4)."""
+        cfg = BallContactConfig(min_contact_s=0.3, gap_s=0.2, margin_frac=0.1)
+        balls = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(3)]
+        out = [r for r in resolve_ball_contact(_player(range(3)) + balls, fps=10.0, config=cfg)
+               if r.track_id == -1]
+        assert not any(r.ball_in_flight for r in out)
+
+
+def test_ball_contact_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    import playreveal.config as config
+
+    monkeypatch.setattr(config, "_default_config", None)
+    monkeypatch.setenv("PLAYREVEAL_BALL_MIN_CONTACT_S", "0.5")
+    monkeypatch.setenv("PLAYREVEAL_BALL_GAP_S", "0.1")
+    monkeypatch.setenv("PLAYREVEAL_BALL_MARGIN_FRAC", "0.2")
+    try:
+        cfg = config.get_config().ball_contact
+        assert (cfg.min_contact_s, cfg.gap_s, cfg.margin_frac) == (0.5, 0.1, 0.2)
+    finally:
+        config._default_config = None

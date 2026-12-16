@@ -16,6 +16,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from playreveal.config import BallContactConfig
+from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
 
@@ -53,16 +54,41 @@ def _held_flags(candidates: list[tuple[int, int | None]], min_frames: int, gap_f
     return flags
 
 
-def _speed(a: EnrichedTrackRecord, b: EnrichedTrackRecord) -> float:
-    dt = (b.timestamp_ms - a.timestamp_ms) / 1000.0
-    dist = math.hypot(b.court_pos.x_m - a.court_pos.x_m, b.court_pos.y_m - a.court_pos.y_m)
-    return dist / dt if dt > 0 else 0.0
+def _frames_at_least(seconds: float, fps: float) -> int:
+    """Whole frames that last at least *seconds* (float noise ignored: 0.3 s at 10 fps is 3)."""
+    return max(1, math.ceil(seconds * fps - 1e-9))
+
+
+def _frames_at_most(seconds: float, fps: float) -> int:
+    """Whole frames that last at most *seconds*."""
+    return max(1, math.floor(seconds * fps + 1e-9))
+
+
+def _held_signals(
+    prev: EnrichedTrackRecord | None, rec: EnrichedTrackRecord, stationary_threshold_ms: float
+) -> dict[str, object]:
+    """Velocity, acceleration, heading, stationary and in-court of a ball placed at its holder."""
+    speed, accel, heading = 0.0, 0.0, 0.0
+    if prev is not None and rec.timestamp_ms > prev.timestamp_ms:
+        dt = (rec.timestamp_ms - prev.timestamp_ms) / 1000.0
+        dx, dy = rec.court_pos.x_m - prev.court_pos.x_m, rec.court_pos.y_m - prev.court_pos.y_m
+        speed = math.hypot(dx, dy) / dt
+        accel = (speed - prev.velocity_ms) / dt
+        heading = math.degrees(math.atan2(dy, dx))
+    in_court = 0.0 <= rec.court_pos.x_m <= COURT_LENGTH_M and 0.0 <= rec.court_pos.y_m <= COURT_WIDTH_M
+    return {"velocity_ms": speed, "acceleration_ms2": accel, "heading_deg": heading,
+            "is_stationary": speed < stationary_threshold_ms, "is_in_court": in_court}
 
 
 def resolve_ball_contact(
-    records: Sequence[EnrichedTrackRecord], *, fps: float, config: BallContactConfig | None = None
+    records: Sequence[EnrichedTrackRecord], *, fps: float, config: BallContactConfig | None = None,
+    stationary_threshold_ms: float = 0.3,
 ) -> list[EnrichedTrackRecord]:
-    """Records with the ball placed at its holder or flagged `ball_in_flight` (input order kept)."""
+    """Records with the ball placed at its holder or flagged `ball_in_flight` (input order kept).
+
+    Speed is measured inside one continuous contact only: it restarts (as 0) when the holder
+    changes, after a hole longer than `gap_s` or after a flight.
+    """
     cfg = config or BallContactConfig()
     players: dict[int, list[EnrichedTrackRecord]] = defaultdict(list)
     for r in records:
@@ -75,20 +101,22 @@ def resolve_ball_contact(
         frame_players = players.get(records[i].frame_idx, [])
         k = _holder(records[i], frame_players, cfg.margin_frac)
         holders.append(None if k is None else frame_players[k])
-    flags = _held_flags([(records[i].frame_idx, h.track_id if h else None) for i, h in zip(ball_idx, holders, strict=True)],
-                        max(1, round(cfg.min_contact_s * fps)), max(1, round(cfg.gap_s * fps)))
+    min_frames, gap_frames = _frames_at_least(cfg.min_contact_s, fps), _frames_at_most(cfg.gap_s, fps)
+    candidates = [(records[i].frame_idx, h.track_id if h else None) for i, h in zip(ball_idx, holders, strict=True)]
+    flags = _held_flags(candidates, min_frames, gap_frames)
     out = list(records)
     previous: EnrichedTrackRecord | None = None
+    prev_holder: int | None = None
     for i, holder, held in zip(ball_idx, holders, flags, strict=True):
         if held and holder is not None:
             moved = records[i].model_copy(update={"court_pos": holder.court_pos})
-            speed = _speed(previous, moved) if previous is not None else 0.0
-            accel = ((speed - previous.velocity_ms) / ((moved.timestamp_ms - previous.timestamp_ms) / 1000.0)
-                     if previous is not None and moved.timestamp_ms > previous.timestamp_ms else 0.0)
-            out[i] = moved.model_copy(update={"velocity_ms": speed, "acceleration_ms2": accel})
-            previous = out[i]
+            continuous = (previous is not None and prev_holder == holder.track_id
+                          and moved.frame_idx - previous.frame_idx <= gap_frames)
+            out[i] = moved.model_copy(update=_held_signals(previous if continuous else None, moved,
+                                                           stationary_threshold_ms))
+            previous, prev_holder = out[i], holder.track_id
         else:
             out[i] = records[i].model_copy(update={"ball_in_flight": True, "velocity_ms": 0.0,
                                                     "acceleration_ms2": 0.0, "is_stationary": False})
-            previous = None
+            previous, prev_holder = None, None
     return out

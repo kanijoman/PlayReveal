@@ -237,6 +237,12 @@ def get_config() -> Phase1Config:
         drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
         if drop:
             kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
+        contact = {f: float(v) for f, env in (("min_contact_s", "PLAYREVEAL_BALL_MIN_CONTACT_S"),
+                                              ("gap_s", "PLAYREVEAL_BALL_GAP_S"),
+                                              ("margin_frac", "PLAYREVEAL_BALL_MARGIN_FRAC"))
+                   if (v := os.getenv(env))}
+        if contact:
+            kwargs["ball_contact"] = BallContactConfig(**contact)
         margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
         if margin:
             kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

@@ -158,7 +158,8 @@ def clean_records(
 ) -> list[EnrichedTrackRecord]:
     """Fill ball gaps, drop short tracks and, with a calibration, people out of play."""
     if calibrated:  # ball in hand vs in flight needs court positions (#36)
-        records = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact)
+        records = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact,
+                                       stationary_threshold_ms=cfg.stationary_threshold_ms)
     records = interpolate_ball_positions(records, fps=fps)
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated
