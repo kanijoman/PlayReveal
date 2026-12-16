@@ -87,16 +87,16 @@ def merge_suggestions(
     for _, prev, nxt in sorted(pairs, key=lambda p: (p[2].first.frame - p[1].last.frame, p[0])):
         if prev.track_id in used_prev or nxt.track_id in used_next:
             continue
-        a, b = chain_of[prev.track_id], chain_of[nxt.track_id]
-        if a == b or not _compatible(chain_attrs[a], chain_attrs[b]):
+        head, tail = chain_of[prev.track_id], chain_of[nxt.track_id]
+        if head == tail or not _compatible(chain_attrs[head], chain_attrs[tail]):
             continue  # the whole chain must stay one person, not only each pair
         used_prev.add(prev.track_id)
         used_next.add(nxt.track_id)
-        chain_attrs[a] = TrackAttributes(**{f: getattr(chain_attrs[a], f) or getattr(chain_attrs[b], f)
+        chain_attrs[head] = TrackAttributes(**{f: getattr(chain_attrs[head], f) or getattr(chain_attrs[tail], f)
                                             for f in _FIELDS})
         for track, chain in chain_of.items():
-            if chain == b:
-                chain_of[track] = a
+            if chain == tail:
+                chain_of[track] = head
         chosen.append((prev, nxt))
     lines = []
     for prev, nxt in sorted(chosen, key=lambda p: p[1].first.frame):

@@ -35,7 +35,8 @@ def _window_share(frames: np.ndarray, flags: np.ndarray, size: int) -> np.ndarra
     lo = np.searchsorted(frames, frames - half, side="left")
     hi = np.searchsorted(frames, frames + half, side="right")
     cumulative = np.concatenate(([0.0], np.cumsum(flags)))
-    return (cumulative[hi] - cumulative[lo]) / (hi - lo)
+    share: np.ndarray = (cumulative[hi] - cumulative[lo]) / (hi - lo)
+    return share
 
 
 def _in_play_mask(share: np.ndarray, enter: float, leave: float) -> np.ndarray:
