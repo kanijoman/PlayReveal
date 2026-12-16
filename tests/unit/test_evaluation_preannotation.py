@@ -155,3 +155,53 @@ class TestStitchThresholdBeforeAssignmentRegression:
                _frame(1, [5, 6], [(65, 0, 165, 100), (6, 0, 106, 100)], {_P: [5, 6]})]
         out = list(stitch_chunks([_chunk(0, prev), _chunk(0, nxt)], iou_threshold=0.5))
         assert out[1].object_ids[0] == out[0].object_ids[0]  # local 5 continues global 1
+
+
+class TestLateRedetectionKeepsTheIdRegression:
+    """Symptom (#68): the new SAM session did not have an object on its first frame and
+    found it a few frames later, so it got a brand-new id (6 new tracks at one boundary).
+    Fix: within the grace window, a new local id claims an unclaimed object of the boundary."""
+
+    _BOX = (10.0, 20.0, 50.0, 110.0)
+
+    def _run(self, grace: int, appears_at: int = 3) -> list[SamFrame]:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [], [], {})] + [
+            _frame(i, [9] if i >= appears_at else [], [self._BOX] if i >= appears_at else [],
+                   {_P: [9]} if i >= appears_at else {})
+            for i in range(1, 6)
+        ]
+        return list(stitch_chunks([_chunk(0, first), _chunk(0, second)],
+                                  iou_threshold=0.5, grace_frames=grace))
+
+    def test_object_found_inside_the_grace_window_keeps_its_id(self) -> None:
+        out = self._run(grace=5)
+        assert out[-1].object_ids == out[0].object_ids
+
+    def test_object_found_after_the_grace_window_gets_a_new_id(self) -> None:
+        out = self._run(grace=2)
+        assert out[-1].object_ids != out[0].object_ids
+
+    def test_two_late_objects_do_not_claim_the_same_boundary_object(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [], [], {}),
+                  _frame(1, [8, 9], [self._BOX, (12.0, 20.0, 52.0, 110.0)], {_P: [8, 9]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)],
+                                 iou_threshold=0.5, grace_frames=5))
+        assert len(set(out[-1].object_ids)) == 2
+
+    def test_an_object_claimed_by_an_earlier_late_object_is_not_claimed_again(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [], [], {}),
+                  _frame(1, [8], [self._BOX], {_P: [8]}),
+                  _frame(2, [8, 9], [self._BOX, self._BOX], {_P: [8, 9]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)],
+                                 iou_threshold=0.5, grace_frames=5))
+        assert out[1].object_ids[0] == out[0].object_ids[0]
+        assert out[-1].object_ids[1] != out[0].object_ids[0]
+
+    def test_default_has_no_grace_window(self) -> None:
+        first = [_frame(0, [1], [self._BOX], {_P: [1]})]
+        second = [_frame(0, [], [], {}), _frame(1, [9], [self._BOX], {_P: [9]})]
+        out = list(stitch_chunks([_chunk(0, first), _chunk(0, second)], iou_threshold=0.5))
+        assert out[-1].object_ids != out[0].object_ids

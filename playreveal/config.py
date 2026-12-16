@@ -141,6 +141,9 @@ class PreannotationConfig(BaseModel):
     # Ids are stitched on the shared boundary frame; no VRAM is left behind between chunks.
     chunk_frames: int = Field(default=40, ge=2)
     stitch_iou: float = Field(default=0.5, gt=0.0, le=1.0)
+    # A new session re-detects objects of the boundary frame late (SAM hotstart delay, ~15
+    # frames): within this many frames a new id may still continue an unclaimed object (#68).
+    stitch_grace_frames: int = Field(default=15, ge=0)
     # SAM's memory grows with every tracked object (default cap 10000) and crowds are
     # found as "basketball player": 10 players + 3 referees + ball + 2 hoops + spare.
     max_objects: int = Field(default=40, ge=1)

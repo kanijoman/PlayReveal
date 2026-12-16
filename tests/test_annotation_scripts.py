@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from playreveal.config import PreannotationConfig
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
@@ -47,8 +48,9 @@ def _manifest(tmp_path: Path, ids: tuple[str, ...] = ("c1",)) -> Path:
 
 def _fake_runner(video_path: Path, prompts: list[str], *, model_id: str, device: str,
                  chunk_frames: int, stitch_iou: float, max_objects: int,
-                 vram_fraction: float):
+                 vram_fraction: float, stitch_grace_frames: int):
     assert video_path.suffix == ".mp4" and "basketball player" in prompts
+    assert stitch_grace_frames == PreannotationConfig().stitch_grace_frames  # the config reaches the runner
     for idx in range(6):
         ids = [5] if idx < 3 else []
         yield SamFrame(frame_idx=idx, object_ids=ids, boxes_xyxy=[(10.0, 20.0, 50.0, 110.0)] * len(ids),
