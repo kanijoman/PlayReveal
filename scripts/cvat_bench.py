@@ -5,14 +5,19 @@
     python scripts/cvat_bench.py import <clip> <export.zip|annotations.xml>
     python scripts/cvat_bench.py upload <clip> [--source data/bench/preannotations] [--force]
     python scripts/cvat_bench.py download <clip>
+    python scripts/cvat_bench.py link <clip> <keep>:<other>[:<other>...] [...]
     python scripts/cvat_bench.py update-labels [<clip> ...] [--dry-run]
     python scripts/cvat_bench.py court-draft <clip> [--dry-run]
 
 import (and download) replaces boxes, track attributes and court keypoints of
-<bench_dir>/annotations/<clip>/ and keeps its segments, events and clock readings; it warns
+<bench_dir>/annotations/<clip>/ and keeps its segments, events, clock readings and identity links; it warns
 (AVISO, never blocks) about attributes that break the conventions of docs/DATA_FORMATS.md and
 about court nodes far from where the others of their keyframe put them, and suggests
 (SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
+link records that tracks are one person (after a replay or a cut the person comes back as a new
+track and merging in CVAT drops the attributes): the boxes of <other> go to <keep>, whose
+attributes win, in the bench now and in every later import (links.json); a link that cannot hold
+(overlapping frames, other class, contradicting attribute) is skipped with an AVISO.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
@@ -62,6 +67,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     label_attribute_updates,
 )
 from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
+from playreveal.evaluation.links import apply_links, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
 ClientFactory = Callable[[], Any]
@@ -102,6 +108,10 @@ def _parser() -> argparse.ArgumentParser:
     upd = sub.add_parser("update-labels")
     upd.add_argument("clips", nargs="*", help="clip ids (default: every clip of the manifest)")
     upd.add_argument("--dry-run", action="store_true", help="report what would change, change nothing")
+    link = sub.add_parser("link")
+    link.add_argument("clip")
+    link.add_argument("groups", nargs="+", metavar="KEEP:OTHER[:OTHER...]",
+                      help="track ids of one person; the first one is kept")
     cdr = sub.add_parser("court-draft")
     cdr.add_argument("clip")
     cdr.add_argument("--dry-run", action="store_true", help="report what would be added, change nothing")
@@ -128,6 +138,7 @@ def _export(clip: BenchClip, args: argparse.Namespace) -> int:
     return 0
 
 
+_LINKS_FILE = "links.json"  # identity links, a manual part applied (not merged) at import
 _MANUAL_PARTS = ("segments", "events", "clock")  # edited by hand, never in CVAT
 
 
@@ -146,11 +157,22 @@ def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]
             *duplicate_warnings(annotation, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames)]
 
 
+def _read_links(target: Path) -> list[list[int]]:
+    path = target / _LINKS_FILE
+    return parse_links(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else []
+
+
 def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     imported = cvat_xml_to_annotation(_read_export(args.export_file), clip_id=clip.id, n_frames=clip.frames)
     target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
+    try:
+        links = _read_links(target)
+    except ValueError as err:  # checked before any bench file is overwritten
+        print(f"FALLO {clip.id}: {_LINKS_FILE} no es válido: {err}")
+        return 1
+    joined, link_warnings = apply_links(imported, links)
     merged = ClipAnnotation.model_validate({
-        **imported.model_dump(), **_manual_parts(target), "clip_id": clip.id})
+        **joined.model_dump(), **_manual_parts(target), "clip_id": clip.id})
     if merged.max_frame() > clip.frames:  # checked before any bench file is overwritten
         raise ValueError(f"{clip.id}: annotation reaches frame {merged.max_frame()} "
                          f"but the clip has {clip.frames} frames")
@@ -158,11 +180,39 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
     pre = PreannotationConfig()
-    for warning in _warnings(merged, pre):
+    for warning in [*link_warnings, *_warnings(merged, pre)]:
         print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
     for hint in merge_suggestions(merged, max_gap_frames=pre.merge_max_gap_frames,
                                   max_shift_heights=pre.merge_max_shift_heights):
         print(f"SUGERENCIA {clip.id}: {hint}")  # read-only: merging stays manual in CVAT
+    return 0
+
+
+def _link(clip: BenchClip, args: argparse.Namespace) -> int:
+    target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
+    try:
+        groups = _read_links(target)
+        for spec in args.groups:
+            keep, *others = (int(part) for part in spec.split(":"))
+            group = next((g for g in groups if g[0] == keep), None)
+            if group is None:
+                groups.append([keep])
+                group = groups[-1]
+            group += [o for o in others if o not in group]
+        groups = parse_links(groups)
+    except ValueError as err:
+        print(f"FALLO {clip.id}: enlace no válido ({' '.join(args.groups)}): {err}")
+        return 1
+    target.mkdir(parents=True, exist_ok=True)
+    (target / _LINKS_FILE).write_text(json.dumps(groups) + "\n", encoding="utf-8")
+    if not (target / "tracks.txt").is_file():  # not imported yet: the first import applies them
+        print(f"{clip.id}: enlaces {groups} (se aplicarán al importar)")
+        return 0
+    joined, warnings = apply_links(load_annotation(target, clip_id=clip.id, n_frames=clip.frames), groups)
+    save_annotation(joined, target)
+    for warning in warnings:
+        print(f"AVISO {clip.id}: {warning}")
+    print(f"{clip.id}: enlaces {groups}")
     return 0
 
 
@@ -270,8 +320,8 @@ def main(argv: list[str] | None = None, client_factory: ClientFactory | None = N
         with (client_factory or cvat_client_from_env)() as client:
             return _update_labels(ids, bool(args.clips), args.dry_run, client)
     clip = manifest.get(args.clip)
-    if args.command in ("export", "import"):
-        return _export(clip, args) if args.command == "export" else _import(clip, args)
+    if args.command in ("export", "import", "link"):
+        return {"export": _export, "import": _import, "link": _link}[args.command](clip, args)
     with (client_factory or cvat_client_from_env)() as client:
         run = {"upload": _upload, "download": _download, "court-draft": _court_draft}[args.command]
         return run(clip, args, client)
