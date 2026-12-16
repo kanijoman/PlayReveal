@@ -46,7 +46,7 @@ def _compatible(a: TrackAttributes, b: TrackAttributes) -> bool:
 def _score(prev: _Span, nxt: _Span, max_gap: int, max_shift_heights: float) -> float | None:
     """Distance of the jump over what a runner covers in the gap (≤ 1 = plausible), or None."""
     gap = nxt.first.frame - prev.last.frame
-    if prev.cls != nxt.cls or not 0 < gap <= max_gap + 1:  # max_gap counts the missing frames
+    if not 0 < gap <= max_gap + 1:  # max_gap counts the missing frames
         return None
     dx = (nxt.first.x + nxt.first.w / 2) - (prev.last.x + prev.last.w / 2)
     dy = (nxt.first.y + nxt.first.h / 2) - (prev.last.y + prev.last.h / 2)
@@ -60,51 +60,88 @@ def _refill(a: TrackAttributes, b: TrackAttributes) -> str:
     return " ".join(parts) if parts else "sin atributos que rellenar"
 
 
+@dataclass(frozen=True)
+class _Link:
+    prev: _Span
+    nxt: _Span
+    score: float
+
+    @property
+    def wrong_class(self) -> bool:
+        """Player and referee never turn into each other: one of the two labels is wrong."""
+        return self.prev.cls != self.nxt.cls
+
+    @property
+    def gap(self) -> int:
+        return self.nxt.first.frame - self.prev.last.frame
+
+
+def _candidates(annotation: ClipAnnotation, spans: list[_Span], max_gap: int, max_shift: float) -> list[_Link]:
+    empty = TrackAttributes()
+    links = []
+    for prev in spans:
+        for nxt in spans:
+            score = _score(prev, nxt, max_gap, max_shift)
+            if prev is nxt or score is None:
+                continue
+            link = _Link(prev, nxt, score)
+            attrs = (annotation.tracks.get(prev.track_id, empty), annotation.tracks.get(nxt.track_id, empty))
+            if link.wrong_class or _compatible(*attrs):  # a wrong class makes the attributes unreliable
+                links.append(link)
+    return links
+
+
+def _select(annotation: ClipAnnotation, spans: list[_Span], candidates: list[_Link]) -> list[_Link]:
+    """Greedy one-to-one links: same class first, then nearest in time, then closest."""
+    empty = TrackAttributes()
+    chain_attrs = {sp.track_id: annotation.tracks.get(sp.track_id, empty) for sp in spans}
+    chain_of = {sp.track_id: sp.track_id for sp in spans}  # track -> chain id (union of linked tracks)
+    used_prev: set[int] = set()
+    used_next: set[int] = set()
+    chosen: list[_Link] = []
+    for link in sorted(candidates, key=lambda c: (c.wrong_class, c.gap, c.score)):
+        prev, nxt = link.prev.track_id, link.nxt.track_id
+        if prev in used_prev or nxt in used_next:
+            continue
+        head, tail = chain_of[prev], chain_of[nxt]
+        if not link.wrong_class:
+            if head == tail or not _compatible(chain_attrs[head], chain_attrs[tail]):
+                continue  # the whole chain must stay one person, not only each pair
+            chain_attrs[head] = TrackAttributes(**{f: getattr(chain_attrs[head], f) or getattr(chain_attrs[tail], f)
+                                                   for f in _FIELDS})
+            for track, chain in chain_of.items():
+                if chain == tail:
+                    chain_of[track] = head
+        used_prev.add(prev)
+        used_next.add(nxt)
+        chosen.append(link)
+    return chosen
+
+
+def _describe(link: _Link, annotation: ClipAnnotation) -> str:
+    empty = TrackAttributes()
+    prev, nxt = link.prev, link.nxt
+    where = (f"track {nxt.track_id} (desde el fotograma CVAT {nxt.first.frame - 1}) parece continuar el "
+             f"track {prev.track_id} (hasta el {prev.last.frame - 1}; hueco de {link.gap - 1})")
+    if link.wrong_class:
+        return (f"{where}, pero son de clase distinta ({prev.cls.name.lower()} y {nxt.cls.name.lower()}): "
+                f"una clase está mal (un jugador no pasa a árbitro ni al revés); corrígela antes de fusionar")
+    refill = _refill(annotation.tracks.get(prev.track_id, empty), annotation.tracks.get(nxt.track_id, empty))
+    return f"{where}: fusionar en CVAT y rellenar {refill}"
+
+
 def merge_suggestions(
     annotation: ClipAnnotation, *, max_gap_frames: int, max_shift_heights: float
 ) -> list[str]:
     """One line per track that looks like the continuation of another, ordered by frame.
 
-    Same class, no overlap in time, a gap of at most *max_gap_frames*, a jump a runner could
-    make (*max_shift_heights* body heights per frame) and no contradicting team/jersey/name.
+    No overlap in time, a gap of at most *max_gap_frames*, a jump a runner could make
+    (*max_shift_heights* body heights per frame) and no contradicting team/jersey/name.
     Each track continues at most one track and is continued by at most one; the nearest
     in time is preferred (a chain of fragments links one to the next), then the closest.
+    A player and a referee never merge: such a pair is reported as a wrong class instead
+    (player <-> other person, a substitution, is not a person track and is never reported).
     """
     spans = _spans(annotation)
-    empty = TrackAttributes()
-    pairs: list[tuple[float, _Span, _Span]] = []
-    for prev in spans:
-        for nxt in spans:
-            attrs = (annotation.tracks.get(prev.track_id, empty), annotation.tracks.get(nxt.track_id, empty))
-            score = _score(prev, nxt, max_gap_frames, max_shift_heights)
-            if prev is not nxt and score is not None and _compatible(*attrs):
-                pairs.append((score, prev, nxt))
-    chain_attrs = {sp.track_id: annotation.tracks.get(sp.track_id, empty) for sp in spans}
-    chain_of = {sp.track_id: sp.track_id for sp in spans}  # track -> chain id (union of linked tracks)
-    used_prev: set[int] = set()
-    used_next: set[int] = set()
-    chosen: list[tuple[_Span, _Span]] = []
-    for _, prev, nxt in sorted(pairs, key=lambda p: (p[2].first.frame - p[1].last.frame, p[0])):
-        if prev.track_id in used_prev or nxt.track_id in used_next:
-            continue
-        head, tail = chain_of[prev.track_id], chain_of[nxt.track_id]
-        if head == tail or not _compatible(chain_attrs[head], chain_attrs[tail]):
-            continue  # the whole chain must stay one person, not only each pair
-        used_prev.add(prev.track_id)
-        used_next.add(nxt.track_id)
-        chain_attrs[head] = TrackAttributes(**{f: getattr(chain_attrs[head], f) or getattr(chain_attrs[tail], f)
-                                            for f in _FIELDS})
-        for track, chain in chain_of.items():
-            if chain == tail:
-                chain_of[track] = head
-        chosen.append((prev, nxt))
-    lines = []
-    for prev, nxt in sorted(chosen, key=lambda p: p[1].first.frame):
-        a = annotation.tracks.get(prev.track_id, empty)
-        b = annotation.tracks.get(nxt.track_id, empty)
-        lines.append(
-            f"track {nxt.track_id} (desde el fotograma CVAT {nxt.first.frame - 1}) parece continuar el "
-            f"track {prev.track_id} (hasta el {prev.last.frame - 1}; hueco de "
-            f"{nxt.first.frame - prev.last.frame - 1}): fusionar en CVAT y rellenar {_refill(a, b)}"
-        )
-    return lines
+    chosen = _select(annotation, spans, _candidates(annotation, spans, max_gap_frames, max_shift_heights))
+    return [_describe(link, annotation) for link in sorted(chosen, key=lambda c: c.nxt.first.frame)]

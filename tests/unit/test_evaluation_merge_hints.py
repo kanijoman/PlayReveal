@@ -54,9 +54,29 @@ def test_tracks_overlapping_in_time_are_two_people() -> None:
     assert _hints(_annotation(boxes)) == []
 
 
-def test_different_classes_are_never_suggested() -> None:
-    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.REFEREE)
+def test_a_player_and_a_referee_that_look_like_one_person_flag_a_wrong_class() -> None:
+    """A person never changes role: one of the two labels is wrong (and CVAT cannot merge them)."""
+    for first, second in ((TrackClass.PLAYER, TrackClass.REFEREE), (TrackClass.REFEREE, TrackClass.PLAYER)):
+        boxes = _track(1, 1, 100, 500, cls=first) + _track(2, 105, 200, 505, cls=second)
+        out = _hints(_annotation(boxes))
+        assert len(out) == 1
+        assert "clase" in out[0] and "track 1" in out[0] and "track 2" in out[0]
+        assert "fusionar en CVAT y rellenar" not in out[0]  # no merge is offered between two classes
+
+
+def test_a_player_going_to_the_bench_or_coming_from_it_is_not_flagged() -> None:
+    """player -> other_person is legitimate (substitution): the bench is not a person to merge."""
+    boxes = _track(1, 1, 100, 500) + _track(2, 105, 200, 505, cls=TrackClass.OTHER_PERSON)
     assert _hints(_annotation(boxes)) == []
+    boxes = _track(1, 1, 100, 500, cls=TrackClass.OTHER_PERSON) + _track(2, 105, 200, 505)
+    assert _hints(_annotation(boxes)) == []
+
+
+def test_a_same_class_continuation_wins_over_a_wrong_class_one() -> None:
+    boxes = (_track(1, 1, 100, 500) + _track(2, 105, 200, 502)
+             + _track(3, 105, 200, 500, cls=TrackClass.REFEREE))
+    out = _hints(_annotation(boxes))
+    assert len(out) == 1 and "fusionar" in out[0] and "track 2" in out[0]
 
 
 def test_ball_and_hoops_are_not_suggested() -> None:
