@@ -27,6 +27,7 @@ from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.models import TrackSnapshot, TrackState
+from playreveal.tracking.play_filter import filter_in_play
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,17 @@ class Phase1Result(BaseModel):
     errors: list[str] = []
 
     model_config = {"arbitrary_types_allowed": True}
+
+
+def clean_records(
+    records: list[EnrichedTrackRecord], *, fps: float, cfg: Phase1Config, calibrated: bool
+) -> list[EnrichedTrackRecord]:
+    """Fill ball gaps, drop short tracks and, with a calibration, people out of play."""
+    records = interpolate_ball_positions(records, fps=fps)
+    records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
+    if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated
+        records = filter_in_play(records, fps=fps, config=cfg.play_filter)
+    return records
 
 
 class Phase1Pipeline:
@@ -290,8 +302,7 @@ class Phase1Pipeline:
 
         _cb(82.0, "Calculando señales")
 
-        records = interpolate_ball_positions(records, fps=fps)
-        records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
+        records = clean_records(records, fps=fps, cfg=cfg, calibrated=transformer is not None)
 
         timeline = GameTimeline(
             video_path=str(video_path),

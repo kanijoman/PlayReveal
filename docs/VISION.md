@@ -33,6 +33,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 **Señales** (`playreveal/signals/derivator.py`)
 - Velocidad con `dt` real entre apariciones; un hueco > 10 frames reinicia velocidad y aceleración a 0. Parado si < 0,3 m/s. Pares a menos de 4 m.
 - Filtro de tracks con < 10 apariciones (`min_track_frames`).
+- **Personas en juego** (`playreveal/tracking/play_filter.py`, solo con calibración; `Phase1Config.drop_out_of_play`): por track y en el tiempo, nunca por frame. Un track está en juego mientras una ventana centrada de `PlayFilterConfig.window_s` (3 s) de sus posiciones cae sobre todo dentro de la pista ampliada `margin_m` (2 m); entra por encima de `enter_fraction` (0,6) y sale por debajo de `exit_fraction` (0,3), así un saque de banda o una persecución del balón no lo expulsan y banquillo, mesa y público (fuera de forma sostenida) sí; el balón no se filtra. Pendiente de #70: árbitro frente a entrenador, imágenes publicitarias y cotas 5 + 5 jugadores / `n_referees`.
 
 **Equipos** (`playreveal/identification`)
 - Color dominante HSV de la parte superior de la caja (60 %), KMeans con 3 clusters (dos equipos + árbitros/otros) y asignación manual en la UI.

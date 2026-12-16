@@ -27,6 +27,21 @@ def _auto_device() -> str:
     return "cpu"
 
 
+class PlayFilterConfig(BaseModel):
+    """Which tracked people are in play (playreveal/tracking/play_filter.py, #70)."""
+
+    model_config = {"frozen": True}
+
+    # The court polygon is widened by this margin (m): runs along the sideline, throw-ins and
+    # chases after the ball leave the lines. Bench, table and crowd stay further out.
+    margin_m: float = Field(2.0, ge=0.0)
+    # Decision window (centred, s): a track enters play when this share of it is on the court
+    # and leaves when it falls below the lower share; two thresholds avoid flicker (hysteresis).
+    window_s: float = Field(3.0, gt=0.0)
+    enter_fraction: float = Field(0.6, gt=0.0, le=1.0)
+    exit_fraction: float = Field(0.3, ge=0.0, lt=1.0)
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -74,6 +89,9 @@ class Phase1Config(BaseModel):
 
     # --- Tracking quality ---
     min_track_frames: int = Field(10, gt=0)
+    # Calibrated videos only: people outside the court (bench, crowd) are dropped from the timeline.
+    drop_out_of_play: bool = True
+    play_filter: PlayFilterConfig = Field(default_factory=PlayFilterConfig)
 
     # --- Team identification ---
     color_sample_frames: int = Field(150, gt=0)
