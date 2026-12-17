@@ -181,3 +181,45 @@ def duplicate_warnings(annotation: ClipAnnotation, *, iou_threshold: float, min_
     return [f"tracks {a} y {b} con cajas casi idénticas (IoU de al menos {iou_threshold:g}) en los fotogramas CVAT "
             f"{_cvat_ranges(frames)}: ¿caja duplicada? borra o reclasifica una de las dos"
             for (a, b), frames in sorted(shared.items()) if len(frames) >= min_frames]
+
+
+def _listing(ids: list[int]) -> str:
+    return " y ".join(str(t) for t in ids) if len(ids) == 2 else ", ".join(str(t) for t in ids)
+
+
+def identity_warnings(annotation: ClipAnnotation) -> list[str]:
+    """People the attributes say are one person but that are still separate tracks (#125).
+
+    Team and jersey together (a jersey alone repeats across teams) or a name identify a person.
+    Tracks of one identity that never share a frame are fragments to link (`cvat_bench.py link`);
+    tracks that do share frames cannot be one person (a wrong jersey, or a duplicated box).
+    """
+    frames: dict[int, set[int]] = defaultdict(set)
+    for box in annotation.boxes:
+        if box.cls in (TrackClass.PLAYER, TrackClass.REFEREE):
+            frames[box.track_id].add(box.frame)
+    identities: dict[str, set[int]] = defaultdict(set)
+    for track_id, attrs in annotation.tracks.items():
+        if track_id not in frames:
+            continue
+        if attrs.team and attrs.jersey:
+            identities[f"team={attrs.team} jersey={attrs.jersey}"].add(track_id)
+        if attrs.name:
+            identities[f"name={attrs.name}"].add(track_id)
+    warnings: list[str] = []
+    reported: set[frozenset[int]] = set()
+    for label, ids in sorted(identities.items()):
+        if len(ids) < 2 or frozenset(ids) in reported:
+            continue
+        reported.add(frozenset(ids))
+        ordered = sorted(ids, key=lambda t: min(frames[t]))
+        together = {f for i, a in enumerate(ordered) for b in ordered[i + 1:] for f in frames[a] & frames[b]}
+        if together:
+            warnings.append(f"tracks {_listing(ordered)} comparten {label} pero coinciden en el tiempo (fotogramas "
+                            f"CVAT {_cvat_ranges(together)}): una misma persona no sale dos veces a la vez "
+                            f"(¿dorsal mal puesto o caja duplicada?)")
+        else:
+            warnings.append(f"tracks {_listing(ordered)} son la misma persona por sus atributos ({label}) y siguen "
+                            f"separados: enlázalos con `scripts/cvat_bench.py link {annotation.clip_id} "
+                            f"{':'.join(str(t) for t in ordered)}`")
+    return warnings

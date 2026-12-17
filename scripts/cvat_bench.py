@@ -19,8 +19,12 @@ about court nodes far from where the others of their keyframe put them, and sugg
 (SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
 link records that tracks are one person (after a replay or a cut the person comes back as a new
 track and merging in CVAT drops the attributes): the boxes of <other> go to <keep>, whose
-attributes win, in the bench now and in every later import (links.json); a link that cannot hold
-(overlapping frames, other class, contradicting attribute) is skipped with an AVISO.
+attributes win, in the bench now and in every later import (links.json). The ids are those of the
+last import, and they must exist. CVAT numbers the tracks by position and renumbers them on every
+export, so each linked track also stores the signature of its first box: a later import finds it
+wherever its id moved to and rewrites links.json with the new ids. A link that cannot hold
+(overlapping frames, other class, contradicting attribute, a track that is not found) is skipped
+with an AVISO. Download before linking: the ids are those the bench holds.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
 already has annotations (a person's corrections) unless --force.
@@ -65,6 +69,7 @@ from playreveal.evaluation.consistency import (  # noqa: E402
     annotation_warnings,
     crowd_warnings,
     duplicate_warnings,
+    identity_warnings,
     keypoint_warnings,
     live_view,
 )
@@ -77,7 +82,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     label_attribute_updates,
 )
 from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
-from playreveal.evaluation.links import apply_links, parse_links  # noqa: E402
+from playreveal.evaluation.links import Links, add_group, apply_links, join_tracks, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
 ClientFactory = Callable[[], Any]
@@ -179,13 +184,14 @@ def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]
     return [*annotation_warnings(live),
             *keypoint_warnings(annotation.keypoints, deviation_px=pre.court_node_deviation_px),
             *crowd_warnings(live, limits=limits),
-            *duplicate_warnings(live, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames)]
+            *duplicate_warnings(live, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames),
+            *identity_warnings(live)]
 
 
-def _read_links(target: Path) -> list[list[int]]:
+def _read_links(target: Path) -> Links:
     path = target / _LINKS_FILE
     if not path.is_file():
-        return []
+        return Links()
     try:
         return parse_links(json.loads(path.read_text(encoding="utf-8")))
     except ValueError as err:
@@ -213,7 +219,7 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     except ValueError as err:  # checked before any bench file is overwritten
         print(f"FALLO {clip.id}: {err}")
         return 1
-    joined, link_warnings = apply_links(imported, links)
+    joined, followed, link_warnings = apply_links(imported, links)
     try:
         merged = _with_manual_parts(joined, target, clip)
     except ValueError as err:  # a mistyped key or a frame beyond the clip: nothing is written
@@ -222,6 +228,9 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     save_annotation(merged, target, manual=False)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
+    if followed != links:  # CVAT renumbered the tracks: links.json follows them (their signatures found them)
+        write_text_atomic(target / _LINKS_FILE, followed.to_text())
+        print(f"{clip.id}: CVAT cambió los ids de los tracks enlazados; enlaces ahora {_listing(followed)}")
     pre = PreannotationConfig()
     for warning in [*link_warnings, *_warnings(merged, pre)]:
         print(f"AVISO {clip.id}: {warning}")  # conventions of docs/DATA_FORMATS.md; never blocks
@@ -231,30 +240,34 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     return 0
 
 
+def _listing(links: Links) -> str:
+    return " ".join(":".join(str(i) for i in group) for group in links.groups)
+
+
 def _link(clip: BenchClip, args: argparse.Namespace) -> int:
     target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
+    has_tracks = (target / "tracks.txt").is_file()  # not imported yet: the first import applies them
     try:
-        groups = _read_links(target)
+        links = _read_links(target)
+        annotation = load_annotation(target, clip_id=clip.id, n_frames=clip.frames) if has_tracks else None
+        added: list[tuple[int, list[int]]] = []
         for spec in args.groups:
-            keep, *others = (int(part) for part in spec.split(":"))
-            group = next((g for g in groups if g[0] == keep), None)
-            if group is None:
-                groups.append([keep])
-                group = groups[-1]
-            group += [o for o in others if o not in group]
-        groups = parse_links(groups)
+            ids = [int(part) for part in spec.split(":")]
+            links, new = add_group(links, ids, annotation)
+            added.append((ids[0], new))
     except ValueError as err:
         print(f"FALLO {clip.id}: enlace no válido ({' '.join(args.groups)}): {err}")
         return 1
-    write_text_atomic(target / _LINKS_FILE, json.dumps(groups) + "\n")
-    if not (target / "tracks.txt").is_file():  # not imported yet: the first import applies them
-        print(f"{clip.id}: enlaces {groups} (se aplicarán al importar)")
+    write_text_atomic(target / _LINKS_FILE, links.to_text())
+    if annotation is None:
+        print(f"{clip.id}: enlaces {_listing(links)} (se aplicarán al importar)")
         return 0
-    joined, warnings = apply_links(load_annotation(target, clip_id=clip.id, n_frames=clip.frames), groups)
-    save_annotation(joined, target, manual=False)
-    for warning in warnings:
-        print(f"AVISO {clip.id}: {warning}")
-    print(f"{clip.id}: enlaces {groups}")
+    for keep, new in added:
+        annotation, warnings = join_tracks(annotation, keep, new)
+        for warning in warnings:
+            print(f"AVISO {clip.id}: {warning}")
+    save_annotation(annotation, target, manual=False)
+    print(f"{clip.id}: enlaces {_listing(links)}")
     return 0
 
 

@@ -13,7 +13,8 @@ from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.evaluation.annotations import AnnotatedBox, ClipAnnotation, TrackClass
 from playreveal.evaluation.cvat import annotation_to_cvat_xml
-from tests.test_annotation_scripts import _FakeClient, _load, _manifest
+from tests.cvat_fakes import FakeClient as _FakeClient
+from tests.test_annotation_scripts import _load, _manifest
 
 _IDS = {i + 100: lm.id for i, lm in enumerate(COURT_LANDMARKS)}  # node label id -> landmark id
 _CORNERS = ("c_bl", "c_br", "c_tr", "c_tl")

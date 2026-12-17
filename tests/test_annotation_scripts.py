@@ -25,6 +25,7 @@ from playreveal.evaluation.annotations import (
 from playreveal.evaluation.bench import BenchClip, BenchManifest, ClipKind, save_manifest
 from playreveal.evaluation.cvat import annotation_to_cvat_xml
 from playreveal.evaluation.preannotation import SamFrame
+from tests.cvat_fakes import FakeClient as _FakeClient
 
 _SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -218,51 +219,6 @@ def test_preannotate_drops_court_sized_ball_boxes(tmp_path: Path) -> None:
     script.main(_pre_args(tmp_path, _manifest(tmp_path)), runner=court_as_ball)
     annotation = load_annotation(tmp_path / "pre" / "c1", clip_id="c1", n_frames=6)
     assert [b.track_id for b in annotation.boxes] == [2]
-
-
-class _FakeTask:
-    def __init__(self, task_id: int, name: str, size: int) -> None:
-        self.id, self.name, self.size = task_id, name, size
-        self.xml: str | None = None
-
-    def import_annotations(self, format_name: str, filename: str) -> None:
-        assert format_name == "CVAT 1.1"
-        self.xml = Path(filename).read_text(encoding="utf-8")
-
-    def export_dataset(self, format_name: str, filename: str, include_images: bool) -> None:
-        assert format_name == "CVAT for video 1.1" and not include_images
-        with zipfile.ZipFile(filename, "w") as zf:
-            zf.writestr("annotations.xml", self.xml or "")
-
-    def get_annotations(self):
-        has = self.xml is not None and "<track" in self.xml
-        return type("Labeled", (), {"tracks": [1] if has else [], "shapes": [], "tags": []})()
-
-
-class _FakeTasks:
-    def __init__(self) -> None:
-        self.items: list[_FakeTask] = []
-        self.created: list[dict] = []
-
-    def list(self) -> list[_FakeTask]:
-        return list(self.items)
-
-    def create_from_data(self, spec: dict, resources: list[str], **kwargs) -> _FakeTask:
-        self.created.append({"spec": spec, "resources": resources})
-        task = _FakeTask(len(self.items) + 1, spec["name"], 6)
-        self.items.append(task)
-        return task
-
-
-class _FakeClient:
-    def __init__(self) -> None:
-        self.tasks = _FakeTasks()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc) -> None:
-        return None
 
 
 def _pre_annotation(tmp_path: Path) -> Path:
