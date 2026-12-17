@@ -15,7 +15,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from playreveal.evaluation.annotations import AnnotatedBox, AnnotatedEvent, read_mot, write_mot
+from playreveal.evaluation.annotations import AnnotatedBox, AnnotatedEvent, mot_text, read_mot
+from playreveal.evaluation.atomic import write_files_atomic
 
 _TRACKS_FILE = "tracks.txt"
 
@@ -37,12 +38,11 @@ class ClipPrediction(BaseModel):
 
 
 def save_prediction(prediction: ClipPrediction, directory: Path) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    write_mot(prediction.boxes, directory / _TRACKS_FILE)
     data = prediction.model_dump(mode="json")
-    for name in ("homographies", "events", "run"):
-        if data[name] is not None:
-            (directory / f"{name}.json").write_text(json.dumps(data[name]) + "\n", encoding="utf-8")
+    files = {directory / _TRACKS_FILE: mot_text(prediction.boxes)}
+    files |= {directory / f"{name}.json": json.dumps(data[name]) + "\n"
+              for name in ("homographies", "events", "run") if data[name] is not None}
+    write_files_atomic(files)
 
 
 def load_prediction(directory: Path, *, clip_id: str) -> ClipPrediction:

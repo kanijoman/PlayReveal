@@ -41,17 +41,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import (  # noqa: E402
+    MANUAL_PARTS,
     ClipAnnotation,
     TrackClass,
     load_annotation,
+    read_json_parts,
     save_annotation,
 )
+from playreveal.evaluation.atomic import write_text_atomic  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.consistency import (  # noqa: E402
     annotation_warnings,
@@ -140,13 +144,24 @@ def _export(clip: BenchClip, args: argparse.Namespace) -> int:
 
 
 _LINKS_FILE = "links.json"  # identity links, a manual part applied (not merged) at import
-_MANUAL_PARTS = ("segments", "events", "clock")  # edited by hand, never in CVAT
 
 
-def _manual_parts(target: Path) -> dict[str, Any]:
-    """Hand-edited JSON parts already in the bench (kept by every import)."""
-    return {name: json.loads((target / f"{name}.json").read_text(encoding="utf-8"))
-            for name in _MANUAL_PARTS if (target / f"{name}.json").is_file()}
+def _describe(err: ValueError) -> str:
+    """One readable line for a validation error (pydantic's own message is a paragraph)."""
+    if isinstance(err, ValidationError):
+        return "; ".join(f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in err.errors())
+    return str(err)
+
+
+def _with_manual_parts(joined: ClipAnnotation, target: Path, clip: BenchClip) -> ClipAnnotation:
+    """The imported annotation plus the hand-edited parts already in the bench, checked against the clip.
+
+    Only validated: those parts are never rewritten (a key the model does not know would be lost).
+    """
+    merged = ClipAnnotation.model_validate({
+        **joined.model_dump(), **read_json_parts(target, MANUAL_PARTS), "clip_id": clip.id})
+    merged.check_fits_clip(clip.frames)
+    return merged
 
 
 def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]:
@@ -173,12 +188,12 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
         print(f"FALLO {clip.id}: {_LINKS_FILE} no es válido: {err}")
         return 1
     joined, link_warnings = apply_links(imported, links)
-    merged = ClipAnnotation.model_validate({
-        **joined.model_dump(), **_manual_parts(target), "clip_id": clip.id})
-    if merged.max_frame() > clip.frames:  # checked before any bench file is overwritten
-        raise ValueError(f"{clip.id}: annotation reaches frame {merged.max_frame()} "
-                         f"but the clip has {clip.frames} frames")
-    save_annotation(merged, target)
+    try:
+        merged = _with_manual_parts(joined, target, clip)
+    except ValueError as err:  # a mistyped key or a frame beyond the clip: nothing is written
+        print(f"FALLO {clip.id}: la anotación resultante no es válida, no se escribe nada: {_describe(err)}")
+        return 1
+    save_annotation(merged, target, manual=False)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
     pre = PreannotationConfig()
@@ -205,13 +220,12 @@ def _link(clip: BenchClip, args: argparse.Namespace) -> int:
     except ValueError as err:
         print(f"FALLO {clip.id}: enlace no válido ({' '.join(args.groups)}): {err}")
         return 1
-    target.mkdir(parents=True, exist_ok=True)
-    (target / _LINKS_FILE).write_text(json.dumps(groups) + "\n", encoding="utf-8")
+    write_text_atomic(target / _LINKS_FILE, json.dumps(groups) + "\n")
     if not (target / "tracks.txt").is_file():  # not imported yet: the first import applies them
         print(f"{clip.id}: enlaces {groups} (se aplicarán al importar)")
         return 0
     joined, warnings = apply_links(load_annotation(target, clip_id=clip.id, n_frames=clip.frames), groups)
-    save_annotation(joined, target)
+    save_annotation(joined, target, manual=False)
     for warning in warnings:
         print(f"AVISO {clip.id}: {warning}")
     print(f"{clip.id}: enlaces {groups}")

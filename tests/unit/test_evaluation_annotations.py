@@ -125,6 +125,43 @@ class TestValidation:
         assert annotation.segment_kind(42) is None
 
 
+class TestHandEditedPartsAreStrict:
+    """#127: a mistyped key in a hand-edited file must fail, not vanish on the next write."""
+
+    @pytest.mark.parametrize(
+        ("model", "fields"),
+        [
+            (Segment, {"start": 1, "end": 2, "kind": "live", "nota": "x"}),
+            (AnnotatedEvent, {"frame": 4, "kind": "shot", "team": "Domusa"}),
+            (ClockReading, {"frame": 2, "period": 1, "clock_s": 3.0, "shotclock_s": 18.0}),
+            (TrackAttributes, {"team": "A", "role": "base"}),
+        ],
+    )
+    def test_unknown_keys_are_rejected(self, model: type, fields: dict[str, object]) -> None:
+        with pytest.raises(ValidationError, match="Extra inputs"):
+            model.model_validate(fields)
+
+
+class TestSaving:
+    def test_saving_without_the_manual_parts_leaves_them_untouched(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(), tmp_path)
+        manual = {"segments.json": b'[{"start":1,"end":10,"kind":"live"}]', "events.json": b"[]", "clock.json": b"[]"}
+        for name, content in manual.items():
+            (tmp_path / name).write_bytes(content)
+        save_annotation(_annotation(boxes=[_box(1, 5)], tracks={}), tmp_path, manual=False)
+        assert {name: (tmp_path / name).read_bytes() for name in manual} == manual
+        assert [b.track_id for b in load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).boxes] == [5]
+
+    def test_a_failed_save_keeps_the_previous_annotation_whole(self, tmp_path: Path) -> None:
+        """Regression: tracks.txt was rewritten before tracks.json failed (ids no longer matched)."""
+        before = _annotation()
+        save_annotation(before, tmp_path)
+        broken = _annotation(boxes=[_box(1, 1), _box(4, 1)], tracks={1: TrackAttributes(name="\ud800")})
+        with pytest.raises(UnicodeEncodeError):
+            save_annotation(broken, tmp_path)
+        assert load_annotation(tmp_path, clip_id="g1-c1", n_frames=10) == before
+
+
 class TestClockReading:
     """The game clock ground truth comes from the arena scoreboard, never from the
     broadcast score graphic (it can lag behind the real clock)."""

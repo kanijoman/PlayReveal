@@ -357,7 +357,9 @@ def test_cvat_first_import_keeps_manual_json(tmp_path: Path) -> None:
     assert merged.segments == [Segment(start=1, end=6, kind=SegmentKind.LIVE)]
 
 
-def test_cvat_import_out_of_range_leaves_the_bench_untouched(tmp_path: Path) -> None:
+def test_cvat_import_out_of_range_leaves_the_bench_untouched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     script = _load("cvat_bench")
     target = tmp_path / "bench" / "annotations" / "c1"
     original = ClipAnnotation(clip_id="c1", boxes=[
@@ -368,9 +370,9 @@ def test_cvat_import_out_of_range_leaves_the_bench_untouched(tmp_path: Path) -> 
         AnnotatedBox(frame=1, track_id=2, x=0, y=0, w=5, h=5, cls=TrackClass.BALL)],
         keypoints={9: {"m_c": (10.0, 10.0)}})  # court keypoint past the clip's last frame
     xml = _write_xml(tmp_path, too_long, n_frames=12)
-    with pytest.raises(ValueError, match="frame"):
-        script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
-                     "import", "c1", str(xml)])
+    code = script.main(["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)),
+                        "import", "c1", str(xml)])
+    assert code == 1 and "FALLO c1" in capsys.readouterr().out
     assert {p.name: p.read_bytes() for p in target.iterdir()} == before
 
 
