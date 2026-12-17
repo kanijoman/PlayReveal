@@ -8,6 +8,7 @@ segments.json as `other`. Frames count from 1, as everywhere in the bench.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -47,29 +48,53 @@ def frozen_ranges(
     return [(a, b) for a, b in runs if b - a + 1 >= min_frames]
 
 
-def scan_frozen(
-    video_path: Path, cfg: EvaluationConfig, on_frame: Callable[[], None] | None = None
-) -> list[tuple[int, int]]:
-    """Frozen ranges of a video file, reading every source frame (*on_frame* is called once per frame)."""
+@dataclass(frozen=True)
+class FrozenScan:
+    """What scanning a video found: its frozen ranges and how many frames it could read."""
+
+    ranges: list[tuple[int, int]]
+    frames_read: int
+
+
+def scan_frozen(video_path: Path, cfg: EvaluationConfig, on_frame: Callable[[], None] | None = None) -> FrozenScan:
+    """Frozen ranges of a video file, reading every source frame (*on_frame* is called once per frame).
+
+    Raises OSError when the file cannot be opened: a video that was not seen must not look like one
+    with nothing frozen.
+    """
     import cv2
 
     capture = cv2.VideoCapture(str(video_path))
+    frames_read = 0
 
     def grays() -> Iterator[np.ndarray]:
+        nonlocal frames_read
         while True:
             ok, frame = capture.read()
             if not ok:
                 return
+            frames_read += 1
             if on_frame is not None:
                 on_frame()
             yield cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
     try:
+        if not capture.isOpened():
+            raise OSError(f"cannot open the video {video_path.name}")
         fractions = list(changed_fractions(grays(), pixel_delta=cfg.frozen_pixel_delta))
     finally:
         capture.release()
-    return frozen_ranges(
+    ranges = frozen_ranges(
         fractions, max_changed_fraction=cfg.frozen_max_changed_fraction, min_frames=cfg.frozen_min_frames)
+    return FrozenScan(ranges, frames_read)
+
+
+def incomplete_scan_warning(frames_read: int, expected: int) -> str | None:
+    """The AVISO when a scan read fewer frames than the manifest says (a truncated or damaged video), or None."""
+    if frames_read >= expected:
+        return None
+    return (f"el escaneo de fotogramas congelados solo leyó {frames_read} de {expected} fotogramas del vídeo: "
+            f"puede haber tramos congelados que no se han visto")
 
 
 def _counts_as_live(annotation: ClipAnnotation | None, frame: int) -> bool:

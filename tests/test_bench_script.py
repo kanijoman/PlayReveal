@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from playreveal.evaluation.annotations import ClipAnnotation, Segment, SegmentKind, save_annotation
+from playreveal.evaluation.bench import file_sha256, load_manifest, save_manifest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bench.py"
 
@@ -112,3 +113,37 @@ def test_verify_can_skip_the_scan_of_the_videos(tmp_path: Path, capsys: pytest.C
     capsys.readouterr()
     assert bench.main([*common, "verify", "--no-frozen"]) == 0
     assert "AVISO" not in capsys.readouterr().out
+
+
+def _rewrite_the_clip(manifest_path: Path, **changes: object) -> None:
+    manifest = load_manifest(manifest_path)
+    clip = manifest.clips[0].model_copy(update=changes)
+    save_manifest(manifest.model_copy(update={"clips": [clip]}), manifest_path)
+
+
+def test_verify_says_when_a_video_cannot_be_scanned_instead_of_staying_silent(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Review of #142: a video OpenCV cannot open, with its checksum still right, looked like one with nothing
+    frozen."""
+    bench = _load_script()
+    common = _add_still_clip(bench, tmp_path)
+    clip_path = tmp_path / "bench" / "clips" / "c1.mp4"
+    clip_path.write_bytes(b"not a video")
+    _rewrite_the_clip(tmp_path / "manifest.json", sha256=file_sha256(clip_path))
+    capsys.readouterr()
+
+    assert bench.main([*common, "verify"]) == 0  # an AVISO never blocks
+    out = capsys.readouterr().out
+    assert "AVISO c1" in out and "no se pudo escanear" in out and "c1.mp4" in out
+    assert str(tmp_path) not in out
+
+
+def test_verify_says_when_the_scan_read_fewer_frames_than_the_manifest(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bench = _load_script()
+    common = _add_still_clip(bench, tmp_path)  # a video of 20 frames
+    _rewrite_the_clip(tmp_path / "manifest.json", frames=30)
+    capsys.readouterr()
+
+    assert bench.main([*common, "verify"]) == 0
+    assert "20 de 30" in capsys.readouterr().out

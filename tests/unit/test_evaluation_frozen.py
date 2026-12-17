@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from playreveal.config import EvaluationConfig
 from playreveal.evaluation.annotations import ClipAnnotation, Segment, SegmentKind
-from playreveal.evaluation.frozen import changed_fractions, frozen_ranges, frozen_warning
+from playreveal.evaluation.frozen import (
+    changed_fractions,
+    frozen_ranges,
+    frozen_warning,
+    incomplete_scan_warning,
+    scan_frozen,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -93,3 +102,23 @@ class TestWarning:
 
     def test_no_frozen_stretch_no_warning(self) -> None:
         assert frozen_warning("c1", [], None) is None
+
+
+class TestAScanThatDidNotSeeTheVideo:
+    """Review of #142: a video that could not be read looked just like one with nothing frozen."""
+
+    def test_a_file_that_is_not_a_video_raises_naming_only_the_file(self, tmp_path: Path) -> None:
+        broken = tmp_path / "folder" / "c1.mp4"
+        broken.parent.mkdir()
+        broken.write_bytes(b"this is not a video")
+        with pytest.raises(OSError, match="c1.mp4") as raised:
+            scan_frozen(broken, EvaluationConfig())
+        assert str(tmp_path) not in str(raised.value)
+
+    def test_a_scan_that_read_fewer_frames_than_the_manifest_says_is_reported(self) -> None:
+        warning = incomplete_scan_warning(12, 20)
+        assert warning is not None and "12 de 20" in warning
+
+    @pytest.mark.parametrize("frames_read", [20, 21])
+    def test_a_complete_scan_raises_nothing(self, frames_read: int) -> None:
+        assert incomplete_scan_warning(frames_read, 20) is None

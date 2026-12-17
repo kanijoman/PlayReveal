@@ -37,7 +37,7 @@ from playreveal.evaluation.bench import (  # noqa: E402
     save_manifest,
     verify_bench,
 )
-from playreveal.evaluation.frozen import frozen_warning, scan_frozen  # noqa: E402
+from playreveal.evaluation.frozen import frozen_warning, incomplete_scan_warning, scan_frozen  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -61,7 +61,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
-    """One AVISO per clip with frozen stretches that segments.json does not mark yet (reads each video)."""
+    """The AVISOs of the scan for frozen stretches (reads each video): one per clip with stretches that
+    segments.json does not mark yet, and one per clip the scan could not read, or not in full."""
     cfg, avisos = EvaluationConfig(), []
     for clip in clips:
         annotation_dir = bench_dir / ANNOTATIONS_SUBDIR / clip.id
@@ -70,10 +71,15 @@ def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
         except (OSError, ValueError):  # no annotation yet, or invalid (verify reports that)
             annotation = None
         with tqdm(total=clip.frames, desc=f"congelados {clip.id}", unit="fot") as bar:
-            ranges = scan_frozen(bench_dir / CLIPS_SUBDIR / clip.file, cfg, on_frame=bar.update)
-        warning = frozen_warning(clip.id, ranges, annotation)
-        if warning:
-            avisos.append(f"AVISO {clip.id}: {warning}")
+            try:
+                scan = scan_frozen(bench_dir / CLIPS_SUBDIR / clip.file, cfg, on_frame=bar.update)
+            except OSError as err:  # not a silent "nothing frozen"
+                avisos.append(f"AVISO {clip.id}: no se pudo escanear el vídeo en busca de fotogramas congelados: {err}")
+                continue
+        for warning in (incomplete_scan_warning(scan.frames_read, clip.frames),
+                        frozen_warning(clip.id, scan.ranges, annotation)):
+            if warning:
+                avisos.append(f"AVISO {clip.id}: {warning}")
     return avisos
 
 
