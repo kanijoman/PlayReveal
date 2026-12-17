@@ -19,6 +19,7 @@ from playreveal.evaluation.annotations import (
 )
 from playreveal.evaluation.court_check import MIN_CHECKED_NODES, deviating_landmarks
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS
+from playreveal.evaluation.links import join_problem
 
 MAX_PLAYER_TEAMS = 2
 _PEOPLE = (TrackClass.PLAYER, TrackClass.REFEREE, TrackClass.OTHER_PERSON)
@@ -191,8 +192,9 @@ def identity_warnings(annotation: ClipAnnotation) -> list[str]:
     """People the attributes say are one person but that are still separate tracks (#125).
 
     Team and jersey together (a jersey alone repeats across teams) or a name identify a person.
-    Tracks of one identity that never share a frame are fragments to link (`cvat_bench.py link`);
-    tracks that do share frames cannot be one person (a wrong jersey, or a duplicated box).
+    Tracks of one identity that never share a frame are fragments to link (`cvat_bench.py link`),
+    as long as `link` would accept them; tracks that do share frames cannot be one person (a wrong
+    jersey, or a duplicated box).
     """
     frames: dict[int, set[int]] = defaultdict(set)
     for box in annotation.boxes:
@@ -219,7 +221,25 @@ def identity_warnings(annotation: ClipAnnotation) -> list[str]:
                             f"CVAT {_cvat_ranges(together)}): una misma persona no sale dos veces a la vez "
                             f"(¿dorsal mal puesto o caja duplicada?)")
         else:
-            warnings.append(f"tracks {_listing(ordered)} son la misma persona por sus atributos ({label}) y siguen "
-                            f"separados: enlázalos con `scripts/cvat_bench.py link {annotation.clip_id} "
-                            f"{':'.join(str(t) for t in ordered)}`")
+            warnings += _link_advice(annotation, label, ordered)
     return warnings
+
+
+def _link_advice(annotation: ClipAnnotation, label: str, ordered: list[int]) -> list[str]:
+    """The `link` command for each set of tracks that `link` accepts to join; the rest, what contradicts."""
+    fragments: list[list[int]] = []
+    for track in ordered:
+        home = next((f for f in fragments if all(join_problem(annotation, a, track) is None for a in f)), None)
+        if home is None:
+            fragments.append([track])
+        else:
+            home.append(track)
+    advice = [f"tracks {_listing(f)} son la misma persona por sus atributos ({label}) y siguen separados: enlázalos "
+              f"con `scripts/cvat_bench.py link {annotation.clip_id} {':'.join(str(t) for t in f)}`"
+              for f in fragments if len(f) > 1]
+    if len(fragments) > 1:
+        other = fragments[1][0]
+        first, why = next((a, problem) for a in fragments[0] if (problem := join_problem(annotation, a, other)))
+        advice.append(f"tracks {_listing([first, other])} comparten {label} pero no pueden ser la misma persona "
+                      f"({why}): corrige el atributo que esté mal")
+    return advice

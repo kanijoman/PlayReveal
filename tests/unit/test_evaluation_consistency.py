@@ -248,6 +248,29 @@ class TestUnlinkedIdentity:
         (warning,) = identity_warnings(self._tracks({1: (range(1, 10), a), 2: (range(5, 15), a)}))
         assert "a la vez" in warning and "link" not in warning
 
+    def test_a_name_on_two_tracks_of_different_teams_is_not_a_link_to_recommend(self) -> None:
+        """Review of #142: `link` refuses tracks whose team differs, so the warning cannot tell the person to run
+        it; it says which attribute contradicts instead."""
+        spec = {3: (range(1, 5), _team("A", name="Alex")), 7: (range(8, 12), _team("B", name="Alex"))}
+        (warning,) = identity_warnings(self._tracks(spec))
+        assert "3 y 7" in warning and "team distinto" in warning and "link" not in warning
+
+    def test_the_fragments_that_do_agree_keep_the_link_advice(self) -> None:
+        spec = {1: (range(1, 5), _team("A", name="Alex")), 2: (range(8, 12), _team("A", name="Alex")),
+                3: (range(15, 19), _team("B", name="Alex"))}
+        warnings = identity_warnings(self._tracks(spec))
+        assert len(warnings) == 2
+        assert any("link c1 1:2" in w for w in warnings)
+        assert any("team distinto" in w and "link" not in w for w in warnings)
+
+    def test_a_player_and_a_referee_with_the_same_name_are_not_one_person_to_link(self) -> None:
+        boxes = [AnnotatedBox(frame=f, track_id=1, x=10, y=0, w=10, h=20, cls=_P) for f in range(1, 5)]
+        boxes += [AnnotatedBox(frame=f, track_id=2, x=20, y=0, w=10, h=20, cls=_R) for f in range(8, 12)]
+        annotation = ClipAnnotation(clip_id="c1", boxes=boxes,
+                                    tracks={1: _team(None, name="Marta"), 2: _team(None, name="Marta")})
+        (warning,) = identity_warnings(annotation)
+        assert "clase distinta" in warning and "link" not in warning
+
     def test_different_people_and_unknown_attributes_raise_nothing(self) -> None:
         spec = {1: (range(1, 5), _team("A", jersey="7")), 2: (range(8, 12), _team("A", jersey="8")),
                 3: (range(1, 5), None), 4: (range(8, 12), _team("A"))}

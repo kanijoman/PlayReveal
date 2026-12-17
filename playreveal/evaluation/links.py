@@ -236,6 +236,11 @@ def join_tracks(annotation: ClipAnnotation, keep: int, others: Sequence[int]) ->
     return annotation.model_copy(update={"boxes": boxes, "tracks": attributes}), warnings
 
 
+def join_problem(annotation: ClipAnnotation, keep: int, other: int) -> str | None:
+    """Why *other* cannot be joined to *keep* (class, shared frames, contradicting attributes), or None."""
+    return _conflict(list(annotation.boxes), annotation.tracks, keep, other)
+
+
 def _conflict(boxes: list[AnnotatedBox], attributes: Mapping[int, TrackAttributes], keep: int, other: int) -> str | None:
     """Why *other* cannot join *keep*, or None."""
     kept = [b for b in boxes if b.track_id == keep]
