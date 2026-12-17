@@ -188,16 +188,19 @@ def _interpolated(
     """(0-based frame, xyxy, occluded) for every frame where the track is inside.
 
     A keyframe past the clip's last frame is an error, never a silent cut: the export belongs to
-    a longer video (or another clip) and its boxes would be dropped.
+    a longer video (or another clip) and its boxes would be dropped. That includes a closing
+    (`outside`) keyframe, which may only sit right after the last frame.
     """
     keys = sorted(boxes, key=lambda b: int(b.get("frame", "0")))
     for cur, nxt in zip(keys, [*keys[1:], None], strict=True):
-        if cur.get("outside") == "1":
-            continue
-        start, a = int(cur.get("frame", "0")), _coords(cur)
-        if start >= n_frames:
+        closing = cur.get("outside") == "1"
+        start = int(cur.get("frame", "0"))
+        if start > n_frames - (0 if closing else 1):
             raise ValueError(f"track {track_id}: keyframe at CVAT frame {start} but the clip has "
                              f"{n_frames} frames (is the export from another clip?)")
+        if closing:
+            continue
+        a = _coords(cur)
         end = int(nxt.get("frame", "0")) if nxt is not None else n_frames
         lerp = nxt is not None and nxt.get("outside") != "1"
         b = _coords(nxt) if lerp and nxt is not None else a

@@ -295,7 +295,15 @@ class TestKeyframesBeyondTheClip:
         with pytest.raises(ValueError, match=r"track 7.*frame 25.*20 frames"):
             cvat_xml_to_annotation(xml, clip_id="c1", n_frames=20)
 
-    def test_an_outside_keyframe_past_the_last_frame_only_closes_the_track(self) -> None:
-        xml = _task_xml(tracks=self._track(self._key(15), self._key(25, outside=1)))
+    def test_the_closing_keyframe_right_after_the_last_frame_only_closes_the_track(self) -> None:
+        xml = _task_xml(tracks=self._track(self._key(15), self._key(20, outside=1)))
         boxes = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=20).boxes
         assert [b.frame for b in boxes] == [16, 17, 18, 19, 20]
+
+    def test_a_closing_keyframe_far_beyond_the_clip_is_an_error_too_regression(self) -> None:
+        """Review of #142: the closure was dropped before the check, so a box visible from frame 0 and closed at
+        frame 9 imported as 1..6 in a clip of 6 without a word (an export of a longer video, with the size check
+        skipped by --force)."""
+        xml = _task_xml(tracks=self._track(self._key(0), self._key(9, outside=1)))
+        with pytest.raises(ValueError, match=r"track 7.*frame 9.*6 frames"):
+            cvat_xml_to_annotation(xml, clip_id="c1", n_frames=6)
