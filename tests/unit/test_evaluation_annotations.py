@@ -78,6 +78,7 @@ class TestValidation:
             ({"keypoints": {1: {"not_a_landmark": (1.0, 1.0)}}}, "not_a_landmark"),
             ({"tracks": {99: TrackAttributes()}}, "99"),
             ({"boxes": [_box(1, 1), _box(2, 1, TrackClass.REFEREE)]}, "class"),
+            ({"boxes": [_box(1, 1), _box(1, 1)]}, "two boxes"),  # #130: one id twice in a frame
             (
                 {"segments": [
                     Segment(start=1, end=5, kind=SegmentKind.LIVE),
@@ -123,6 +124,70 @@ class TestValidation:
         assert annotation.segment_kind(3) == SegmentKind.LIVE
         assert annotation.segment_kind(9) == SegmentKind.REPLAY
         assert annotation.segment_kind(42) is None
+
+
+class TestSegmentCoverage:
+    """#129: the declared segments must cover the clip, or what is not marked silently stops counting."""
+
+    @pytest.mark.parametrize(
+        ("segments", "gaps"),
+        [
+            ([Segment(start=1, end=5, kind=SegmentKind.LIVE), Segment(start=9, end=10, kind=SegmentKind.REPLAY)], "6-8"),
+            ([Segment(start=4, end=6, kind=SegmentKind.REPLAY)], "1-3, 7-10"),  # only the replay marked: the natural thing
+            ([Segment(start=1, end=8, kind=SegmentKind.LIVE)], "9-10"),
+        ],
+    )
+    def test_segments_that_leave_frames_out_are_rejected_on_load(
+        self, tmp_path: Path, segments: list[Segment], gaps: str
+    ) -> None:
+        save_annotation(_annotation(segments=segments), tmp_path)
+        with pytest.raises(ValueError, match=gaps):
+            load_annotation(tmp_path, clip_id="g1-c1", n_frames=10)
+
+    def test_without_segments_there_is_nothing_to_cover(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(segments=[]), tmp_path)
+        assert load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).segments == []
+
+    def test_segments_that_cover_the_clip_load(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(), tmp_path)
+        assert len(load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).segments) == 3
+
+
+class TestHandEditedPartsAreStrict:
+    """#127: a mistyped key in a hand-edited file must fail, not vanish on the next write."""
+
+    @pytest.mark.parametrize(
+        ("model", "fields"),
+        [
+            (Segment, {"start": 1, "end": 2, "kind": "live", "nota": "x"}),
+            (AnnotatedEvent, {"frame": 4, "kind": "shot", "team": "Domusa"}),
+            (ClockReading, {"frame": 2, "period": 1, "clock_s": 3.0, "shotclock_s": 18.0}),
+            (TrackAttributes, {"team": "A", "role": "base"}),
+        ],
+    )
+    def test_unknown_keys_are_rejected(self, model: type, fields: dict[str, object]) -> None:
+        with pytest.raises(ValidationError, match="Extra inputs"):
+            model.model_validate(fields)
+
+
+class TestSaving:
+    def test_saving_without_the_manual_parts_leaves_them_untouched(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(), tmp_path)
+        manual = {"segments.json": b'[{"start":1,"end":10,"kind":"live"}]', "events.json": b"[]", "clock.json": b"[]"}
+        for name, content in manual.items():
+            (tmp_path / name).write_bytes(content)
+        save_annotation(_annotation(boxes=[_box(1, 5)], tracks={}), tmp_path, manual=False)
+        assert {name: (tmp_path / name).read_bytes() for name in manual} == manual
+        assert [b.track_id for b in load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).boxes] == [5]
+
+    def test_a_failed_save_keeps_the_previous_annotation_whole(self, tmp_path: Path) -> None:
+        """Regression: tracks.txt was rewritten before tracks.json failed (ids no longer matched)."""
+        before = _annotation()
+        save_annotation(before, tmp_path)
+        broken = _annotation(boxes=[_box(1, 1), _box(4, 1)], tracks={1: TrackAttributes(name="\ud800")})
+        with pytest.raises(UnicodeEncodeError):
+            save_annotation(broken, tmp_path)
+        assert load_annotation(tmp_path, clip_id="g1-c1", n_frames=10) == before
 
 
 class TestClockReading:

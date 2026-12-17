@@ -2,7 +2,11 @@
 
     python scripts/bench.py add <bench_dir>/clips/<video> --id g1-c1 --game g1 \
         --kind broadcast --source "..." --rights "..."
-    python scripts/bench.py verify
+    python scripts/bench.py verify [--no-frozen]
+
+add and verify also scan each video for frozen stretches (a stuck stream, a pause: the picture stops
+changing) and say, as an AVISO, which ones segments.json does not mark yet: scored as live play, they
+would measure every candidate on a few images repeated dozens of times. --no-frozen skips the scan.
 
 The manifest (default bench/manifest.json) is versioned; clips and annotations
 live under the bench directory (default data/bench, env PLAYREVEAL_BENCH_DIR),
@@ -17,9 +21,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from playreveal.config import get_config  # noqa: E402
+from tqdm import tqdm  # noqa: E402
+
+from playreveal.config import EvaluationConfig, get_config  # noqa: E402
+from playreveal.evaluation.annotations import load_annotation  # noqa: E402
 from playreveal.evaluation.bench import (  # noqa: E402
+    ANNOTATIONS_SUBDIR,
     CLIPS_SUBDIR,
+    BenchClip,
     BenchManifest,
     ClipKind,
     add_clip,
@@ -28,6 +37,7 @@ from playreveal.evaluation.bench import (  # noqa: E402
     save_manifest,
     verify_bench,
 )
+from playreveal.evaluation.frozen import frozen_warning, incomplete_scan_warning, scan_frozen  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -45,8 +55,32 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("--rights", required=True)
     add.add_argument("--notes", default="")
     add.add_argument("--replace", action="store_true")
-    sub.add_parser("verify", help="check files, checksums and annotations")
+    verify = sub.add_parser("verify", help="check files, checksums and annotations")
+    verify.add_argument("--no-frozen", action="store_true", help="skip the scan for frozen stretches")
     return parser
+
+
+def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
+    """The AVISOs of the scan for frozen stretches (reads each video): one per clip with stretches that
+    segments.json does not mark yet, and one per clip the scan could not read, or not in full."""
+    cfg, avisos = EvaluationConfig(), []
+    for clip in clips:
+        annotation_dir = bench_dir / ANNOTATIONS_SUBDIR / clip.id
+        try:
+            annotation = load_annotation(annotation_dir, clip_id=clip.id, n_frames=clip.frames)
+        except (OSError, ValueError):  # no annotation yet, or invalid (verify reports that)
+            annotation = None
+        with tqdm(total=clip.frames, desc=f"congelados {clip.id}", unit="fot") as bar:
+            try:
+                scan = scan_frozen(bench_dir / CLIPS_SUBDIR / clip.file, cfg, on_frame=bar.update)
+            except OSError as err:  # not a silent "nothing frozen"
+                avisos.append(f"AVISO {clip.id}: no se pudo escanear el vídeo en busca de fotogramas congelados: {err}")
+                continue
+        for warning in (incomplete_scan_warning(scan.frames_read, clip.frames),
+                        frozen_warning(clip.id, scan.ranges, annotation)):
+            if warning:
+                avisos.append(f"AVISO {clip.id}: {warning}")
+    return avisos
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -60,10 +94,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         save_manifest(add_clip(manifest, clip, replace=args.replace), args.manifest)
         print(f"{clip.id}: {clip.frames} frames at {clip.fps:g} fps, sha256 {clip.sha256[:12]}…")
+        for aviso in _frozen_avisos([clip], args.bench_dir):
+            print(aviso)
         return 0
     problems = verify_bench(manifest, args.bench_dir)
     for problem in problems:
         print(f"FALLO {problem}")
+    if not args.no_frozen:
+        present = [c for c in manifest.clips if (args.bench_dir / CLIPS_SUBDIR / c.file).is_file()]
+        for aviso in _frozen_avisos(present, args.bench_dir):
+            print(aviso)
     games = len(manifest.by_game())
     print(f"{len(manifest.clips)} clips, {games} partidos, {len(problems)} problemas")
     return 1 if problems else 0

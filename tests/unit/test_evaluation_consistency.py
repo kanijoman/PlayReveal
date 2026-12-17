@@ -12,7 +12,12 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
 )
-from playreveal.evaluation.consistency import annotation_warnings, crowd_warnings, live_view
+from playreveal.evaluation.consistency import (
+    annotation_warnings,
+    crowd_warnings,
+    identity_warnings,
+    live_view,
+)
 
 _P, _R = TrackClass.PLAYER, TrackClass.REFEREE
 
@@ -200,3 +205,78 @@ class TestLiveView:
         limits = {TrackClass.PLAYER: 1}
         assert crowd_warnings(annotation, limits=limits)  # frame 3 has two players
         assert crowd_warnings(live_view(annotation), limits=limits) == []
+
+
+class TestUnlinkedIdentity:
+    """#125: the same team and jersey (or the same name) on separate tracks is one person that no link joins."""
+
+    @staticmethod
+    def _tracks(spec: dict[int, tuple[range, TrackAttributes | None]], cls: TrackClass = _P) -> ClipAnnotation:
+        boxes = [AnnotatedBox(frame=f, track_id=t, x=10 * t, y=0, w=10, h=20, cls=cls)
+                 for t, (frames, _) in spec.items() for f in frames]
+        return ClipAnnotation(clip_id="c1", boxes=boxes,
+                              tracks={t: a for t, (_, a) in spec.items() if a is not None})
+
+    def test_the_same_player_on_two_tracks_is_reported_with_the_command_to_link_them(self) -> None:
+        domusa = _team("Domusa", jersey="21")
+        (warning,) = identity_warnings(self._tracks({3: (range(1, 365), domusa), 61: (range(571, 637), domusa)}))
+        assert "3 y 61" in warning and "Domusa" in warning and "21" in warning
+        assert "link c1 3:61" in warning
+
+    def test_three_fragments_are_one_group_in_time_order(self) -> None:
+        a = _team("A", jersey="7")
+        (warning,) = identity_warnings(self._tracks({9: (range(40, 50), a), 2: (range(1, 10), a), 5: (range(20, 30), a)}))
+        assert "link c1 2:5:9" in warning
+
+    def test_a_jersey_alone_is_not_an_identity(self) -> None:
+        """Both teams have a #7: only team and jersey together name a player."""
+        spec = {1: (range(1, 5), _team("A", jersey="7")), 2: (range(8, 12), _team("B", jersey="7"))}
+        assert identity_warnings(self._tracks(spec)) == []
+
+    def test_the_same_referee_name_on_two_tracks_is_reported(self) -> None:
+        name = _team(None, name="Árbitro 1")
+        spec = {4: (range(1, 50), name), 8: (range(80, 90), name)}
+        (warning,) = identity_warnings(self._tracks(spec, _R))
+        assert "Árbitro 1" in warning and "link c1 4:8" in warning
+
+    def test_one_group_is_reported_once_even_when_team_jersey_and_name_all_match(self) -> None:
+        both = _team("A", jersey="7", name="Marta")
+        assert len(identity_warnings(self._tracks({1: (range(1, 5), both), 2: (range(8, 12), both)}))) == 1
+
+    def test_tracks_that_share_frames_cannot_be_one_person_and_say_so(self) -> None:
+        a = _team("A", jersey="7")
+        (warning,) = identity_warnings(self._tracks({1: (range(1, 10), a), 2: (range(5, 15), a)}))
+        assert "a la vez" in warning and "link" not in warning
+
+    def test_a_name_on_two_tracks_of_different_teams_is_not_a_link_to_recommend(self) -> None:
+        """Review of #142: `link` refuses tracks whose team differs, so the warning cannot tell the person to run
+        it; it says which attribute contradicts instead."""
+        spec = {3: (range(1, 5), _team("A", name="Alex")), 7: (range(8, 12), _team("B", name="Alex"))}
+        (warning,) = identity_warnings(self._tracks(spec))
+        assert "3 y 7" in warning and "team distinto" in warning and "link" not in warning
+
+    def test_the_fragments_that_do_agree_keep_the_link_advice(self) -> None:
+        spec = {1: (range(1, 5), _team("A", name="Alex")), 2: (range(8, 12), _team("A", name="Alex")),
+                3: (range(15, 19), _team("B", name="Alex"))}
+        warnings = identity_warnings(self._tracks(spec))
+        assert len(warnings) == 2
+        assert any("link c1 1:2" in w for w in warnings)
+        assert any("team distinto" in w and "link" not in w for w in warnings)
+
+    def test_a_player_and_a_referee_with_the_same_name_are_not_one_person_to_link(self) -> None:
+        boxes = [AnnotatedBox(frame=f, track_id=1, x=10, y=0, w=10, h=20, cls=_P) for f in range(1, 5)]
+        boxes += [AnnotatedBox(frame=f, track_id=2, x=20, y=0, w=10, h=20, cls=_R) for f in range(8, 12)]
+        annotation = ClipAnnotation(clip_id="c1", boxes=boxes,
+                                    tracks={1: _team(None, name="Marta"), 2: _team(None, name="Marta")})
+        (warning,) = identity_warnings(annotation)
+        assert "clase distinta" in warning and "link" not in warning
+
+    def test_different_people_and_unknown_attributes_raise_nothing(self) -> None:
+        spec = {1: (range(1, 5), _team("A", jersey="7")), 2: (range(8, 12), _team("A", jersey="8")),
+                3: (range(1, 5), None), 4: (range(8, 12), _team("A"))}
+        assert identity_warnings(self._tracks(spec)) == []
+
+    def test_other_people_and_the_ball_are_never_identities(self) -> None:
+        a = _team("A", jersey="7")
+        spec = {1: (range(1, 5), a), 2: (range(8, 12), a)}
+        assert identity_warnings(self._tracks(spec, TrackClass.OTHER_PERSON)) == []

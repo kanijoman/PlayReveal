@@ -16,6 +16,7 @@ from playreveal.evaluation.cvat import (
     annotation_to_cvat_xml,
     cvat_labels,
     cvat_xml_to_annotation,
+    export_mismatches,
     label_attribute_updates,
 )
 
@@ -240,3 +241,69 @@ class TestLabelAttributeUpdates:
 
     def test_labels_the_task_does_not_have_are_not_created(self) -> None:
         assert label_attribute_updates([(1, "player", ["team", "jersey", "name"])]) == []
+
+
+def _task_xml(*, name: str | None = "c1", size: int | None = 20, width: int = 1280, height: int = 720,
+              tracks: str = "") -> str:
+    declared = (f"<name>{name}</name>" if name else "") + (f"<size>{size}</size>" if size else "")
+    return (f"<annotations><version>1.1</version><meta><task>{declared}<mode>interpolation</mode>"
+            f"<original_size><width>{width}</width><height>{height}</height></original_size></task></meta>"
+            f"{tracks}</annotations>")
+
+
+class TestExportBelongsToTheClip:
+    """#128: an export of another clip, or a longer one, must not replace a reviewed annotation."""
+
+    @staticmethod
+    def _mismatches(xml: str) -> list[str]:
+        return export_mismatches(xml, clip_id="c1", n_frames=20, width=1280, height=720)
+
+    def test_a_matching_export_has_no_mismatch(self) -> None:
+        assert self._mismatches(_task_xml()) == []
+
+    @pytest.mark.parametrize(
+        ("fields", "mentions"),
+        [
+            ({"name": "zamora-domusa-1"}, ("zamora-domusa-1", "c1")),
+            ({"size": 30}, ("30", "20")),
+            ({"width": 640, "height": 360}, ("640", "1280")),
+        ],
+    )
+    def test_each_declared_difference_is_reported(self, fields: dict[str, object], mentions: tuple[str, ...]) -> None:
+        (problem,) = self._mismatches(_task_xml(**fields))
+        assert all(text in problem for text in mentions)
+
+    def test_what_the_file_does_not_declare_is_not_checked(self) -> None:
+        """The XML of `annotation_to_cvat_xml` has no task name; a bare file has no meta at all."""
+        assert self._mismatches(_task_xml(name=None, size=None)) == []
+        assert self._mismatches("<annotations><version>1.1</version></annotations>") == []
+
+
+class TestKeyframesBeyondTheClip:
+    @staticmethod
+    def _track(*boxes: str) -> str:
+        return '<track id="7" label="player">' + "".join(boxes) + "</track>"
+
+    @staticmethod
+    def _key(frame: int, *, outside: int = 0) -> str:
+        return (f'<box frame="{frame}" keyframe="1" outside="{outside}" occluded="0" '
+                'xtl="0" ytl="0" xbr="10" ybr="20"/>')
+
+    def test_a_keyframe_past_the_last_frame_is_an_error_not_a_silent_cut(self) -> None:
+        """Regression: boxes past `n_frames` were dropped and the import still exited with 0."""
+        xml = _task_xml(tracks=self._track(self._key(15), self._key(25)))
+        with pytest.raises(ValueError, match=r"track 7.*frame 25.*20 frames"):
+            cvat_xml_to_annotation(xml, clip_id="c1", n_frames=20)
+
+    def test_the_closing_keyframe_right_after_the_last_frame_only_closes_the_track(self) -> None:
+        xml = _task_xml(tracks=self._track(self._key(15), self._key(20, outside=1)))
+        boxes = cvat_xml_to_annotation(xml, clip_id="c1", n_frames=20).boxes
+        assert [b.frame for b in boxes] == [16, 17, 18, 19, 20]
+
+    def test_a_closing_keyframe_far_beyond_the_clip_is_an_error_too_regression(self) -> None:
+        """Review of #142: the closure was dropped before the check, so a box visible from frame 0 and closed at
+        frame 9 imported as 1..6 in a clip of 6 without a word (an export of a longer video, with the size check
+        skipped by --force)."""
+        xml = _task_xml(tracks=self._track(self._key(0), self._key(9, outside=1)))
+        with pytest.raises(ValueError, match=r"track 7.*frame 9.*6 frames"):
+            cvat_xml_to_annotation(xml, clip_id="c1", n_frames=6)

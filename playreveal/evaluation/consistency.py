@@ -19,6 +19,7 @@ from playreveal.evaluation.annotations import (
 )
 from playreveal.evaluation.court_check import MIN_CHECKED_NODES, deviating_landmarks
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS
+from playreveal.evaluation.links import join_problem
 
 MAX_PLAYER_TEAMS = 2
 _PEOPLE = (TrackClass.PLAYER, TrackClass.REFEREE, TrackClass.OTHER_PERSON)
@@ -181,3 +182,64 @@ def duplicate_warnings(annotation: ClipAnnotation, *, iou_threshold: float, min_
     return [f"tracks {a} y {b} con cajas casi idénticas (IoU de al menos {iou_threshold:g}) en los fotogramas CVAT "
             f"{_cvat_ranges(frames)}: ¿caja duplicada? borra o reclasifica una de las dos"
             for (a, b), frames in sorted(shared.items()) if len(frames) >= min_frames]
+
+
+def _listing(ids: list[int]) -> str:
+    return " y ".join(str(t) for t in ids) if len(ids) == 2 else ", ".join(str(t) for t in ids)
+
+
+def identity_warnings(annotation: ClipAnnotation) -> list[str]:
+    """People the attributes say are one person but that are still separate tracks (#125).
+
+    Team and jersey together (a jersey alone repeats across teams) or a name identify a person.
+    Tracks of one identity that never share a frame are fragments to link (`cvat_bench.py link`),
+    as long as `link` would accept them; tracks that do share frames cannot be one person (a wrong
+    jersey, or a duplicated box).
+    """
+    frames: dict[int, set[int]] = defaultdict(set)
+    for box in annotation.boxes:
+        if box.cls in (TrackClass.PLAYER, TrackClass.REFEREE):
+            frames[box.track_id].add(box.frame)
+    identities: dict[str, set[int]] = defaultdict(set)
+    for track_id, attrs in annotation.tracks.items():
+        if track_id not in frames:
+            continue
+        if attrs.team and attrs.jersey:
+            identities[f"team={attrs.team} jersey={attrs.jersey}"].add(track_id)
+        if attrs.name:
+            identities[f"name={attrs.name}"].add(track_id)
+    warnings: list[str] = []
+    reported: set[frozenset[int]] = set()
+    for label, ids in sorted(identities.items()):
+        if len(ids) < 2 or frozenset(ids) in reported:
+            continue
+        reported.add(frozenset(ids))
+        ordered = sorted(ids, key=lambda t: min(frames[t]))
+        together = {f for i, a in enumerate(ordered) for b in ordered[i + 1:] for f in frames[a] & frames[b]}
+        if together:
+            warnings.append(f"tracks {_listing(ordered)} comparten {label} pero coinciden en el tiempo (fotogramas "
+                            f"CVAT {_cvat_ranges(together)}): una misma persona no sale dos veces a la vez "
+                            f"(¿dorsal mal puesto o caja duplicada?)")
+        else:
+            warnings += _link_advice(annotation, label, ordered)
+    return warnings
+
+
+def _link_advice(annotation: ClipAnnotation, label: str, ordered: list[int]) -> list[str]:
+    """The `link` command for each set of tracks that `link` accepts to join; the rest, what contradicts."""
+    fragments: list[list[int]] = []
+    for track in ordered:
+        home = next((f for f in fragments if all(join_problem(annotation, a, track) is None for a in f)), None)
+        if home is None:
+            fragments.append([track])
+        else:
+            home.append(track)
+    advice = [f"tracks {_listing(f)} son la misma persona por sus atributos ({label}) y siguen separados: enlázalos "
+              f"con `scripts/cvat_bench.py link {annotation.clip_id} {':'.join(str(t) for t in f)}`"
+              for f in fragments if len(f) > 1]
+    if len(fragments) > 1:
+        other = fragments[1][0]
+        first, why = next((a, problem) for a in fragments[0] if (problem := join_problem(annotation, a, other)))
+        advice.append(f"tracks {_listing([first, other])} comparten {label} pero no pueden ser la misma persona "
+                      f"({why}): corrige el atributo que esté mal")
+    return advice

@@ -14,6 +14,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from playreveal.evaluation.annotations import load_annotation
+from playreveal.evaluation.atomic import write_text_atomic
 from playreveal.ingestion.video_reader import VideoReader
 
 SCHEMA_VERSION: Final = 1
@@ -74,8 +75,7 @@ def load_manifest(path: Path) -> BenchManifest:
 
 
 def save_manifest(manifest: BenchManifest, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(path, manifest.model_dump_json(indent=2) + "\n")
 
 
 def file_sha256(path: Path) -> str:

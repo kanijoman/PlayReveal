@@ -182,3 +182,14 @@ class TestEventScores:
     def test_no_predictions_gives_zero_f1(self) -> None:
         scores = event_scores([self._ev(1)], [], tolerance_frames=30)
         assert scores is not None and scores.f1 == 0.0
+
+    def test_only_events_in_the_scored_frames_count(self) -> None:
+        """#129: a shot and its replay, both predicted, scored precision 0.5 when the replay counted."""
+        both = [self._ev(2), self._ev(9)]
+        scores = event_scores(both, both, tolerance_frames=1, frames={1, 2, 3})
+        assert scores is not None
+        assert (scores.precision, scores.recall) == (1.0, 1.0)
+        assert (scores.gt_events, scores.pred_events) == (1, 1)
+
+    def test_a_ground_truth_with_events_only_outside_the_scored_frames_has_nothing_to_score(self) -> None:
+        assert event_scores([self._ev(9)], [self._ev(9)], tolerance_frames=1, frames={1, 2}) is None

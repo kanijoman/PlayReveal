@@ -13,16 +13,22 @@ Only tracks.txt is required; a missing JSON file means "not annotated".
 
 from __future__ import annotations
 
+import errno
 import json
+from collections.abc import Iterable
 from enum import IntEnum, StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from playreveal.court.landmarks import LANDMARKS_BY_ID
+from playreveal.evaluation.atomic import write_files_atomic, write_text_atomic
 
 _TRACKS_FILE = "tracks.txt"
-_JSON_PARTS = ("tracks", "keypoints", "segments", "events", "clock")
+CVAT_PARTS = ("tracks", "keypoints")  # JSON parts that come from CVAT (the boxes are tracks.txt)
+MANUAL_PARTS = ("segments", "events", "clock")  # edited by hand, never in CVAT
+_JSON_PARTS = (*CVAT_PARTS, *MANUAL_PARTS)
+_STRICT = ConfigDict(frozen=True, extra="forbid")  # a mistyped key must fail, not vanish on a rewrite
 
 
 class TrackClass(IntEnum):
@@ -61,7 +67,7 @@ class TrackAttributes(BaseModel):
     wrong field (before `name` existed): it moves to `name` unless one is already set.
     """
 
-    model_config = {"frozen": True}
+    model_config = _STRICT
 
     team: str | None = None
     jersey: str | None = None
@@ -80,7 +86,7 @@ class TrackAttributes(BaseModel):
 
 
 class Segment(BaseModel):
-    model_config = {"frozen": True}
+    model_config = _STRICT
 
     start: int = Field(ge=1)
     end: int = Field(ge=1)
@@ -94,7 +100,7 @@ class Segment(BaseModel):
 
 
 class AnnotatedEvent(BaseModel):
-    model_config = {"frozen": True}
+    model_config = _STRICT
 
     frame: int = Field(ge=1)
     kind: str = Field(min_length=1)
@@ -107,7 +113,7 @@ class ClockReading(BaseModel):
     graphic can lag behind or freeze, so it is a signal to evaluate, not a reference.
     """
 
-    model_config = {"frozen": True}
+    model_config = _STRICT
 
     frame: int = Field(ge=1)
     period: int = Field(ge=1)
@@ -133,7 +139,7 @@ class ClipAnnotation(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> ClipAnnotation:
-        _check_track_classes(self.boxes)
+        check_boxes(self.boxes)
         missing = sorted(set(self.tracks) - {b.track_id for b in self.boxes})
         if missing:
             raise ValueError(f"tracks.json describes tracks without boxes: {missing}")
@@ -152,6 +158,32 @@ class ClipAnnotation(BaseModel):
         frames += list(self.keypoints) + [s.end for s in self.segments]
         return max(frames, default=0)
 
+    def check_fits_clip(self, n_frames: int) -> None:
+        """Raise ValueError when the annotation does not fit the clip it is stored for.
+
+        Every frame must lie within the clip, and declared segments must cover all of it: a frame
+        no segment marks would silently stop counting as live play (#129).
+        """
+        if self.max_frame() > n_frames:
+            raise ValueError(
+                f"{self.clip_id}: annotation reaches frame {self.max_frame()} "
+                f"but the clip has {n_frames} frames"
+            )
+        gaps = self.unmarked_frames(n_frames)
+        if gaps:
+            raise ValueError(
+                f"{self.clip_id}: segments.json does not cover frames {frame_ranges(gaps)} of 1..{n_frames}; "
+                "mark every frame as live, replay, transition or other (without segments.json "
+                "every frame counts as live)"
+            )
+
+    def unmarked_frames(self, n_frames: int) -> list[int]:
+        """Frames of 1..n_frames that no segment covers; none when no segments are declared."""
+        if not self.segments:
+            return []
+        marked = {f for seg in self.segments for f in range(seg.start, min(seg.end, n_frames) + 1)}
+        return [f for f in range(1, n_frames + 1) if f not in marked]
+
     def segment_kind(self, frame: int) -> SegmentKind | None:
         for seg in self.segments:
             if seg.start <= frame <= seg.end:
@@ -159,20 +191,39 @@ class ClipAnnotation(BaseModel):
         return None
 
 
-def _check_track_classes(boxes: list[AnnotatedBox]) -> None:
+def frame_ranges(frames: list[int]) -> str:
+    """Sorted frames as inclusive ranges: «1-3, 7-10»."""
+    runs: list[list[int]] = []
+    for frame in frames:
+        if runs and frame == runs[-1][1] + 1:
+            runs[-1][1] = frame
+        else:
+            runs.append([frame, frame])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def check_boxes(boxes: list[AnnotatedBox]) -> None:
+    """Raise ValueError unless each (frame, track) has one box and each track keeps one class (#130)."""
     classes: dict[int, TrackClass] = {}
+    seen: set[tuple[int, int]] = set()
     for box in boxes:
+        if (box.frame, box.track_id) in seen:
+            raise ValueError(f"track {box.track_id} has two boxes in frame {box.frame} (one id on two people?)")
+        seen.add((box.frame, box.track_id))
         if classes.setdefault(box.track_id, box.cls) != box.cls:
             raise ValueError(f"track {box.track_id} changes class at frame {box.frame}")
 
 
-def write_mot(boxes: list[AnnotatedBox], path: Path) -> None:
+def mot_text(boxes: list[AnnotatedBox]) -> str:
     rows = sorted(boxes, key=lambda b: (b.frame, b.track_id))
-    lines = [
-        f"{b.frame},{b.track_id},{b.x!r},{b.y!r},{b.w!r},{b.h!r},1,{int(b.cls)},{b.visibility!r}"
+    return "".join(
+        f"{b.frame},{b.track_id},{b.x!r},{b.y!r},{b.w!r},{b.h!r},1,{int(b.cls)},{b.visibility!r}\n"
         for b in rows
-    ]
-    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    )
+
+
+def write_mot(boxes: list[AnnotatedBox], path: Path) -> None:
+    write_text_atomic(path, mot_text(boxes))
 
 
 def read_mot(path: Path) -> list[AnnotatedBox]:
@@ -190,30 +241,44 @@ def read_mot(path: Path) -> list[AnnotatedBox]:
     return boxes
 
 
-def save_annotation(annotation: ClipAnnotation, directory: Path) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    write_mot(annotation.boxes, directory / _TRACKS_FILE)
+def json_text(value: object) -> str:
+    return json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+
+
+def save_annotation(annotation: ClipAnnotation, directory: Path, *, manual: bool = True) -> None:
+    """Write the annotation atomically (all files or none).
+
+    `manual=False` leaves segments, events and clock as they are: import, download and link
+    change only what comes from CVAT, and the parts a person edits by hand are never rewritten
+    through the model.
+    """
     data = annotation.model_dump(mode="json")
-    for name in _JSON_PARTS:
-        (directory / f"{name}.json").write_text(
-            json.dumps(data[name], indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+    files = {directory / _TRACKS_FILE: mot_text(annotation.boxes)}
+    files |= {directory / f"{name}.json": json_text(data[name]) for name in (_JSON_PARTS if manual else CVAT_PARTS)}
+    write_files_atomic(files)
+
+
+def read_json_parts(directory: Path, names: Iterable[str] = _JSON_PARTS) -> dict[str, object]:
+    """Raw content of the JSON parts of a clip that exist (a missing file means "not annotated")."""
+    parts: dict[str, object] = {}
+    for name in names:
+        path = directory / f"{name}.json"
+        if not path.is_file():
+            continue
+        try:
+            parts[name] = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as err:
+            raise ValueError(f"{path.name} is not valid JSON: {err}") from err
+    return parts
 
 
 def load_annotation(directory: Path, *, clip_id: str, n_frames: int) -> ClipAnnotation:
     """Load and validate a clip's annotation; frames must lie within 1..n_frames."""
     tracks_path = directory / _TRACKS_FILE
     if not tracks_path.is_file():
-        raise FileNotFoundError(f"annotation not found: {tracks_path}")
-    fields: dict[str, object] = {"clip_id": clip_id, "boxes": read_mot(tracks_path)}
-    for name in _JSON_PARTS:
-        path = directory / f"{name}.json"
-        if path.is_file():
-            fields[name] = json.loads(path.read_text(encoding="utf-8"))
-    annotation = ClipAnnotation.model_validate(fields)
-    if annotation.max_frame() > n_frames:
-        raise ValueError(
-            f"{clip_id}: annotation reaches frame {annotation.max_frame()} "
-            f"but the clip has {n_frames} frames"
-        )
+        raise FileNotFoundError(errno.ENOENT, "annotation not found", str(tracks_path))
+    annotation = ClipAnnotation.model_validate(
+        {"clip_id": clip_id, "boxes": read_mot(tracks_path), **read_json_parts(directory)}
+    )
+    annotation.check_fits_clip(n_frames)
     return annotation

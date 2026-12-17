@@ -59,7 +59,7 @@ def evaluate_clip(
         reprojection=reprojection_scores(keypoints, homographies),
         events=event_scores(
             annotation.events, prediction.events,
-            tolerance_frames=round(cfg.event_tolerance_s * clip.fps),
+            tolerance_frames=round(cfg.event_tolerance_s * clip.fps), frames=frames,
         ),
         run=prediction.run,
     )

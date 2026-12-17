@@ -158,6 +158,12 @@ class EvaluationConfig(BaseModel):
     budget_realtime_factor: float = Field(1.0, gt=0.0)
     budget_game_minutes: float = Field(40.0, gt=0.0)
     python_share_alert: float = Field(0.25, gt=0.0, le=1.0)
+    # Frozen video (a stuck stream, a pause: #126): the picture stops changing and would be scored as
+    # live play. A pixel changed when its gray level moves by more than the delta (compression noise
+    # stays below it); a pair of frames is the same picture when fewer than this share of pixels changed.
+    frozen_pixel_delta: int = Field(25, ge=0, le=255)
+    frozen_max_changed_fraction: float = Field(0.001, gt=0.0, le=1.0)
+    frozen_min_frames: int = Field(5, ge=2)  # shorter stills are ordinary pauses, not worth marking
 
 
 class PreannotationConfig(BaseModel):
