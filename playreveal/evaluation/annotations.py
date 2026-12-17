@@ -171,7 +171,7 @@ class ClipAnnotation(BaseModel):
         gaps = self.unmarked_frames(n_frames)
         if gaps:
             raise ValueError(
-                f"{self.clip_id}: segments.json does not cover frames {_ranges(gaps)} of 1..{n_frames}; "
+                f"{self.clip_id}: segments.json does not cover frames {frame_ranges(gaps)} of 1..{n_frames}; "
                 "mark every frame as live, replay, transition or other (without segments.json "
                 "every frame counts as live)"
             )
@@ -190,7 +190,7 @@ class ClipAnnotation(BaseModel):
         return None
 
 
-def _ranges(frames: list[int]) -> str:
+def frame_ranges(frames: list[int]) -> str:
     """Sorted frames as inclusive ranges: «1-3, 7-10»."""
     runs: list[list[int]] = []
     for frame in frames:

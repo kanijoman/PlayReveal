@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from playreveal.evaluation.annotations import ClipAnnotation, Segment, SegmentKind, save_annotation
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bench.py"
 
 
@@ -55,3 +57,58 @@ def test_verify_fails_on_missing_clip(tmp_path: Path, capsys: pytest.CaptureFixt
 
     assert bench.main([*common, "verify"]) == 1
     assert "missing" in capsys.readouterr().out
+
+
+def _write_video_with_still_stretch(path: Path) -> None:
+    """20 frames of a white square moving over black (always inside the picture), frames 6-16 repeat frame 6."""
+    import cv2
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (64, 48))
+    for frame in range(1, 21):
+        x = 2 * (min(frame, 6) if frame <= 16 else frame)  # at most 40 + 12 < 64: never leaves the picture
+        picture = np.zeros((48, 64, 3), dtype=np.uint8)
+        picture[10:22, x:x + 12] = 255
+        writer.write(picture)
+    writer.release()
+
+
+def _add_still_clip(bench, tmp_path: Path) -> list[str]:
+    bench_dir, manifest = tmp_path / "bench", tmp_path / "manifest.json"
+    _write_video_with_still_stretch(bench_dir / "clips" / "c1.mp4")
+    common = ["--bench-dir", str(bench_dir), "--manifest", str(manifest)]
+    assert bench.main([*common, "add", str(bench_dir / "clips" / "c1.mp4"), "--id", "c1", "--game", "g",
+                       "--kind", "single_camera", "--source", "s", "--rights", "r"]) == 0
+    return common
+
+
+def test_add_warns_about_a_frozen_stretch_with_both_numberings(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """#126: a pause or a stuck stream is scored as live play unless segments.json marks it."""
+    bench = _load_script()
+    _add_still_clip(bench, tmp_path)
+    out = capsys.readouterr().out
+    assert "AVISO c1" in out and "6-16" in out and "5-15" in out  # the bench's numbering and CVAT's
+
+
+def test_verify_warns_until_the_stretch_is_marked_as_not_live(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bench = _load_script()
+    common = _add_still_clip(bench, tmp_path)
+    capsys.readouterr()
+    assert bench.main([*common, "verify"]) == 0  # an AVISO is not a problem: the exit code is unchanged
+    assert "AVISO c1" in capsys.readouterr().out
+
+    segments = [Segment(start=1, end=5, kind=SegmentKind.LIVE), Segment(start=6, end=16, kind=SegmentKind.OTHER),
+                Segment(start=17, end=20, kind=SegmentKind.LIVE)]
+    save_annotation(ClipAnnotation(clip_id="c1", segments=segments), tmp_path / "bench" / "annotations" / "c1")
+    assert bench.main([*common, "verify"]) == 0
+    assert "AVISO" not in capsys.readouterr().out
+
+
+def test_verify_can_skip_the_scan_of_the_videos(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bench = _load_script()
+    common = _add_still_clip(bench, tmp_path)
+    capsys.readouterr()
+    assert bench.main([*common, "verify", "--no-frozen"]) == 0
+    assert "AVISO" not in capsys.readouterr().out
