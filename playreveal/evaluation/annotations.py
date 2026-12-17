@@ -158,18 +158,47 @@ class ClipAnnotation(BaseModel):
         return max(frames, default=0)
 
     def check_fits_clip(self, n_frames: int) -> None:
-        """Raise ValueError when the annotation does not fit the clip it is stored for."""
+        """Raise ValueError when the annotation does not fit the clip it is stored for.
+
+        Every frame must lie within the clip, and declared segments must cover all of it: a frame
+        no segment marks would silently stop counting as live play (#129).
+        """
         if self.max_frame() > n_frames:
             raise ValueError(
                 f"{self.clip_id}: annotation reaches frame {self.max_frame()} "
                 f"but the clip has {n_frames} frames"
             )
+        gaps = self.unmarked_frames(n_frames)
+        if gaps:
+            raise ValueError(
+                f"{self.clip_id}: segments.json does not cover frames {_ranges(gaps)} of 1..{n_frames}; "
+                "mark every frame as live, replay, transition or other (without segments.json "
+                "every frame counts as live)"
+            )
+
+    def unmarked_frames(self, n_frames: int) -> list[int]:
+        """Frames of 1..n_frames that no segment covers; none when no segments are declared."""
+        if not self.segments:
+            return []
+        marked = {f for seg in self.segments for f in range(seg.start, min(seg.end, n_frames) + 1)}
+        return [f for f in range(1, n_frames + 1) if f not in marked]
 
     def segment_kind(self, frame: int) -> SegmentKind | None:
         for seg in self.segments:
             if seg.start <= frame <= seg.end:
                 return seg.kind
         return None
+
+
+def _ranges(frames: list[int]) -> str:
+    """Sorted frames as inclusive ranges: «1-3, 7-10»."""
+    runs: list[list[int]] = []
+    for frame in frames:
+        if runs and frame == runs[-1][1] + 1:
+            runs[-1][1] = frame
+        else:
+            runs.append([frame, frame])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
 
 
 def _check_track_classes(boxes: list[AnnotatedBox]) -> None:

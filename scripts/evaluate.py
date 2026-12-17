@@ -50,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
         if not prediction_dir.is_dir():
             skipped.append(f"{clip.id}: sin predicciones")
             continue
-        annotation = load_annotation(annotation_dir, clip_id=clip.id, n_frames=clip.frames)
+        try:
+            annotation = load_annotation(annotation_dir, clip_id=clip.id, n_frames=clip.frames)
+        except ValueError as err:  # one clip with a broken annotation must not lose the whole report
+            skipped.append(f"{clip.id}: anotación no válida: {err}")
+            continue
         prediction = load_prediction(prediction_dir, clip_id=clip.id)
         results.append(evaluate_clip(clip, annotation, prediction, cfg))
     report = render_report(args.label, results, skipped)

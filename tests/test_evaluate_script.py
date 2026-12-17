@@ -12,6 +12,8 @@ import pytest
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
+    Segment,
+    SegmentKind,
     TrackClass,
     save_annotation,
 )
@@ -117,3 +119,22 @@ def test_no_clip_evaluated_fails(tmp_path: Path) -> None:
         "--predictions", str(tmp_path / "preds"), "--label", "x",
     ])
     assert code == 1
+
+
+def test_a_clip_whose_segments_do_not_cover_it_is_listed_with_the_gap_and_the_others_still_score(
+    tmp_path: Path,
+) -> None:
+    """#129: a partial segments.json is reported in «Sin evaluar», not a traceback that loses the whole report."""
+    evaluate = _load_script()
+    bench_dir, preds, manifest = tmp_path / "bench", tmp_path / "preds", tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=[_clip("g-ok", "g"), _clip("g-partial", "g")]), manifest)
+    for clip_id, segments in (("g-ok", []), ("g-partial", [Segment(start=4, end=6, kind=SegmentKind.REPLAY)])):
+        save_annotation(ClipAnnotation(clip_id=clip_id, boxes=_boxes(1), segments=segments),
+                        bench_dir / "annotations" / clip_id)
+        save_prediction(ClipPrediction(clip_id=clip_id, boxes=_boxes(4)), preds / clip_id)
+    out = tmp_path / "report.md"
+    code = evaluate.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
+                          "--predictions", str(preds), "--label", "x", "--out", str(out)])
+    report = out.read_text(encoding="utf-8")
+    assert code == 0 and "g-ok" in report
+    assert "g-partial: anotación no válida" in report and "1-3, 7-10" in report

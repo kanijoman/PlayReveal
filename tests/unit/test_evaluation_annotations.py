@@ -125,6 +125,33 @@ class TestValidation:
         assert annotation.segment_kind(42) is None
 
 
+class TestSegmentCoverage:
+    """#129: the declared segments must cover the clip, or what is not marked silently stops counting."""
+
+    @pytest.mark.parametrize(
+        ("segments", "gaps"),
+        [
+            ([Segment(start=1, end=5, kind=SegmentKind.LIVE), Segment(start=9, end=10, kind=SegmentKind.REPLAY)], "6-8"),
+            ([Segment(start=4, end=6, kind=SegmentKind.REPLAY)], "1-3, 7-10"),  # only the replay marked: the natural thing
+            ([Segment(start=1, end=8, kind=SegmentKind.LIVE)], "9-10"),
+        ],
+    )
+    def test_segments_that_leave_frames_out_are_rejected_on_load(
+        self, tmp_path: Path, segments: list[Segment], gaps: str
+    ) -> None:
+        save_annotation(_annotation(segments=segments), tmp_path)
+        with pytest.raises(ValueError, match=gaps):
+            load_annotation(tmp_path, clip_id="g1-c1", n_frames=10)
+
+    def test_without_segments_there_is_nothing_to_cover(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(segments=[]), tmp_path)
+        assert load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).segments == []
+
+    def test_segments_that_cover_the_clip_load(self, tmp_path: Path) -> None:
+        save_annotation(_annotation(), tmp_path)
+        assert len(load_annotation(tmp_path, clip_id="g1-c1", n_frames=10).segments) == 3
+
+
 class TestHandEditedPartsAreStrict:
     """#127: a mistyped key in a hand-edited file must fail, not vanish on the next write."""
 

@@ -191,9 +191,20 @@ def reprojection_scores(
 
 
 def event_scores(
-    gt: list[AnnotatedEvent], pred: list[AnnotatedEvent], *, tolerance_frames: int
+    gt: list[AnnotatedEvent],
+    pred: list[AnnotatedEvent],
+    *,
+    tolerance_frames: int,
+    frames: set[int] | None = None,
 ) -> EventScores | None:
-    """Greedy one-to-one matching of same-kind events, closest pairs first."""
+    """Greedy one-to-one matching of same-kind events, closest pairs first.
+
+    With *frames* only the events in those frames count, on both sides: the repeat of a shot is
+    neither expected nor a false positive.
+    """
+    if frames is not None:
+        gt = [e for e in gt if e.frame in frames]
+        pred = [e for e in pred if e.frame in frames]
     if not gt:
         return None
     pairs = sorted(
