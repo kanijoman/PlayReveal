@@ -158,3 +158,26 @@ def test_a_link_survives_deleting_a_track_in_cvat_and_downloading_again(tmp_path
     assert sorted({b.x for b in joined.boxes if b.track_id == 1}) == [25.0, 35.0]  # the old 2 and the old 3
     assert _links_file(target)["groups"] == [[1, 2]]  # links.json follows the numbering it was applied to
     assert joined.tracks == {1: _DOMUSA_21}
+
+
+def test_linking_again_repairs_a_link_whose_track_was_edited_in_cvat(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Review of #142: the import leaves the tracks apart and warns; repeating `link` joined nothing and
+    kept the stale signature, so every later import warned again."""
+    script, (base, xml, target) = _load("cvat_bench"), _setup(tmp_path)
+    script.main([*base, "import", "c1", str(xml)])
+    script.main([*base, "link", "c1", "3:65"])
+    spec = {3: ((1, 2), 10), 65: ((5, 6), 31), 62: ((1, 2), 50), 66: ((5, 6), 70), 70: ((3, 4), 90)}
+    edited = _export(tmp_path, spec, {3: _DOMUSA_21})  # the first box of 65 now starts at x=31
+    capsys.readouterr()
+    assert script.main([*base, "import", "c1", str(edited)]) == 0
+    assert "AVISO c1: enlace 3+65" in capsys.readouterr().out
+    assert 65 in {b.track_id for b in load_annotation(target, clip_id="c1", n_frames=6).boxes}  # left apart
+
+    assert script.main([*base, "link", "c1", "3:65"]) == 0
+
+    assert 65 not in {b.track_id for b in load_annotation(target, clip_id="c1", n_frames=6).boxes}
+    assert _links_file(target)["signatures"]["65"][2] == 31.0
+    capsys.readouterr()
+    assert script.main([*base, "import", "c1", str(edited)]) == 0
+    assert "enlace 3+65" not in capsys.readouterr().out

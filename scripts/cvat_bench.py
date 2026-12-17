@@ -243,11 +243,11 @@ def _link(clip: BenchClip, args: argparse.Namespace) -> int:
     try:
         links = _read_links(target)
         annotation = load_annotation(target, clip_id=clip.id, n_frames=clip.frames) if has_tracks else None
-        added: list[tuple[int, list[int]]] = []
+        apart: list[tuple[int, list[int]]] = []  # (kept track, tracks of its group still to join)
         for spec in args.groups:
             ids = [int(part) for part in spec.split(":")]
-            links, new = add_group(links, ids, annotation)
-            added.append((ids[0], new))
+            links, to_join = add_group(links, ids, annotation)
+            apart.append((ids[0], to_join))
     except ValueError as err:
         print(f"FALLO {clip.id}: enlace no válido ({' '.join(args.groups)}): {err}")
         return 1
@@ -255,8 +255,8 @@ def _link(clip: BenchClip, args: argparse.Namespace) -> int:
     if annotation is None:
         print(f"{clip.id}: enlaces {_listing(links)} (se aplicarán al importar)")
         return 0
-    for keep, new in added:
-        annotation, warnings = join_tracks(annotation, keep, new)
+    for keep, to_join in apart:
+        annotation, warnings = join_tracks(annotation, keep, to_join)
         for warning in warnings:
             print(f"AVISO {clip.id}: {warning}")
     save_annotation(annotation, target, manual=False)

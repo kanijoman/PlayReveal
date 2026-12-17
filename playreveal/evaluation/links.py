@@ -116,11 +116,15 @@ def signatures_of(annotation: ClipAnnotation) -> dict[int, Signature]:
 def add_group(
     links: Links, ids: Sequence[int], annotation: ClipAnnotation | None
 ) -> tuple[Links, list[int]]:
-    """The links with *ids* (the first is kept) in their group, and the tracks newly added to it.
+    """The links with *ids* (the first is kept) in their group, and the requested tracks still apart.
 
-    *annotation* is the bench annotation as last imported, where every track not yet linked is
-    still a track of its own: a newly linked track must exist there and gets the signature it has
-    there. It is None before the first import, and the tracks then have no signature.
+    *annotation* is the bench annotation as last imported, where every track not yet joined is
+    still a track of its own. A track newly added to the group must exist there. Every requested
+    track that is there gets the signature it has there (asking again repairs a link whose track
+    was edited in CVAT) and is returned, to be joined into the kept one; a track already joined is
+    no longer there and is left alone. The kept track's own signature is refreshed only while
+    nothing was joined into it: after that its first box may be another track's. The annotation is
+    None before the first import: the tracks then have no signature and there is nothing to join yet.
     """
     keep, *others = ids
     groups = [list(group) for group in links.groups]
@@ -128,20 +132,19 @@ def add_group(
     if group is None:
         group = [keep]
         groups.append(group)
-    added = [other for other in others if other not in group]
     known = {i for existing in links.groups for i in existing}
-    fresh = [i for i in [*group, *added] if i not in known]
-    group += added
+    group += [other for other in others if other not in group]
     parsed = _parse_groups(groups)  # a track cannot be in two groups
-    signatures = dict(links.signatures)
-    if annotation is not None:
-        current = signatures_of(annotation)
-        absent = [i for i in fresh if i not in current]
-        if absent:
-            raise ValueError(f"el track {absent[0]} no existe en la anotación actual "
-                             f"(ids de CVAT de la última importación: {_id_range(current)})")
-        signatures.update({i: current[i] for i in fresh})
-    return Links(parsed, signatures), added
+    if annotation is None:
+        return Links(parsed, dict(links.signatures)), []
+    current = signatures_of(annotation)
+    absent = [i for i in group if i not in known and i not in current]
+    if absent:
+        raise ValueError(f"el track {absent[0]} no existe en la anotación actual "
+                         f"(ids de CVAT de la última importación: {_id_range(current)})")
+    alone = all(i in current for i in group)  # nothing was joined into the kept track
+    refreshed = {i: current[i] for i in ids if i in current and (i != keep or alone)}
+    return Links(parsed, {**links.signatures, **refreshed}), [i for i in others if i in current]
 
 
 def _id_range(current: Mapping[int, Signature]) -> str:
@@ -172,9 +175,7 @@ def _locate(stored: int, signature: Signature | None, index: _Index) -> tuple[in
         return None, (f"el track {stored} no existe en este export (CVAT numera los tracks por posición: "
                       f"borrar o fusionar uno desplaza los demás; vuelve a enlazarlo con `link`)")
     found = index.by_signature.get(signature, [])
-    if stored in found:
-        return stored, None
-    if len(found) == 1:
+    if len(found) == 1:  # with several alike the stored id may name the wrong one after a renumbering
         return found[0], None
     cls, frame = TrackClass(signature[0]).name.lower(), signature[1]
     if not found:

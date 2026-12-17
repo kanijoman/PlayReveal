@@ -144,12 +144,24 @@ class TestCvatRenumbersTheTracks:
         assert {b.track_id for b in out.boxes} == {0, 4, 5}
         assert len(warnings) == 1 and "idénticos" in warnings[0]
 
-    def test_the_track_that_keeps_its_id_wins_over_an_identical_one(self) -> None:
+    def test_an_identical_track_makes_the_link_ambiguous_even_if_the_stored_id_is_still_there(self) -> None:
+        """Review of #142: with two tracks alike, the stored id may point at the wrong one after a renumbering."""
         before = _annotation(_track(0, 1, 5) + _track(1, 7, 9, x=30))
         links = _linked(before, [0, 1])
         with_clone = _annotation(_track(0, 1, 5) + _track(1, 7, 9, x=30) + _track(2, 7, 9, x=30))
         out, _, warnings = apply_links(with_clone, links)
-        assert warnings == [] and {b.track_id for b in out.boxes} == {0, 2}
+        assert len(warnings) == 1 and "idénticos" in warnings[0]
+        assert {b.track_id for b in out.boxes} == {0, 1, 2}
+
+    def test_a_clone_is_not_joined_in_place_of_the_track_after_a_renumbering_regression(self) -> None:
+        """A and B start alike; the link is A+C (A has id 1). Deleting X renumbers A=0, B=1, C=2: the stored
+        id 1 now names B. It used to be accepted because it was among the candidates: B joined C, no warning."""
+        before = _annotation(_track(0, 1, 3, x=5) + _track(1, 1, 2, x=20) + _track(2, 1, 2, x=20) + _track(3, 5, 6, x=60))
+        links = _linked(before, [1, 3])
+        after = _annotation(_cvat_renumbered(before.boxes, [1, 2, 3]))
+        out, _, warnings = apply_links(after, links)
+        assert {b.track_id for b in out.boxes} == {0, 1, 2}  # nothing joined
+        assert len(warnings) == 1 and "idénticos" in warnings[0]
 
 
 class TestAddGroup:
@@ -179,9 +191,33 @@ class TestAddGroup:
         with pytest.raises(ValueError, match="65"):
             add_group(Links(), [3, 65], annotation)
 
-    def test_before_the_first_import_there_are_no_signatures(self) -> None:
-        links, new = add_group(Links(), [3, 65], None)
-        assert links == Links(groups=((3, 65),)) and new == [65]
+    def test_before_the_first_import_there_are_no_signatures_and_nothing_to_join(self) -> None:
+        links, apart = add_group(Links(), [3, 65], None)
+        assert links == Links(groups=((3, 65),)) and apart == []
+
+    def test_asking_again_for_a_link_the_import_left_apart_repairs_it(self) -> None:
+        """Review of #142: the first box of 65 was edited in CVAT, so the import left both tracks apart and said
+        so. Repeating `link` must refresh the signature and give the tracks to join, not print the same listing."""
+        before = _annotation(_track(3, 1, 5) + _track(65, 8, 9, x=30))
+        links, _ = add_group(Links(), [3, 65], before)
+        edited = _annotation(_track(3, 1, 5) + _track(65, 8, 9, x=44))
+        apart, _, warnings = apply_links(edited, links)
+        assert apart == edited and len(warnings) == 1  # left apart, with a warning
+        again, to_join = add_group(links, [3, 65], apart)
+        assert to_join == [65] and again.signatures[65] == (1, 8, 44.0, 20.0, 40.0, 100.0)
+        joined, _ = join_tracks(apart, 3, to_join)
+        assert {b.track_id for b in joined.boxes} == {3}
+        later, _, later_warnings = apply_links(edited, again)  # the next import finds it by the new signature
+        assert later_warnings == [] and {b.track_id for b in later.boxes} == {3}
+
+    def test_the_kept_track_keeps_its_signature_once_another_track_was_joined_into_it(self) -> None:
+        """3 starts at frame 8 and 61 (frames 1-5) joined into it: the first box of 3 is now the one of 61, and
+        CVAT will export 3 apart again. Adding a third track must not store that box as the signature of 3."""
+        annotation = _annotation(_track(3, 8, 9, x=30) + _track(61, 1, 5, x=10) + _track(70, 12, 14, x=50))
+        first, _ = add_group(Links(), [3, 61], annotation)
+        joined, _, _ = apply_links(annotation, first)
+        extended, to_join = add_group(first, [3, 70], joined)
+        assert extended.signatures[3] == first.signatures[3] and to_join == [70]
 
     def test_a_track_cannot_be_in_two_groups(self) -> None:
         annotation = _annotation(_track(1, 1, 3) + _track(2, 5, 6, x=20) + _track(3, 8, 9, x=30))
