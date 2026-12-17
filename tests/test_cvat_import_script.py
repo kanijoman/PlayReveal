@@ -60,3 +60,52 @@ def test_a_mistyped_key_in_a_manual_file_stops_the_import_before_writing(
     out = capsys.readouterr().out
     assert "FALLO c1" in out and "clock" in out and "shotclock_s" in out
     assert not (target / "tracks.txt").exists()
+
+
+def _task_export(tmp_path: Path, *, name: str, size: int, boxes: tuple[int, ...] = (1, 2)) -> Path:
+    """A CVAT-style export whose task declares its name and size, as the real server's does."""
+    keyframes = "".join(
+        f'<box frame="{f - 1}" keyframe="1" outside="0" occluded="0" xtl="10" ytl="20" xbr="50" ybr="110"/>'
+        for f in boxes)
+    path = tmp_path / "export.xml"
+    path.write_text(
+        f"<annotations><version>1.1</version><meta><task><name>{name}</name><size>{size}</size>"
+        "<mode>interpolation</mode><original_size><width>320</width><height>180</height></original_size>"
+        f'</task></meta><track id="0" label="player">{keyframes}'
+        f'<box frame="{max(boxes)}" keyframe="1" outside="1" occluded="0" xtl="10" ytl="20" xbr="50" ybr="110"/>'
+        "</track></annotations>", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(("name", "size", "mentions"), [
+    ("otro-clip", 6, ("otro-clip", "c1")),
+    ("c1", 30, ("30", "6")),
+])
+def test_import_refuses_an_export_of_another_clip_and_force_overrides_it(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, size: int, mentions: tuple[str, ...]) -> None:
+    """Regression: `import c1 <zip of another clip>` replaced the reviewed annotation and exited with 0."""
+    script, (base, target) = _load("cvat_bench"), _bench(tmp_path)
+    export = _task_export(tmp_path, name=name, size=size)
+    assert script.main([*base, "import", "c1", str(export)]) == 1
+    out = capsys.readouterr().out
+    assert "FALLO c1" in out and "--force" in out and all(text in out for text in mentions)
+    assert not target.exists()
+    assert script.main([*base, "import", "c1", str(export), "--force"]) == 0
+    assert {b.track_id for b in load_annotation(target, clip_id="c1", n_frames=6).boxes} == {0}
+
+
+def test_a_keyframe_beyond_the_clip_stops_the_import_even_with_force(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script, (base, target) = _load("cvat_bench"), _bench(tmp_path)
+    export = _task_export(tmp_path, name="c1", size=30, boxes=(2, 3, 12))  # frame 12: past the 6-frame clip
+    assert script.main([*base, "import", "c1", str(export), "--force"]) == 1
+    assert "FALLO c1" in capsys.readouterr().out and not target.exists()
+
+
+def test_import_of_a_file_that_is_not_a_cvat_export_is_a_readable_failure(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script, (base, _) = _load("cvat_bench"), _bench(tmp_path)
+    broken = tmp_path / "broken.xml"
+    broken.write_text("<annotations><track", encoding="utf-8")
+    assert script.main([*base, "import", "c1", str(broken)]) == 1
+    assert "FALLO c1" in capsys.readouterr().out

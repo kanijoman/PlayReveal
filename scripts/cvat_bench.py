@@ -2,15 +2,18 @@
 
     python scripts/cvat_bench.py labels                      # JSON for the task's raw label constructor
     python scripts/cvat_bench.py export <clip> [--source data/bench/preannotations] [--out c.xml]
-    python scripts/cvat_bench.py import <clip> <export.zip|annotations.xml>
+    python scripts/cvat_bench.py import <clip> <export.zip|annotations.xml> [--force]
     python scripts/cvat_bench.py upload <clip> [--source data/bench/preannotations] [--force]
-    python scripts/cvat_bench.py download <clip>
+    python scripts/cvat_bench.py download <clip> [--force]
     python scripts/cvat_bench.py link <clip> <keep>:<other>[:<other>...] [...]
     python scripts/cvat_bench.py update-labels [<clip> ...] [--dry-run]
     python scripts/cvat_bench.py court-draft <clip> [--dry-run]
 
 import (and download) replaces boxes, track attributes and court keypoints of
-<bench_dir>/annotations/<clip>/ and keeps its segments, events, clock readings and identity links; it warns
+<bench_dir>/annotations/<clip>/ and never rewrites its segments, events, clock readings and identity
+links. It refuses (FALLO, nothing written) an export whose task name, frame count or frame size are not
+the clip's, as when the zip of another clip is passed (--force imports it anyway), and always a keyframe
+past the clip's last frame, which would otherwise be cut silently. It warns
 (AVISO, never blocks), on live play only when segments are declared, about attributes that break the conventions of docs/DATA_FORMATS.md and
 about court nodes far from where the others of their keyframe put them, and suggests
 (SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
@@ -36,6 +39,7 @@ import json
 import os
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -69,6 +73,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     annotation_to_cvat_xml,
     cvat_labels,
     cvat_xml_to_annotation,
+    export_mismatches,
     label_attribute_updates,
 )
 from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
@@ -77,6 +82,7 @@ from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
 ClientFactory = Callable[[], Any]
 _ENV = ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD")
+_FORCE_HELP = "import an export whose task name, frame count or size does not match the clip"
 
 
 def cvat_client_from_env() -> Any:
@@ -104,12 +110,14 @@ def _parser() -> argparse.ArgumentParser:
     imp = sub.add_parser("import")
     imp.add_argument("clip")
     imp.add_argument("export_file", type=Path)
+    imp.add_argument("--force", action="store_true", help=_FORCE_HELP)
     up = sub.add_parser("upload")
     up.add_argument("clip")
     up.add_argument("--source", type=Path, help="annotation root (default: <bench_dir>/annotations)")
     up.add_argument("--force", action="store_true", help="replace the annotations of an existing task")
     down = sub.add_parser("download")
     down.add_argument("clip")
+    down.add_argument("--force", action="store_true", help=_FORCE_HELP)
     upd = sub.add_parser("update-labels")
     upd.add_argument("clips", nargs="*", help="clip ids (default: every clip of the manifest)")
     upd.add_argument("--dry-run", action="store_true", help="report what would change, change nothing")
@@ -176,16 +184,34 @@ def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]
 
 def _read_links(target: Path) -> list[list[int]]:
     path = target / _LINKS_FILE
-    return parse_links(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else []
+    if not path.is_file():
+        return []
+    try:
+        return parse_links(json.loads(path.read_text(encoding="utf-8")))
+    except ValueError as err:
+        raise ValueError(f"{_LINKS_FILE} no es válido: {err}") from err
+
+
+def _parse_export(clip: BenchClip, args: argparse.Namespace) -> ClipAnnotation:
+    """The CVAT export as a bench annotation; a ValueError says why it is not this clip's."""
+    try:
+        xml = _read_export(args.export_file)
+        problems = [] if args.force else export_mismatches(
+            xml, clip_id=clip.id, n_frames=clip.frames, width=clip.width, height=clip.height)
+        if problems:
+            raise ValueError(f"el export {'; '.join(problems)} (--force lo importa igualmente)")
+        return cvat_xml_to_annotation(xml, clip_id=clip.id, n_frames=clip.frames)
+    except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError, ET.ParseError) as err:
+        raise ValueError(f"no se puede leer {args.export_file.name} como export de CVAT: {err}") from err
 
 
 def _import(clip: BenchClip, args: argparse.Namespace) -> int:
-    imported = cvat_xml_to_annotation(_read_export(args.export_file), clip_id=clip.id, n_frames=clip.frames)
     target = args.bench_dir / ANNOTATIONS_SUBDIR / clip.id
     try:
+        imported = _parse_export(clip, args)
         links = _read_links(target)
     except ValueError as err:  # checked before any bench file is overwritten
-        print(f"FALLO {clip.id}: {_LINKS_FILE} no es válido: {err}")
+        print(f"FALLO {clip.id}: {err}")
         return 1
     joined, link_warnings = apply_links(imported, links)
     try:

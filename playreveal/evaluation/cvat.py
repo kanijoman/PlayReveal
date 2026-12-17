@@ -182,13 +182,22 @@ def _coords(el: ET.Element) -> tuple[float, float, float, float]:
     return tuple(float(el.get(k, "0")) for k in ("xtl", "ytl", "xbr", "ybr"))  # type: ignore[return-value]
 
 
-def _interpolated(boxes: list[ET.Element], n_frames: int) -> Iterator[tuple[int, tuple[float, ...], bool]]:
-    """(0-based frame, xyxy, occluded) for every frame where the track is inside."""
+def _interpolated(
+    boxes: list[ET.Element], n_frames: int, track_id: int
+) -> Iterator[tuple[int, tuple[float, ...], bool]]:
+    """(0-based frame, xyxy, occluded) for every frame where the track is inside.
+
+    A keyframe past the clip's last frame is an error, never a silent cut: the export belongs to
+    a longer video (or another clip) and its boxes would be dropped.
+    """
     keys = sorted(boxes, key=lambda b: int(b.get("frame", "0")))
     for cur, nxt in zip(keys, [*keys[1:], None], strict=True):
         if cur.get("outside") == "1":
             continue
         start, a = int(cur.get("frame", "0")), _coords(cur)
+        if start >= n_frames:
+            raise ValueError(f"track {track_id}: keyframe at CVAT frame {start} but the clip has "
+                             f"{n_frames} frames (is the export from another clip?)")
         end = int(nxt.get("frame", "0")) if nxt is not None else n_frames
         lerp = nxt is not None and nxt.get("outside") != "1"
         b = _coords(nxt) if lerp and nxt is not None else a
@@ -218,6 +227,29 @@ def _court_keypoints(track: ET.Element) -> dict[int, dict[str, tuple[float, floa
     return keypoints
 
 
+def export_mismatches(xml: str, *, clip_id: str, n_frames: int, width: int, height: int) -> list[str]:
+    """Why a CVAT export does not belong to the clip (empty = it fits), as readable sentences.
+
+    Only what the file declares is checked: the task name, its frame count and the frame size. The
+    XML written by `annotation_to_cvat_xml` carries no name, and a bare file may carry no meta.
+    """
+    task = ET.fromstring(xml).find("meta/task")
+    if task is None:
+        return []
+    problems: list[str] = []
+    name = (task.findtext("name") or "").strip()
+    if name and name != clip_id:
+        problems.append(f"es de la tarea «{name}», no de «{clip_id}»")
+    size = (task.findtext("size") or "").strip()
+    if size.isdigit() and int(size) != n_frames:
+        problems.append(f"tiene {size} fotogramas y el clip {n_frames}")
+    w = (task.findtext("original_size/width") or "").strip()
+    h = (task.findtext("original_size/height") or "").strip()
+    if w.isdigit() and h.isdigit() and (int(w), int(h)) != (width, height):
+        problems.append(f"es de {w}x{h} píxeles y el clip de {width}x{height}")
+    return problems
+
+
 def cvat_xml_to_annotation(xml: str, *, clip_id: str, n_frames: int) -> ClipAnnotation:
     """Bench annotation (boxes, track attributes, court keypoints) from a CVAT export."""
     boxes: list[AnnotatedBox] = []
@@ -230,7 +262,7 @@ def cvat_xml_to_annotation(xml: str, *, clip_id: str, n_frames: int) -> ClipAnno
             continue
         if label not in _CLASS_BY_LABEL:
             raise ValueError(f"unknown CVAT label '{label}' in track {track_id}")
-        for f, (x1, y1, x2, y2), occluded in _interpolated(list(track.iter("box")), n_frames):
+        for f, (x1, y1, x2, y2), occluded in _interpolated(list(track.iter("box")), n_frames, track_id):
             boxes.append(AnnotatedBox(frame=f + 1, track_id=track_id, x=x1, y=y1, w=x2 - x1,
                                       h=y2 - y1, cls=_CLASS_BY_LABEL[label],
                                       visibility=0.0 if occluded else 1.0))
