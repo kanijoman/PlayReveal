@@ -11,11 +11,18 @@ candidate (current pipeline, A/B/C comparison) is scored by the same code:
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from playreveal.evaluation.annotations import AnnotatedBox, AnnotatedEvent, mot_text, read_mot
+from playreveal.evaluation.annotations import (
+    AnnotatedBox,
+    AnnotatedEvent,
+    check_boxes,
+    mot_text,
+    read_mot,
+)
 from playreveal.evaluation.atomic import write_files_atomic
 
 _TRACKS_FILE = "tracks.txt"
@@ -36,6 +43,30 @@ class ClipPrediction(BaseModel):
     events: list[AnnotatedEvent] = []
     run: RunStats | None = None
 
+    @model_validator(mode="after")
+    def _consistent(self) -> ClipPrediction:
+        """What a converter with a bug would get wrong without anyone noticing (#130).
+
+        One id on two people in a frame scored a perfect HOTA (TrackEval refuses it); a matrix that is
+        not a finite 3x3 breaks the reprojection metric far from where the file was written.
+        """
+        check_boxes(self.boxes)
+        for frame, matrix in self.homographies.items():
+            if len(matrix) != 3 or any(len(row) != 3 for row in matrix) or not all(
+                    math.isfinite(v) for row in matrix for v in row):
+                raise ValueError(f"homography of frame {frame} is not a finite 3x3 matrix")
+        return self
+
+    def max_frame(self) -> int:
+        frames = [b.frame for b in self.boxes] + [e.frame for e in self.events] + list(self.homographies)
+        return max(frames, default=0)
+
+    def check_fits_clip(self, n_frames: int) -> None:
+        """Raise ValueError when the prediction reaches past the clip it is for."""
+        if self.max_frame() > n_frames:
+            raise ValueError(f"{self.clip_id}: prediction reaches frame {self.max_frame()} "
+                             f"but the clip has {n_frames} frames")
+
 
 def save_prediction(prediction: ClipPrediction, directory: Path) -> None:
     data = prediction.model_dump(mode="json")
@@ -45,7 +76,8 @@ def save_prediction(prediction: ClipPrediction, directory: Path) -> None:
     write_files_atomic(files)
 
 
-def load_prediction(directory: Path, *, clip_id: str) -> ClipPrediction:
+def load_prediction(directory: Path, *, clip_id: str, n_frames: int | None = None) -> ClipPrediction:
+    """Load and validate a candidate's prediction; with *n_frames*, its frames must lie within the clip."""
     tracks_path = directory / _TRACKS_FILE
     if not tracks_path.is_file():
         raise FileNotFoundError(f"prediction not found: {tracks_path}")
@@ -54,4 +86,7 @@ def load_prediction(directory: Path, *, clip_id: str) -> ClipPrediction:
         path = directory / f"{name}.json"
         if path.is_file():
             fields[name] = json.loads(path.read_text(encoding="utf-8"))
-    return ClipPrediction.model_validate(fields)
+    prediction = ClipPrediction.model_validate(fields)
+    if n_frames is not None:
+        prediction.check_fits_clip(n_frames)
+    return prediction

@@ -138,7 +138,7 @@ class ClipAnnotation(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> ClipAnnotation:
-        _check_track_classes(self.boxes)
+        check_boxes(self.boxes)
         missing = sorted(set(self.tracks) - {b.track_id for b in self.boxes})
         if missing:
             raise ValueError(f"tracks.json describes tracks without boxes: {missing}")
@@ -201,9 +201,14 @@ def _ranges(frames: list[int]) -> str:
     return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
 
 
-def _check_track_classes(boxes: list[AnnotatedBox]) -> None:
+def check_boxes(boxes: list[AnnotatedBox]) -> None:
+    """Raise ValueError unless each (frame, track) has one box and each track keeps one class (#130)."""
     classes: dict[int, TrackClass] = {}
+    seen: set[tuple[int, int]] = set()
     for box in boxes:
+        if (box.frame, box.track_id) in seen:
+            raise ValueError(f"track {box.track_id} has two boxes in frame {box.frame} (one id on two people?)")
+        seen.add((box.frame, box.track_id))
         if classes.setdefault(box.track_id, box.cls) != box.cls:
             raise ValueError(f"track {box.track_id} changes class at frame {box.frame}")
 

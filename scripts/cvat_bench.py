@@ -49,7 +49,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -82,6 +81,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     label_attribute_updates,
 )
 from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
+from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.links import Links, add_group, apply_links, join_tracks, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
@@ -159,13 +159,6 @@ def _export(clip: BenchClip, args: argparse.Namespace) -> int:
 _LINKS_FILE = "links.json"  # identity links, a manual part applied (not merged) at import
 
 
-def _describe(err: ValueError) -> str:
-    """One readable line for a validation error (pydantic's own message is a paragraph)."""
-    if isinstance(err, ValidationError):
-        return "; ".join(f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in err.errors())
-    return str(err)
-
-
 def _with_manual_parts(joined: ClipAnnotation, target: Path, clip: BenchClip) -> ClipAnnotation:
     """The imported annotation plus the hand-edited parts already in the bench, checked against the clip.
 
@@ -223,7 +216,7 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
     try:
         merged = _with_manual_parts(joined, target, clip)
     except ValueError as err:  # a mistyped key or a frame beyond the clip: nothing is written
-        print(f"FALLO {clip.id}: la anotación resultante no es válida, no se escribe nada: {_describe(err)}")
+        print(f"FALLO {clip.id}: la anotación resultante no es válida, no se escribe nada: {describe_error(err)}")
         return 1
     save_annotation(merged, target, manual=False)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result

@@ -138,3 +138,25 @@ def test_a_clip_whose_segments_do_not_cover_it_is_listed_with_the_gap_and_the_ot
     report = out.read_text(encoding="utf-8")
     assert code == 0 and "g-ok" in report
     assert "g-partial: anotación no válida" in report and "1-3, 7-10" in report
+
+
+@pytest.mark.parametrize(("mot_lines", "reason"), [
+    (["1,7,10,20,30,60,1,1,1", "1,7,200,20,30,60,1,1,1"], "track 7 has two boxes in frame 1"),
+    (["999,7,10,20,30,60,1,1,1"], "frame 999"),
+])
+def test_invalid_predictions_are_listed_and_never_scored(tmp_path: Path, mot_lines: list[str], reason: str) -> None:
+    """#130: one id on two people scored a perfect HOTA; a converter with a bug must fail, not shine."""
+    evaluate = _load_script()
+    bench_dir, preds, manifest = tmp_path / "bench", tmp_path / "preds", tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=[_clip("g-ok", "g"), _clip("g-bad", "g")]), manifest)
+    for clip_id in ("g-ok", "g-bad"):
+        save_annotation(ClipAnnotation(clip_id=clip_id, boxes=_boxes(1)), bench_dir / "annotations" / clip_id)
+    save_prediction(ClipPrediction(clip_id="g-ok", boxes=_boxes(4)), preds / "g-ok")
+    (preds / "g-bad").mkdir(parents=True)
+    (preds / "g-bad" / "tracks.txt").write_text("\n".join(mot_lines) + "\n", encoding="utf-8")
+    out = tmp_path / "report.md"
+    code = evaluate.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
+                          "--predictions", str(preds), "--label", "x", "--out", str(out)])
+    report = out.read_text(encoding="utf-8")
+    assert code == 0 and "| g-ok |" in report and "| g-bad |" not in report
+    assert "g-bad: predicciones no válidas" in report and reason in report

@@ -78,6 +78,7 @@ class TestValidation:
             ({"keypoints": {1: {"not_a_landmark": (1.0, 1.0)}}}, "not_a_landmark"),
             ({"tracks": {99: TrackAttributes()}}, "99"),
             ({"boxes": [_box(1, 1), _box(2, 1, TrackClass.REFEREE)]}, "class"),
+            ({"boxes": [_box(1, 1), _box(1, 1)]}, "two boxes"),  # #130: one id twice in a frame
             (
                 {"segments": [
                     Segment(start=1, end=5, kind=SegmentKind.LIVE),
