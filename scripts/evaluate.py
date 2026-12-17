@@ -53,12 +53,12 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:  # one clip with a broken annotation or prediction must not lose the whole report
             annotation = load_annotation(annotation_dir, clip_id=clip.id, n_frames=clip.frames)
-        except ValueError as err:
+        except (OSError, ValueError) as err:
             skipped.append(f"{clip.id}: anotación no válida: {describe_error(err)}")
             continue
         try:
             prediction = load_prediction(prediction_dir, clip_id=clip.id, n_frames=clip.frames)
-        except ValueError as err:
+        except (OSError, ValueError) as err:
             skipped.append(f"{clip.id}: predicciones no válidas: {describe_error(err)}")
             continue
         results.append(evaluate_clip(clip, annotation, prediction, cfg))

@@ -54,6 +54,13 @@ class TestHomographies:
             ClipPrediction(clip_id="c1", homographies={3: matrix})
 
 
+    @pytest.mark.parametrize("frame", [0, -1])
+    def test_a_frame_before_the_first_is_rejected(self, frame: int) -> None:
+        """Review of #142: frames count from 1; a matrix keyed 0 was never used and the clip still scored."""
+        with pytest.raises(ValidationError, match="frames count from 1"):
+            ClipPrediction(clip_id="c1", homographies={frame: _IDENTITY})
+
+
 class TestFramesWithinTheClip:
     @pytest.mark.parametrize("fields", [
         {"boxes": [_box(999, 1)]},

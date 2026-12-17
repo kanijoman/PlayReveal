@@ -160,3 +160,31 @@ def test_invalid_predictions_are_listed_and_never_scored(tmp_path: Path, mot_lin
     report = out.read_text(encoding="utf-8")
     assert code == 0 and "| g-ok |" in report and "| g-bad |" not in report
     assert "g-bad: predicciones no válidas" in report and reason in report
+
+
+@pytest.mark.parametrize(("empty", "reason"), [
+    ("annotation", "g-empty: anotación no válida"),
+    ("prediction", "g-empty: predicciones no válidas"),
+])
+def test_a_clip_folder_without_tracks_is_listed_and_the_report_survives(
+        tmp_path: Path, empty: str, reason: str) -> None:
+    """Review of #142: the folder exists but tracks.txt does not; a FileNotFoundError aborted the whole run, and
+    its message (with the folders of the machine) must not reach the report either."""
+    evaluate = _load_script()
+    bench_dir, preds, manifest = tmp_path / "bench", tmp_path / "preds", tmp_path / "manifest.json"
+    save_manifest(BenchManifest(clips=[_clip("g-ok", "g"), _clip("g-empty", "g")]), manifest)
+    for clip_id in ("g-ok", "g-empty"):
+        if clip_id == "g-empty" and empty == "annotation":
+            (bench_dir / "annotations" / clip_id).mkdir(parents=True)
+        else:
+            save_annotation(ClipAnnotation(clip_id=clip_id, boxes=_boxes(1)), bench_dir / "annotations" / clip_id)
+        if clip_id == "g-empty" and empty == "prediction":
+            (preds / clip_id).mkdir(parents=True)
+        else:
+            save_prediction(ClipPrediction(clip_id=clip_id, boxes=_boxes(4)), preds / clip_id)
+    out = tmp_path / "report.md"
+    code = evaluate.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
+                          "--predictions", str(preds), "--label", "x", "--out", str(out)])
+    report = out.read_text(encoding="utf-8")
+    assert code == 0 and "| g-ok |" in report and "| g-empty |" not in report
+    assert reason in report and "tracks.txt" in report and str(tmp_path) not in report

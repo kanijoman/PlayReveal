@@ -10,6 +10,7 @@ candidate (current pipeline, A/B/C comparison) is scored by the same code:
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 from pathlib import Path
@@ -52,6 +53,8 @@ class ClipPrediction(BaseModel):
         """
         check_boxes(self.boxes)
         for frame, matrix in self.homographies.items():
+            if frame < 1:
+                raise ValueError(f"homography of frame {frame}: frames count from 1")
             if len(matrix) != 3 or any(len(row) != 3 for row in matrix) or not all(
                     math.isfinite(v) for row in matrix for v in row):
                 raise ValueError(f"homography of frame {frame} is not a finite 3x3 matrix")
@@ -80,7 +83,7 @@ def load_prediction(directory: Path, *, clip_id: str, n_frames: int | None = Non
     """Load and validate a candidate's prediction; with *n_frames*, its frames must lie within the clip."""
     tracks_path = directory / _TRACKS_FILE
     if not tracks_path.is_file():
-        raise FileNotFoundError(f"prediction not found: {tracks_path}")
+        raise FileNotFoundError(errno.ENOENT, "prediction not found", str(tracks_path))
     fields: dict[str, object] = {"clip_id": clip_id, "boxes": read_mot(tracks_path)}
     for name in ("homographies", "events", "run"):
         path = directory / f"{name}.json"

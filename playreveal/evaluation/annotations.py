@@ -13,6 +13,7 @@ Only tracks.txt is required; a missing JSON file means "not annotated".
 
 from __future__ import annotations
 
+import errno
 import json
 from collections.abc import Iterable
 from enum import IntEnum, StrEnum
@@ -275,7 +276,7 @@ def load_annotation(directory: Path, *, clip_id: str, n_frames: int) -> ClipAnno
     """Load and validate a clip's annotation; frames must lie within 1..n_frames."""
     tracks_path = directory / _TRACKS_FILE
     if not tracks_path.is_file():
-        raise FileNotFoundError(f"annotation not found: {tracks_path}")
+        raise FileNotFoundError(errno.ENOENT, "annotation not found", str(tracks_path))
     annotation = ClipAnnotation.model_validate(
         {"clip_id": clip_id, "boxes": read_mot(tracks_path), **read_json_parts(directory)}
     )
