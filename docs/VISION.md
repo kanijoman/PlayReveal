@@ -28,7 +28,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 
 **Calibración** (`playreveal/court`)
 - Homografía única por vídeo desde ≥ 4 puntos de control elegidos a mano en un frame (o un perfil guardado por pabellón); error de reproyección informado.
-- Posición en cancha = `foot_point` (centro inferior de la caja) proyectado al plano del suelo. `is_in_court` marca lo que cae fuera de 28 × 15 m.
+- Posición en cancha = `foot_point` (centro inferior de la caja) proyectado al plano del suelo, sin redondear a píxel y en float64. Una sola proyección vectorizada por fotograma (`CourtCoordinateTransformer.tracks_to_court`) que reutilizan las señales y los pares por proximidad (#111). `is_in_court` marca lo que cae fuera de 28 × 15 m.
 
 **Señales** (`playreveal/signals/derivator.py`)
 - Velocidad y aceleración con `dt` real entre apariciones; un hueco > 10 frames reinicia velocidad y aceleración a 0. El primer registro de un track (o tras un reinicio) no tiene velocidad conocida: sale 0 y el siguiente registro no calcula aceleración contra ese 0 (#105; marcarlo como desconocido en el JSON es un cambio de contrato pendiente). Parado si < 0,3 m/s. Pares a menos de 4 m.

@@ -7,9 +7,9 @@ No I/O, no external state — maximally testable.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.models import CourtPoint
 from playreveal.tracking.models import TrackFrame
 
@@ -104,14 +104,17 @@ class SignalDerivator:
     def proximity_pairs(
         self,
         track_frame: TrackFrame,
-        transformer: CourtCoordinateTransformer,
+        court_positions: Mapping[int, CourtPoint],
         max_distance_m: float = 4.0,
     ) -> list[ProximityPair]:
-        """Return all pairs of confirmed players within max_distance_m."""
-        players = track_frame.confirmed_players()
+        """Return all pairs of confirmed players within max_distance_m.
+
+        *court_positions* are the court points already projected for this frame (by track id).
+        """
+        players = [s for s in track_frame.confirmed_players() if s.track_id in court_positions]
         if len(players) < 2:
             return []
-        court_positions = {snap.track_id: transformer.track_to_court(snap) for snap in players}
+        court_positions = {s.track_id: court_positions[s.track_id] for s in players}
         pairs: list[ProximityPair] = []
         ids = list(court_positions.keys())
         for i in range(len(ids)):

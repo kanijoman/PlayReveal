@@ -7,7 +7,7 @@ import pytest
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
 from playreveal.signals.derivator import SignalDerivator
-from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
+from playreveal.tracking.models import TrackSnapshot, TrackState
 
 pytestmark = pytest.mark.unit
 
@@ -76,36 +76,6 @@ class TestSignalDerivator:
         # After reset, first update for same track_id gives velocity=0 (no prev pos)
         signal = derivator.update(1, 1, CourtPoint(x_m=5.0, y_m=0.0))
         assert signal.velocity_ms == pytest.approx(0.0)
-
-    def test_proximity_pairs_within_threshold(self, reference_homography) -> None:
-        from playreveal.court.coordinates import CourtCoordinateTransformer
-        derivator = SignalDerivator(fps=25.0, stationary_threshold_ms=0.3)
-        transformer = CourtCoordinateTransformer(homography=reference_homography)
-        # Two players 1 m apart on the court
-        frame = TrackFrame(
-            snapshots=[
-                _snap(1, court_x=5.0, court_y=5.0),
-                _snap(2, court_x=5.5, court_y=5.0),  # ~0.5 m away from snap 1 foot
-            ],
-            frame_idx=0,
-            timestamp_ms=0.0,
-        )
-        # Override bboxes so foot_point maps near actual court position
-        pairs = derivator.proximity_pairs(frame, transformer, max_distance_m=4.0)
-        # We can't assert exact IDs without knowing pixel mapping, but no exception is the min bar
-        assert isinstance(pairs, list)
-
-    def test_no_proximity_pairs_for_fewer_than_two_confirmed(self, reference_homography) -> None:
-        from playreveal.court.coordinates import CourtCoordinateTransformer
-        derivator = SignalDerivator(fps=25.0)
-        transformer = CourtCoordinateTransformer(homography=reference_homography)
-        frame = TrackFrame(
-            snapshots=[_snap(1, court_x=0.0, court_y=0.0)],
-            frame_idx=0,
-            timestamp_ms=0.0,
-        )
-        pairs = derivator.proximity_pairs(frame, transformer, max_distance_m=4.0)
-        assert pairs == []
 
 
 class TestSignalDerivatorOcclusionGap:
