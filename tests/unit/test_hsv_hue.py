@@ -100,3 +100,24 @@ class TestClusterHsvHelper:
         centers, labels, _ = cluster_hsv(pixels, n_clusters=2, random_state=0, n_init=3)
         assert len(set(labels[:6])) == 1 and labels[0] != labels[6]
         assert hue_distance(float(centers[labels[0]][0]), 0.0) < 3.0
+
+
+class TestPredictTeamAgreesWithFit:
+    def test_every_fitted_sample_is_predicted_into_its_own_cluster_regression(self) -> None:
+        """Symptom: centres are circular means of the members but K-means labelled in feature space,
+        so predicting a fitted sample could return another cluster than its own assignment."""
+        rng = np.random.default_rng(0)  # hues spread over the whole circle: centres are far from the data
+        hues = rng.uniform(0, 180, 60)
+        sats = rng.uniform(5, 255, 60)
+        vals = rng.uniform(20, 255, 60)
+        samples = [
+            PlayerColorSample(
+                track_id=i, frame_idx=i, bbox=BoundingBox(x_min=0, y_min=0, x_max=10, y_max=20),
+                color=JerseyColor(h_mean=float(h), s_mean=float(s), v_mean=float(v), h_std=0.0),
+            )
+            for i, (h, s, v) in enumerate(zip(hues, sats, vals, strict=True))
+        ]
+        clusterer = TeamClusterer(n_clusters=3)
+        result = clusterer.fit(samples)
+        predicted = [clusterer.predict_team(s.color, result) for s in samples]
+        assert predicted == result.assignments

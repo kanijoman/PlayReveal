@@ -7,6 +7,7 @@ is done externally (by the user via the UI).
 from __future__ import annotations
 
 import logging
+import threading
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -140,6 +141,7 @@ _CLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
 _clip_cache: tuple[Any, Any] | None = None
 _clip_error: str | None = None
 _clip_warned = False
+_clip_lock = threading.Lock()
 
 
 def reset_clip_cache() -> None:
@@ -154,6 +156,13 @@ def _load_clip() -> tuple[Any, Any]:
     A failed load is remembered: it is not retried (each retry costs seconds and, online, Hub
     traffic) until reset_clip_cache().
     """
+    if _clip_cache is not None:
+        return _clip_cache
+    with _clip_lock:  # sync endpoints run in a thread pool: one load, the rest wait for it
+        return _load_clip_locked()
+
+
+def _load_clip_locked() -> tuple[Any, Any]:
     global _clip_cache, _clip_error  # noqa: PLW0603
     if _clip_cache is not None:
         return _clip_cache

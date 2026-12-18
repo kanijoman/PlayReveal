@@ -43,20 +43,17 @@ def cluster_hsv(
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """K-means on hue-aware features. Returns (centres (k, 3) as H, S, V; labels; inertia).
 
-    Centres are the circular-mean hue and the mean S and V of each cluster's members, so they
-    mean the same as a sample (a mean of the feature vectors would shrink S where hues differ).
+    Centres are K-means' own centroids mapped back to (H, S, V): hue = angle, S = radius, V.
+    Re-featurising a centre therefore gives the centroid the labels were computed against, so
+    predicting a fitted sample agrees with its label (member means would not: they differ from
+    the centroid wherever a cluster's hues spread).
     """
     from sklearn.cluster import KMeans  # noqa: PLC0415 (lazy)
 
     hsv = np.asarray(hsv, dtype=np.float64).reshape(-1, 3)
     km = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=n_init)
     km.fit(hsv_features(hsv))
-    centres = np.zeros((n_clusters, 3), dtype=np.float64)
-    for k in range(n_clusters):
-        members = hsv[km.labels_ == k]
-        if len(members):
-            centres[k] = [circular_mean_hue(members[:, 0]), members[:, 1].mean(), members[:, 2].mean()]
-        else:  # cannot happen with KMeans, but never leave a zero centre silently
-            x, y, v = km.cluster_centers_[k]
-            centres[k] = [float(np.arctan2(y, x) % _TWO_PI) * HUE_PERIOD / _TWO_PI, float(np.hypot(x, y)), v]
+    x, y, v = km.cluster_centers_.T
+    hue = (np.arctan2(y, x) % _TWO_PI) * (HUE_PERIOD / _TWO_PI) % HUE_PERIOD
+    centres = np.column_stack([hue, np.hypot(x, y), v])
     return centres, km.labels_, float(km.inertia_)

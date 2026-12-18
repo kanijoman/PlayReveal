@@ -86,6 +86,28 @@ def fake_clip(monkeypatch: pytest.MonkeyPatch) -> _Loads:
 
 
 class TestClipIsLoadedOnce:
+    def test_concurrent_first_requests_load_the_model_once_regression(
+        self, fake_clip, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Symptom: two simultaneous GET /teams (sync endpoints run in a thread pool) both loaded
+        580 MB because the cache check and the load were not atomic."""
+        import threading
+        import time
+
+        original = tc.CLIPModel.from_pretrained
+
+        def slow_model(model_id: str, **kwargs: object):  # noqa: ANN202
+            time.sleep(0.05)  # widen the race window
+            return original(model_id, **kwargs)
+
+        monkeypatch.setattr(tc.CLIPModel, "from_pretrained", slow_model, raising=False)
+        threads = [threading.Thread(target=tc._load_clip, daemon=True) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        assert fake_clip.count == 2
+
     def test_repeated_suggestions_load_the_model_once_and_offline_regression(self, fake_clip) -> None:
         """Symptom: every GET /teams reloaded 580 MB per cluster (about 2 s each) and asked the Hub."""
         for _ in range(4):
