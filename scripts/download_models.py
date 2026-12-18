@@ -39,6 +39,9 @@ import roboflow_api  # noqa: E402  (scripts/ is on sys.path when this file runs 
 import yolo_dataset  # noqa: E402
 import yolo_train  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 REPO_ROOT = Path(__file__).parent.parent
 MODELS_DIR = REPO_ROOT / "models"
 OUTPUT_PATH = MODELS_DIR / "basketball.pt"
@@ -112,6 +115,7 @@ def _print_classes(weights: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    make_output_safe()
     args = parse_args(argv)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     try:

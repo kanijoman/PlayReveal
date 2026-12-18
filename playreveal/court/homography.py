@@ -59,11 +59,11 @@ class CourtHomographyEstimator:
             "homography": self.estimate().to_dict(),
         }
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2))
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> CourtHomographyEstimator:
         """Load from a JSON file previously saved by save()."""
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         points = [ControlPoint.model_validate(cp) for cp in data["control_points"]]
         return cls(points)

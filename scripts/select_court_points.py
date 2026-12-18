@@ -25,6 +25,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 _REFERENCE_POINTS: list[tuple[str, float, float]] = [
     ("1. Restricted-area left  – baseline",  1.25,  0.00),
     ("2. Restricted-area left  – front",     1.25,  5.80),
@@ -129,6 +132,7 @@ class _PointCollector:
 
 
 def main(video_path: Path, output_path: Path) -> int:
+    make_output_safe()
     frame = _extract_representative_frame(video_path)
     collector = _PointCollector(frame)
     clicks = collector.run()
@@ -146,7 +150,7 @@ def main(video_path: Path, output_path: Path) -> int:
         for (px, py), (_, cx, cy) in zip(clicks, _REFERENCE_POINTS)
     ]
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps({"control_points": points}, indent=2))
+    output_path.write_text(json.dumps({"control_points": points}, indent=2), encoding="utf-8")
     print(f"Saved {len(points)} control points to {output_path}")
     return 0
 

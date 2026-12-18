@@ -40,6 +40,9 @@ from playreveal.evaluation.profiling import (  # noqa: E402
     python_share,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 Measure = Callable[[list[BenchClip], argparse.Namespace], ProfileRun]
 
 
@@ -143,6 +146,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, measure: Measure = _measure) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     manifest = load_manifest(args.manifest)
     clips = [manifest.get(c) for c in args.clips] or list(manifest.clips)

@@ -30,6 +30,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 PYTEST_NO_TESTS = 5
 PYTEST_FAILED, PYTEST_INTERRUPTED = 1, 2
 RED, GREEN, NOT_RUN = "red", "green", "not-run"
@@ -274,6 +277,7 @@ def _report(repo: Path, base: str) -> tuple[bool, list[str]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    make_output_safe()
     parser = argparse.ArgumentParser(description="The tests of a branch must fail on its base.")
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--repo", default=".")
@@ -281,8 +285,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     ok, lines = _report(Path(args.repo).resolve(), args.base)
     text = "\n".join(lines)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # vitest output has symbols cp1252 cannot encode
     print(text)
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:

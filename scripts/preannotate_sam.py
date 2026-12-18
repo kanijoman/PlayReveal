@@ -27,6 +27,9 @@ from playreveal.evaluation.bench import CLIPS_SUBDIR, BenchClip, load_manifest  
 from playreveal.evaluation.cvat import annotation_to_cvat_xml  # noqa: E402
 from playreveal.evaluation.preannotation import SamFrame, drop_oversized, sam_frames_to_boxes  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 Runner = Callable[..., Iterator[SamFrame]]
 CVAT_FILE = "cvat.xml"
 
@@ -92,6 +95,7 @@ def _preannotate_clip(clip: BenchClip, args: argparse.Namespace, runner: Runner,
 
 
 def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     if runner is None:
         from playreveal.evaluation.sam_runner import run_sam_video

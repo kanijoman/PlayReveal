@@ -24,6 +24,9 @@ from playreveal.evaluation.predictions import RunStats, save_prediction  # noqa:
 from playreveal.export.models import GameTimeline  # noqa: E402
 from playreveal.pipeline.phase1 import Phase1Pipeline  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 
 def _parser() -> argparse.ArgumentParser:
     cfg = get_config()
@@ -76,6 +79,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     failures = 0
     for clip in load_manifest(args.manifest).clips:

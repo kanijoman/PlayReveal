@@ -24,6 +24,9 @@ from pathlib import Path
 
 from red_proof import repo_python
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 _QUOTED = re.compile(r"""'[^']*'|"[^"]*\"""")
 _PR_CREATE = re.compile(r"\bgh(\.exe)?\s+pr\s+(create|new)\b")
@@ -172,6 +175,7 @@ def checks(repo: Path, base: str) -> list[Callable[[], Result]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    make_output_safe()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--base", default="origin/main")
     parser.add_argument(
@@ -182,8 +186,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.hook and not targets_pr_create(sys.stdin.read()):
         return 0
     code, lines = verdict([check() for check in checks(ROOT, args.base)])
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     print("\n".join(lines), file=sys.stderr if args.hook and code else sys.stdout)
     return exit_code_for(code, args.hook)
 

@@ -76,7 +76,7 @@ class TestTrackExporterJson:
         exporter = TrackExporter(tmp_path)
         path = exporter.export_json(_make_timeline())
 
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         assert "records" in data
         assert data["fps"] == 25.0
         assert data["total_frames"] == 100
@@ -85,7 +85,7 @@ class TestTrackExporterJson:
         exporter = TrackExporter(tmp_path)
         path = exporter.export_json(_make_timeline([_make_record(track_id=7, frame_idx=3)]))
 
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         assert len(data["records"]) == 1
         rec = data["records"][0]
         assert rec["track_id"] == 7
@@ -100,6 +100,15 @@ class TestTrackExporterJson:
 
         assert path.exists()
         assert subdir.is_dir()
+
+
+class TestTimelineKeepsNonAsciiPaths:
+    def test_a_video_path_outside_cp1252_round_trips_as_utf8_regression(self, tmp_path: Path) -> None:
+        """Symptom (Windows): `C:/partidos/Łódź.mp4` raised UnicodeEncodeError after the whole video was
+        processed, and an accented path was written in cp1252 and unreadable as UTF-8."""
+        timeline = _make_timeline().model_copy(update={"video_path": "C:/partidos/Łódź-Cáceres.mp4"})
+        path = TrackExporter(tmp_path).export_json(timeline)
+        assert json.loads(path.read_text(encoding="utf-8"))["video_path"] == "C:/partidos/Łódź-Cáceres.mp4"
 
 
 class TestTrackExporterCsv:
@@ -136,7 +145,7 @@ class TestTrackExporterCsv:
         path = exporter.export_csv(timeline)
 
         assert path.exists()
-        assert path.read_text() == ""
+        assert path.read_text(encoding="utf-8") == ""
 
     def test_export_csv_row_count_matches_records(self, tmp_path: Path) -> None:
         records = [_make_record(track_id=i, frame_idx=i) for i in range(5)]

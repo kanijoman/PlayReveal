@@ -96,6 +96,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Imports perezosos** de `cv2`, `torch`, `ultralytics`, `sklearn`, `transformers` dentro de las funciones de routers y modelos (coste de importación y ABI).
 - **API**: endpoints síncronos (`def`) salvo que de verdad esperen algo; todo error de frontera como `HTTPException` con `detail` legible, nunca un 500 sin capturar.
 - **BD**: tests con SQLite aislado por test (fixture `api_client` en `tests/conftest.py`), nunca `playreveal.db`.
+- **Texto**: todo `read_text`/`write_text`/`open` en modo texto lleva `encoding="utf-8"` (test AST, #110); cada `main` de `scripts/` empieza con `make_output_safe()` (`scripts/console_output.py`).
 - **Web**: textos con `useT()` y clave en `es` y `en` en el mismo commit; tipos en `frontend/src/api/types.ts` espejo de `playreveal/api/schemas.py`; sin `any`; todo `useMutation` con `onError` visible.
 
 ## Pitfalls

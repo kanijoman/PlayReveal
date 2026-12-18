@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from radon.complexity import cc_visit  # type: ignore[import-untyped]
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
 
 _MAX_COMPLEXITY = 10
 
@@ -27,6 +31,7 @@ def _check_file(path: str) -> list[str]:
 
 
 def main(paths: list[str]) -> int:
+    make_output_safe()
     all_violations: list[str] = []
     for path in paths:
         all_violations.extend(_check_file(path))
