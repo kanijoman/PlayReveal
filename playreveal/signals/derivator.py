@@ -9,9 +9,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+from playreveal.config import seconds_to_frames
 from playreveal.court.models import CourtPoint
 from playreveal.tracking.models import TrackFrame
+
+if TYPE_CHECKING:
+    from playreveal.config import Phase1Config
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,15 @@ class SignalDerivator:
         self._prev_positions: dict[int, CourtPoint] = {}
         self._prev_velocities: dict[int, float] = {}
         self._prev_frame_indices: dict[int, int] = {}
+
+    @classmethod
+    def from_config(cls, config: Phase1Config, fps: float) -> SignalDerivator:
+        """Derivator with the thresholds of *config*; the occlusion limit is in seconds, fps-relative."""
+        return cls(
+            fps=fps,
+            stationary_threshold_ms=config.stationary_threshold_ms,
+            max_gap_frames=seconds_to_frames(config.signal_max_gap_s, fps),
+        )
 
     def reset(self) -> None:
         """Clear state between videos."""

@@ -10,6 +10,7 @@ import logging
 
 import numpy as np
 
+from playreveal.config import JerseyColorConfig
 from playreveal.detection.models import BoundingBox, Detection
 from playreveal.identification.hsv import circular_mean_hue, circular_std_hue
 from playreveal.identification.models import JerseyColor, PlayerColorSample
@@ -25,9 +26,15 @@ class JerseyColorExtractor:
     avoiding shorts and shoes which would pollute the colour sample.
     """
 
-    def __init__(self, jersey_region_ratio: float = 0.6, min_region_px: int = 200) -> None:
+    def __init__(
+        self,
+        jersey_region_ratio: float = 0.6,
+        min_region_px: int = 200,
+        thresholds: JerseyColorConfig | None = None,
+    ) -> None:
         self._ratio = jersey_region_ratio
         self._min_px = min_region_px
+        self._t = thresholds or JerseyColorConfig()
 
     def extract(self, frame_bgr: np.ndarray, bbox: BoundingBox) -> JerseyColor | None:
         """Extract jersey colour from a single bbox. Returns None if region too small."""
@@ -76,7 +83,7 @@ class JerseyColorExtractor:
         The crop is contaminated by court background and other elements.
         A priority hierarchy isolates the actual jersey colour:
 
-        1. **Achromatic-bright pixels** (S<50, V>180) — white jerseys.
+        1. **Achromatic-bright pixels** (S<50, V>180 by default) — white jerseys.
            The teal court floor is S≈55-65, so S<50 cleanly excludes it.
         2. **Very-dark pixels** (V<80) — black/dark jerseys.
         3. **Chromatic fallback** — cluster high-saturation pixels (S>50) and
@@ -90,8 +97,9 @@ class JerseyColorExtractor:
         n = len(pixels)
 
         # Priority 1: achromatic-bright → white jersey.
-        white_mask = (pixels[:, 1] < 50) & (pixels[:, 2] > 180)
-        if white_mask.sum() >= max(n * 0.15, 10):
+        t = self._t
+        white_mask = (pixels[:, 1] < t.white_max_saturation) & (pixels[:, 2] > t.white_min_value)
+        if white_mask.sum() >= max(n * t.white_min_share, 10):
             wp = pixels[white_mask]
             return JerseyColor(
                 h_mean=circular_mean_hue(wp[:, 0]),
@@ -101,8 +109,8 @@ class JerseyColorExtractor:
             )
 
         # Priority 2: very-dark pixels → black/dark jersey.
-        dark_mask = pixels[:, 2] < 80
-        if dark_mask.sum() >= max(n * 0.10, 10):
+        dark_mask = pixels[:, 2] < t.dark_max_value
+        if dark_mask.sum() >= max(n * t.dark_min_share, 10):
             dp = pixels[dark_mask]
             return JerseyColor(
                 h_mean=circular_mean_hue(dp[:, 0]),
@@ -115,12 +123,12 @@ class JerseyColorExtractor:
         # return their saturation-weighted median.  Pure numpy: O(N log N) per crop
         # vs ~3 ms for KMeans(k=2, n_init=3); identical accuracy on clearly
         # chromatic jerseys (basketball, football).
-        chromatic = pixels[pixels[:, 1] > 50]
+        chromatic = pixels[pixels[:, 1] > t.chromatic_min_saturation]
         fit_px = chromatic if len(chromatic) >= 10 else pixels
 
         # Sort descending by saturation and keep the upper half (cap at 200 px)
         order = fit_px[:, 1].argsort()[::-1]
-        top_half = fit_px[order[: max(1, min(200, len(fit_px) // 2))]]
+        top_half = fit_px[order[: max(1, min(t.chromatic_max_samples, len(fit_px) // 2))]]
 
         weights = top_half[:, 1].astype(np.float64) + 1e-6  # avoid zero-weight
         w_sum = weights.sum()

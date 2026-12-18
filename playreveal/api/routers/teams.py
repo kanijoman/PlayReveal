@@ -160,6 +160,7 @@ def _extract_colors_with_detection(
     extractor = JerseyColorExtractor(
         jersey_region_ratio=cfg.jersey_region_ratio,
         min_region_px=cfg.min_jersey_region_px,
+        thresholds=cfg.jersey_color,
     )
 
     # ── Video metadata ──────────────────────────────────────────────────────

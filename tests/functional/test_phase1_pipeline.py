@@ -123,7 +123,7 @@ class TestPipelineEffectiveFpsRegression:
                 "playreveal.tracking.tracker.sv.ByteTrack", MagicMock(side_effect=sv.ByteTrack)
             ) as byte_track,
             patch.object(
-                phase1, "SignalDerivator", MagicMock(side_effect=SignalDerivator)
+                SignalDerivator, "from_config", MagicMock(side_effect=SignalDerivator.from_config)
             ) as derivator,
             patch.object(
                 phase1,
