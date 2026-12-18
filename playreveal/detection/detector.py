@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from playreveal.detection.class_names import class_for_name
 from playreveal.detection.models import (
     BoundingBox,
     Detection,
@@ -39,9 +40,6 @@ _COCO_CLASS_MAP: dict[int, DetectionClass] = {
     32: DetectionClass.BALL,    # sports ball
 }
 
-_PLAYER_KEYWORDS = ("player", "person", "referee", "jugador", "arbitro")
-_BALL_KEYWORDS = ("ball", "basketball", "balon", "balón")
-
 
 class ModelLoadError(RuntimeError):
     """Raised when a detection model cannot be loaded (missing or corrupt weights)."""
@@ -52,15 +50,8 @@ class ModelLoadError(RuntimeError):
 
 
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
-    """Build YOLO class-id → DetectionClass map from model class names."""
-    result: dict[int, DetectionClass] = {}
-    for idx, name in names.items():
-        lower = name.lower()
-        if any(k in lower for k in _PLAYER_KEYWORDS):
-            result[idx] = DetectionClass.PLAYER
-        elif any(k in lower for k in _BALL_KEYWORDS):
-            result[idx] = DetectionClass.BALL
-    return result
+    """Build YOLO class-id → DetectionClass map from model class names (exact names, see class_names)."""
+    return {idx: cls for idx, name in names.items() if (cls := class_for_name(name)) is not None}
 
 
 class PlayerDetector:
@@ -217,20 +208,6 @@ def _load_or_raise(loader: Callable[[], object], path: Path) -> object:
         raise ModelLoadError(path, exc) from exc
 
 
-_RF_PLAYER_KEYWORDS = {"player", "ref", "referee", "person"}
-_RF_BALL_KEYWORDS = {"ball", "basketball"}
-
-
-def _rf_class(class_name: str) -> DetectionClass | None:
-    """Map a Roboflow class name → DetectionClass (or None to skip)."""
-    lower = class_name.lower()
-    if any(k in lower for k in _RF_PLAYER_KEYWORDS):
-        return DetectionClass.PLAYER
-    if any(k in lower for k in _RF_BALL_KEYWORDS):
-        return DetectionClass.BALL
-    return None
-
-
 class RoboflowPlayerDetector:
     """Calls the Roboflow Serverless Inference API for player/ball detection.
 
@@ -291,7 +268,7 @@ class RoboflowPlayerDetector:
         for pred in result.get("predictions", []):
             if pred.get("confidence", 0.0) < self._confidence_threshold:
                 continue
-            det_class = _rf_class(pred.get("class", ""))
+            det_class = class_for_name(pred.get("class", ""))
             if det_class is None:
                 continue
             # Roboflow returns center-based bbox
