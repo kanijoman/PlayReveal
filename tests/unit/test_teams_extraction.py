@@ -1,4 +1,4 @@
-"""Unit tests for the team colour extraction flow (playreveal/api/routers/teams.py)."""
+"""Unit tests for the team colour extraction flow (playreveal/api/routers/teams.py, playreveal/api/extraction_task.py)."""
 
 from __future__ import annotations
 
@@ -20,15 +20,15 @@ class TestExtractionMissingWeightsRegression:
     """
 
     def test_extraction_raises_model_load_error(self, sample_config, tmp_path) -> None:
-        from playreveal.api.routers.teams import _extract_colors_with_detection
         from playreveal.detection.detector import ModelLoadError
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         cfg = sample_config.model_copy(update={"model_path": tmp_path / "absent.pt"})
         with (
             patch("ultralytics.YOLO", side_effect=FileNotFoundError("absent.pt")),
             pytest.raises(ModelLoadError, match="absent.pt"),
         ):
-            _extract_colors_with_detection(str(tmp_path / "video.mp4"), cfg, lambda _p: None)
+            extract_colors_with_detection(str(tmp_path / "video.mp4"), cfg, lambda _p: None)
 
     def test_background_task_marks_error_on_model_load_error(
         self, sample_config, api_client
@@ -53,7 +53,7 @@ class TestExtractionMissingWeightsRegression:
             game_id = created.json()["id"]
 
             with patch(
-                "playreveal.api.routers.teams._extract_colors_with_detection",
+                "playreveal.api.extraction_task.extract_colors_with_detection",
                 side_effect=ModelLoadError(Path("models/absent.pt"), FileNotFoundError()),
             ):
                 resp = await api_client.post(f"/games/{game_id}/teams/extract")

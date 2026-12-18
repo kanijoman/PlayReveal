@@ -1,4 +1,4 @@
-"""Smoke test: _extract_colors_with_detection must produce white, red, and black
+"""Smoke test: extract_colors_with_detection must produce white, red, and black
 clusters from the known Gijón – Coruña test recording.
 
 Run with:
@@ -58,13 +58,13 @@ class TestColorExtractionRealVideo:
       - Away team (Coruña):  red jerseys
       - Referees:            black shirts
 
-    Bug A — wrong detector: _extract_colors_with_detection always instantiated
+    Bug A — wrong detector: extract_colors_with_detection always instantiated
     PlayerDetector (needs models/basketball.pt) instead of RoboflowPlayerDetector.
     Fixed by mirroring the Phase1Pipeline._build_components() detector factory.
 
     Bug B — empty frame_indices for .ts containers: OpenCV cap.get(FRAME_COUNT)
     returns 0 for some MPEG-TS recordings, making range(0,0,step)=empty set so
-    every frame was skipped and the fallback _sample_jersey_colors ran instead.
+    every frame was skipped and the fallback sample_jersey_colors ran instead.
     Fixed by using modulo sampling with sample_every=1 for unknown-length containers.
 
     Bug C — _dominant_hsv largest-cluster was the court background: the court
@@ -83,8 +83,8 @@ class TestColorExtractionRealVideo:
 
     @pytest.fixture(scope="class")
     def clusters(self) -> list[list[float]]:
-        from playreveal.api.routers.teams import _extract_colors_with_detection
         from playreveal.config import Phase1Config
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         cfg = Phase1Config(
             roboflow_model_id=os.getenv(
@@ -93,7 +93,7 @@ class TestColorExtractionRealVideo:
             color_sample_frames=30,
             n_team_clusters=3,
         )
-        return _extract_colors_with_detection(str(_VIDEO), cfg, lambda _: None)
+        return extract_colors_with_detection(str(_VIDEO), cfg, lambda _: None)
 
     def test_returns_three_clusters(self, clusters: list[list[float]]) -> None:
         assert len(clusters) == 3, f"Expected 3 clusters, got {len(clusters)}: {clusters}"

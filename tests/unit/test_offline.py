@@ -161,7 +161,7 @@ class TestSuggestionReachesTheResponse:
                 )
             game_id = created.json()["id"]
             centers = [[10.0, 200.0, 180.0], [60.0, 180.0, 200.0], [120.0, 220.0, 210.0]]
-            with patch("playreveal.api.routers.teams._extract_colors_with_detection", return_value=centers):
+            with patch("playreveal.api.extraction_task.extract_colors_with_detection", return_value=centers):
                 await api_client.post(f"/games/{game_id}/teams/extract")
                 for _ in range(40):
                     status = await api_client.get(f"/games/{game_id}/teams/extract-status")
