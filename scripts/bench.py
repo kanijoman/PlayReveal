@@ -39,6 +39,9 @@ from playreveal.evaluation.bench import (  # noqa: E402
 )
 from playreveal.evaluation.frozen import frozen_warning, incomplete_scan_warning, scan_frozen  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 
 def _parser() -> argparse.ArgumentParser:
     cfg = get_config()
@@ -84,6 +87,7 @@ def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     manifest = load_manifest(args.manifest) if args.manifest.is_file() else BenchManifest()
     if args.command == "add":

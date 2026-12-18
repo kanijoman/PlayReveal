@@ -61,11 +61,11 @@ class HomographyMatrix(BaseModel):
         return cls(matrix=np.array(data["matrix"], dtype=np.float64))
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(self.to_dict(), indent=2))
+        path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> HomographyMatrix:
-        return cls.from_dict(json.loads(path.read_text()))
+        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
 def cv_perspective_transform(src: np.ndarray, matrix: np.ndarray) -> np.ndarray:

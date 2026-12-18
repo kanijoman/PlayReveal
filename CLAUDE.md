@@ -25,7 +25,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 
 1. `tests/unit/test_<feature>.py` (o el fichero existente del módulo): test que describe el comportamiento.
 2. Ejecutarlo y confirmar **rojo**. 3. Mínimo código para pasar → **verde**. Refactor con el test en verde.
-4. **Prueba de rojo**: los tests nuevos (pytest y vitest) deben fallar contra la base: `python scripts/red_proof.py` (compara **commits**: commitea antes; el CI la repite como job informativo).
+4. **Prueba de rojo**: los tests nuevos (pytest y vitest) deben fallar contra la base: `.venv\Scripts\python.exe scripts/red_proof.py` (compara **commits**: commitea antes; el CI la repite como job informativo).
 5. Estado de test **alcanzable**: detecciones, tracks y líneas temporales construidas con los modelos de dominio (`playreveal/*/models.py`) y las fixtures de `tests/conftest.py`, no dicts inventados que el pipeline no puede producir.
 **Bug → test de regresión** (`test_<síntoma>_regression` o clase con docstring que describe síntoma y arreglo) que reproduce el fallo exacto y va en el mismo commit. No existe «fix pequeño» sin test.
 
@@ -96,6 +96,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Imports perezosos** de `cv2`, `torch`, `ultralytics`, `sklearn`, `transformers` dentro de las funciones de routers y modelos (coste de importación y ABI).
 - **API**: endpoints síncronos (`def`) salvo que de verdad esperen algo; todo error de frontera como `HTTPException` con `detail` legible, nunca un 500 sin capturar.
 - **BD**: tests con SQLite aislado por test (fixture `api_client` en `tests/conftest.py`), nunca `playreveal.db`.
+- **Texto**: todo `read_text`/`write_text`/`open` en modo texto lleva `encoding="utf-8"` (test AST, #110); cada `main` de `scripts/` empieza con `make_output_safe()` (`scripts/console_output.py`).
 - **Web**: textos con `useT()` y clave en `es` y `en` en el mismo commit; tipos en `frontend/src/api/types.ts` espejo de `playreveal/api/schemas.py`; sin `any`; todo `useMutation` con `onError` visible.
 
 ## Pitfalls
@@ -126,7 +127,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 .venv\Scripts\python.exe -m uvicorn playreveal.api.main:app --reload --port 8000   # API :8000
 cd frontend; npm run dev                                            # Vite :5173
 cd frontend; npm run lint; npm test; npm run build
-python scripts/pre_pr.py                                            # antes de gh pr create
+python scripts/pre_pr.py                                            # antes de gh pr create (usa el .venv)
 gh issue list --label epic                                          # épicas abiertas
 ```
 Entorno (torch con CUDA, pesos, `.env`): docs/OPERATIONS.md. CI y cobertura: docs/TESTING.md.

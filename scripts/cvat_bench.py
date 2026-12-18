@@ -85,6 +85,9 @@ from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.links import Links, add_group, apply_links, join_tracks, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 ClientFactory = Callable[[], Any]
 _ENV = ("CVAT_URL", "CVAT_USER", "CVAT_PASSWORD")
 _FORCE_HELP = "import an export whose task name, frame count or size does not match the clip"
@@ -358,6 +361,7 @@ def _court_draft(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
 
 
 def main(argv: list[str] | None = None, client_factory: ClientFactory | None = None) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     if args.command == "labels":
         print(json.dumps(cvat_labels(), ensure_ascii=False, indent=1))

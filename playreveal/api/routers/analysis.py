@@ -78,7 +78,7 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
             game.timeline_path = str(result.timeline_path)
             if result.quality_report is not None:
                 qr_path = cfg.game_dir(game_id) / "quality_report.json"
-                qr_path.write_text(result.quality_report.model_dump_json(indent=2))
+                qr_path.write_text(result.quality_report.model_dump_json(indent=2), encoding="utf-8")
                 game.quality_report_path = str(qr_path)
         else:
             game.status = GameStatus.FAILED
@@ -136,7 +136,7 @@ def get_report(game_id: str, session: Session = Depends(db_session)) -> dict[str
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Report file not found on disk",
         )
-    return dict(json.loads(timeline_path.read_text()))
+    return dict(json.loads(timeline_path.read_text(encoding="utf-8")))
 
 
 @router.get("/quality-report")
@@ -155,4 +155,4 @@ def get_quality_report(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quality report file not found on disk",
         )
-    return dict(json.loads(qr_path.read_text()))
+    return dict(json.loads(qr_path.read_text(encoding="utf-8")))

@@ -84,3 +84,49 @@ def test_is_rebased_says_whether_the_branch_contains_the_base(tmp_path: Path) ->
     _git(tmp_path, "commit", "-q", "-m", "b")
     _git(tmp_path, "checkout", "-q", "work")
     assert not pre_pr.is_rebased(tmp_path, "main")
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("gh pr new --fill", True),
+        ("gh.exe pr create --fill", True),
+        ("& gh.exe pr new", True),
+        ("git push && gh pr create", True),
+        ("gh pr view 3", False),
+        ("echo 'gh pr new'", False),
+    ],
+)
+def test_the_hook_knows_the_aliases_of_gh_pr_create(command: str, expected: bool) -> None:
+    payload = json.dumps({"tool_input": {"command": command}})
+    assert pre_pr.targets_pr_create(payload) is expected
+
+
+def _stub_red_proof(repo: Path, body: str) -> None:
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts" / "red_proof.py").write_text(body, encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("body", "ok", "word"),
+    [
+        ("print('## Prueba de rojo: RED')\n", True, ""),
+        ("import sys\nprint('## Prueba de rojo: SIN PRUEBA DE ROJO')\nsys.exit(1)\n", False, "SIN PRUEBA DE ROJO"),
+        ("raise SystemExit('boom')\n", False, "falló"),   # the script itself breaks: empty stdout
+        ("", True, ""),
+    ],
+)
+def test_the_red_proof_check_follows_the_strict_exit_code_regression(
+    tmp_path: Path, body: str, ok: bool, word: str
+) -> None:
+    """Symptom: pre_pr looked for two phrases in stdout, so a red_proof.py that crashed printed
+    nothing and was reported as 'ok'."""
+    _stub_red_proof(tmp_path, body)
+    result = pre_pr._red_proof(tmp_path, "main")
+    assert result.ok is ok
+    assert word in result.detail
+
+
+def test_the_red_proof_check_reports_a_missing_script(tmp_path: Path) -> None:
+    result = pre_pr._red_proof(tmp_path, "main")
+    assert result.ok is False and "falló" in result.detail

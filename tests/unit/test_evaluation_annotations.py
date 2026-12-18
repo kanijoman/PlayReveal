@@ -53,7 +53,7 @@ class TestRoundTrip:
 
     def test_tracks_file_is_mot_with_one_based_frames(self, tmp_path: Path) -> None:
         save_annotation(_annotation(), tmp_path)
-        first = (tmp_path / "tracks.txt").read_text().splitlines()[0].split(",")
+        first = (tmp_path / "tracks.txt").read_text(encoding="utf-8").splitlines()[0].split(",")
         assert first[:2] == ["1", "1"]
         assert int(first[7]) == TrackClass.PLAYER
 

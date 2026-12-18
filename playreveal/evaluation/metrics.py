@@ -109,9 +109,12 @@ def tracking_scores(
         gt_path, pred_path = Path(tmp) / "gt.txt", Path(tmp) / "pred.txt"
         gt_path.write_text(
             "".join(_mot_line(b, _MOT_SCORED_CLASS) for b in gt_people)
-            + "".join(_mot_line(b, _MOT_DISTRACTOR_CLASS) for b in gt_others)
+            + "".join(_mot_line(b, _MOT_DISTRACTOR_CLASS) for b in gt_others),
+            encoding="utf-8",
         )
-        pred_path.write_text("".join(_mot_line(b, _MOT_SCORED_CLASS) for b in pred_people))
+        pred_path.write_text(
+            "".join(_mot_line(b, _MOT_SCORED_CLASS) for b in pred_people), encoding="utf-8"
+        )
         result = evaluate_mot_sequence(
             gt_path, pred_path, metrics=["CLEAR", "HOTA", "Identity"], threshold=iou_threshold
         )

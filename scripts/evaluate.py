@@ -24,6 +24,9 @@ from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.predictions import load_prediction  # noqa: E402
 from playreveal.evaluation.report import ClipResult, evaluate_clip, render_report  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 
 def _parser() -> argparse.ArgumentParser:
     cfg = get_config()
@@ -37,6 +40,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     args = _parser().parse_args(argv)
     manifest = load_manifest(args.manifest)
     cfg = EvaluationConfig()

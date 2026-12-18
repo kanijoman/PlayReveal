@@ -21,7 +21,7 @@ class TrackExporter:
         """Serialise to JSON and return the written path."""
         self._output_dir.mkdir(parents=True, exist_ok=True)
         path = self._output_dir / "timeline.json"
-        path.write_text(timeline.model_dump_json(indent=2))
+        path.write_text(timeline.model_dump_json(indent=2), encoding="utf-8")
         return path
 
     def export_csv(self, timeline: GameTimeline) -> Path:
@@ -30,7 +30,7 @@ class TrackExporter:
         path = self._output_dir / "tracks.csv"
         rows = timeline.to_csv_rows()
         if not rows:
-            path.write_text("")
+            path.write_text("", encoding="utf-8")
             return path
         fieldnames = list(rows[0].keys())
         with path.open("w", newline="", encoding="utf-8") as fh:

@@ -914,7 +914,7 @@ class TestHomographyInjectedIntoPipeline:
 
                 from playreveal.pipeline.phase1 import Phase1Result
                 fake_timeline = dest_path.parent / "timeline.json"
-                fake_timeline.write_text("{}")
+                fake_timeline.write_text("{}", encoding="utf-8")
                 return Phase1Result(success=True, timeline_path=fake_timeline)
 
             with (
@@ -1055,7 +1055,7 @@ class TestQualityReportEndpoint:
 
             # Write a quality_report.json directly and set quality_report_path in DB
             qr_path = dest_path.parent / "quality_report.json"
-            qr_path.write_text(_json.dumps(quality_data))
+            qr_path.write_text(_json.dumps(quality_data), encoding="utf-8")
 
             # Update the game's quality_report_path directly via the DB
 
@@ -1065,7 +1065,7 @@ class TestQualityReportEndpoint:
             from playreveal.pipeline.phase1 import Phase1Pipeline, Phase1Result
 
             fake_timeline = dest_path.parent / "timeline.json"
-            fake_timeline.write_text("{}")
+            fake_timeline.write_text("{}", encoding="utf-8")
 
             def _fake_run(self, video_path, homography_matrix=None, progress_cb=None):
                 return Phase1Result(

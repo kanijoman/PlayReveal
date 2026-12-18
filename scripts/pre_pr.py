@@ -2,7 +2,7 @@
 
 ``python scripts/pre_pr.py [--base origin/main]`` runs them and exits 1 if one that blocks
 fails; ``--hook`` is the way the harness calls it: it reads the JSON of the tool call on stdin,
-does nothing unless the command is ``gh pr create``, and stops it with exit code 2 (what the
+does nothing unless the command is ``gh pr create`` (or its alias ``gh pr new``, also ``gh.exe``), and stops it with exit code 2 (what the
 harness reads as a stop, with stderr shown to the agent).
 
 Blocking: not on main, rebased on the base, no other open pull request, ruff clean and
@@ -22,9 +22,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from red_proof import repo_python
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+from console_output import make_output_safe  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 _QUOTED = re.compile(r"""'[^']*'|"[^"]*\"""")
-_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+_PR_CREATE = re.compile(r"\bgh(\.exe)?\s+pr\s+(create|new)\b")
 
 
 @dataclass(frozen=True)
@@ -138,18 +143,23 @@ def _clean_tree(repo: Path) -> Result:
 
 
 def _red_proof(repo: Path, base: str) -> Result:
-    out = _run(repo, sys.executable, "scripts/red_proof.py", "--base", base).stdout
-    return Result(
-        "prueba de rojo",
-        False,
-        "SIN PRUEBA DE ROJO" not in out and "no hay prueba de rojo" not in out,
-        "los tests nuevos pasan con el código de la base: no prueban el cambio "
-        "(python scripts/red_proof.py)",
-    )
+    """The exit code of ``red_proof.py --strict`` decides; a script that breaks is not an ``ok``."""
+    done = _run(repo, sys.executable, "scripts/red_proof.py", "--base", base, "--strict")
+    heading = next((ln.lstrip("# ") for ln in done.stdout.splitlines() if "Prueba de rojo" in ln), "")
+    if done.returncode == 0:
+        return Result("prueba de rojo", False, True, "")
+    if heading:  # it ran and found no proof (or could not run the tests: the heading says which)
+        return Result(
+            "prueba de rojo", False, False,
+            f"{heading}: los tests nuevos no prueban el cambio con el código de la base "
+            "(.venv\\Scripts\\python.exe scripts/red_proof.py)",
+        )
+    tail = (done.stderr.strip().splitlines() or ["sin salida"])[-1]
+    return Result("prueba de rojo", False, False, f"red_proof.py falló (código {done.returncode}): {tail}")
 
 
 def checks(repo: Path, base: str) -> list[Callable[[], Result]]:
-    py = sys.executable
+    py = repo_python(repo)  # the .venv has ruff and the project dependencies; a global Python may not
     return [
         lambda: _branch(repo),
         lambda: _rebase(repo, base),
@@ -165,6 +175,7 @@ def checks(repo: Path, base: str) -> list[Callable[[], Result]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    make_output_safe()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--base", default="origin/main")
     parser.add_argument(
@@ -175,8 +186,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.hook and not targets_pr_create(sys.stdin.read()):
         return 0
     code, lines = verdict([check() for check in checks(ROOT, args.base)])
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     print("\n".join(lines), file=sys.stderr if args.hook and code else sys.stdout)
     return exit_code_for(code, args.hook)
 

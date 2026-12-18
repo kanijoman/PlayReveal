@@ -141,7 +141,7 @@ class TestPipelineEffectiveFpsRegression:
 
         import json
 
-        timeline = json.loads(result.timeline_path.read_text())
+        timeline = json.loads(result.timeline_path.read_text(encoding="utf-8"))
         assert timeline["fps"] == 12.5
         assert timeline["total_frames"] == 25
 
@@ -233,7 +233,7 @@ class TestBallDetectionBypassesTracker:
         # The ball must appear in at least one timeline record
         import json
 
-        timeline_data = json.loads(result.timeline_path.read_text())
+        timeline_data = json.loads(result.timeline_path.read_text(encoding="utf-8"))
         ball_records = [r for r in timeline_data["records"] if r["detection_class"] == "BALL"]
         assert len(ball_records) >= 1, (
             "Expected ≥1 BALL record in timeline but found 0. "
@@ -279,7 +279,7 @@ class TestSingleBallRecordPerFrame:
             result = Phase1Pipeline(config=sample_config).run(video_path)
 
         assert result.success is True
-        records = json.loads(result.timeline_path.read_text())["records"]
+        records = json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]
         ball = [r for r in records if r["detection_class"] == "BALL"]
         frames = [r["frame_idx"] for r in ball]
         assert len(ball) >= 2
@@ -349,7 +349,7 @@ class TestTruncatedVideoRegression:
         with patch("ultralytics.YOLO", return_value=model):
             result = Phase1Pipeline(config=cfg).run(video)
         assert result.success is True, result.errors
-        return result, json.loads(result.timeline_path.read_text())
+        return result, json.loads(result.timeline_path.read_text(encoding="utf-8"))
 
     def test_cut_video_is_reported_and_counts_what_was_processed(self, sample_config, tmp_path) -> None:
         result, timeline = self._run(sample_config, tmp_path, keep=0.6)
