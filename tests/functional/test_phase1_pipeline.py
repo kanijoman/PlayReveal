@@ -323,3 +323,56 @@ class TestPersistentInferenceFailure:
         result = self._run(cfg, tmp_path, fail_every=5)
         assert result.success is True
         assert any("CUDA error: out of memory" in e for e in result.errors), result.errors
+
+
+class TestTruncatedVideoRegression:
+    """Regression #109: an interrupted recording produced half a timeline with success=True.
+
+    Symptom: the AVI is cut at 60 % but the timeline said ``total_frames = 100`` and no error
+    was reported. Fix: ``total_frames`` is what was processed and a shortfall above
+    ``max_missing_frame_ratio`` is reported in ``errors``.
+    """
+
+    def _run(self, sample_config, tmp_path, keep: float):
+        import json
+
+        from tests.unit.test_video_reader_truncation import make_avi
+
+        mock_result = MagicMock()
+        mock_result.boxes = None
+        model = MagicMock()
+        model.predict.return_value = [mock_result]
+        model.names = {0: "person", 32: "sports ball"}
+        (tmp_path / "videos").mkdir()
+        video = make_avi(tmp_path / "videos" / "game.avi", keep=keep)
+        cfg = sample_config.model_copy(update={"target_fps": 25.0})
+        with patch("ultralytics.YOLO", return_value=model):
+            result = Phase1Pipeline(config=cfg).run(video)
+        assert result.success is True, result.errors
+        return result, json.loads(result.timeline_path.read_text())
+
+    def test_cut_video_is_reported_and_counts_what_was_processed(self, sample_config, tmp_path) -> None:
+        result, timeline = self._run(sample_config, tmp_path, keep=0.6)
+        assert 0 < timeline["total_frames"] < 100
+        assert any("truncad" in e.lower() or "incomplet" in e.lower() for e in result.errors), result.errors
+
+    def test_complete_video_has_no_shortfall_warning(self, sample_config, tmp_path) -> None:
+        result, timeline = self._run(sample_config, tmp_path, keep=1.0)
+        assert timeline["total_frames"] == 100
+        assert not any("truncad" in e.lower() or "incomplet" in e.lower() for e in result.errors)
+
+
+class TestQualityWarningRegression:
+    """Regression #106: ``is_acceptable`` was never called, so an analysis that detected nothing
+    looked fine. The pipeline now reports it in ``errors`` (a warning: success stays True)."""
+
+    def test_video_with_no_detections_warns_about_quality(self, sample_config, tmp_path) -> None:
+        mock_result = MagicMock()
+        mock_result.boxes = None
+        model = MagicMock()
+        model.predict.return_value = [mock_result]
+        model.names = {0: "person", 32: "sports ball"}
+        with patch("ultralytics.YOLO", return_value=model):
+            result = Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
+        assert result.success is True
+        assert any("calidad" in e.lower() for e in result.errors), result.errors

@@ -101,6 +101,16 @@ class Phase1Config(BaseModel):
     ball_interp_max_gap_s: float = Field(2.4, gt=0.0)
     ball_interp_max_speed_ms: float = Field(20.0, gt=0.0)
 
+    # Fraction of the frames announced by the container that may be missing (truncated file,
+    # read error) before the analysis reports an incomplete video.
+    max_missing_frame_ratio: float = Field(0.02, ge=0.0, le=1.0)
+
+    # Acceptance of an analysis (QualityReport.is_acceptable): share of frames below
+    # min_players_per_frame, mean detection confidence and share of lost track frames.
+    quality_max_low_coverage_ratio: float = Field(0.3, ge=0.0, le=1.0)
+    quality_min_avg_confidence: float = Field(0.4, ge=0.0, le=1.0)
+    quality_max_lost_ratio: float = Field(0.5, ge=0.0, le=1.0)
+
     # --- Court calibration ---
     homography_points_path: Path | None = None
     min_control_points: int = Field(4, ge=4)

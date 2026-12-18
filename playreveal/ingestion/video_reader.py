@@ -56,6 +56,29 @@ class VideoReader:
         self._path = path
         self._target_fps = target_fps
         self._metadata: VideoMetadata | None = None
+        # Filled by frames(): what the container promised vs what it delivered (#109).
+        self._expected_source_frames = 0
+        self._source_frames_read = 0
+        self._frames_delivered = 0
+
+    @property
+    def frames_delivered(self) -> int:
+        """Frames frames() has yielded so far (the resampled stream)."""
+        return self._frames_delivered
+
+    @property
+    def missing_source_frames(self) -> int:
+        """Source frames the container announced but frames() could not read (0 if it announced none)."""
+        if self._expected_source_frames <= 0:
+            return 0
+        return max(0, self._expected_source_frames - self._source_frames_read)
+
+    @property
+    def missing_ratio(self) -> float:
+        """Fraction of the announced source frames that were never read (truncated file, read error)."""
+        if self._expected_source_frames <= 0:
+            return 0.0
+        return self.missing_source_frames / self._expected_source_frames
 
     @property
     def metadata(self) -> VideoMetadata:
@@ -77,7 +100,12 @@ class VideoReader:
         cap = cv2.VideoCapture(str(self._path))
         if not cap.isOpened():
             raise VideoReadError(f"Cannot open video: {self._path}")
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        if not fps or not math.isfinite(fps) or fps <= 0:
+            cap.release()
+            raise VideoReadError(
+                f"The container of {self._path} reports no fps: convert it to a constant-fps MP4 first"
+            )
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -106,6 +134,8 @@ class VideoReader:
         step = self._step()
         source_idx = 0
         output_idx = 0
+        self._expected_source_frames = self.metadata.total_frames
+        self._source_frames_read = self._frames_delivered = 0
         try:
             while True:
                 ok, bgr = cap.read()
@@ -119,6 +149,8 @@ class VideoReader:
                         bgr=bgr,
                     )
                     output_idx += 1
+                    self._frames_delivered = output_idx
                 source_idx += 1
+                self._source_frames_read = source_idx
         finally:
             cap.release()

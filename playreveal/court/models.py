@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -40,17 +41,15 @@ class HomographyMatrix(BaseModel):
 
     matrix: np.ndarray  # shape (3, 3), dtype float64
 
-    def apply(self, pixel_point: tuple[int, int]) -> CourtPoint:
-        """Transform a single pixel point to court coordinates."""
-        src = np.array([[[float(pixel_point[0]), float(pixel_point[1])]]], dtype=np.float32)
-        dst = cv_perspective_transform(src, self.matrix)
-        return CourtPoint(x_m=float(dst[0][0][0]), y_m=float(dst[0][0][1]))
+    def apply(self, pixel_point: tuple[float, float]) -> CourtPoint:
+        """Transform a single pixel point (sub-pixel precision) to court coordinates."""
+        return self.apply_batch([pixel_point])[0]
 
-    def apply_batch(self, points: list[tuple[int, int]]) -> list[CourtPoint]:
-        """Transform multiple pixel points to court coordinates."""
+    def apply_batch(self, points: Sequence[tuple[float, float]]) -> list[CourtPoint]:
+        """Transform multiple pixel points to court coordinates in one float64 call."""
         if not points:
             return []
-        src = np.array([[[float(px), float(py)]] for px, py in points], dtype=np.float32)
+        src = np.array([[[float(px), float(py)]] for px, py in points], dtype=np.float64)
         dst = cv_perspective_transform(src, self.matrix)
         return [CourtPoint(x_m=float(d[0][0]), y_m=float(d[0][1])) for d in dst]
 

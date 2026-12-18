@@ -7,7 +7,7 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.ball_state import resolve_ball_contact
-from playreveal.tracking.models import TrackSnapshot, TrackState
+from playreveal.tracking.models import TrackFrame, TrackState
 from playreveal.tracking.play_filter import filter_in_play
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
@@ -147,6 +147,62 @@ def filter_short_tracks(
     return [r for r in records if r.track_id in keep]
 
 
+_NO_COURT_POS = CourtPoint(x_m=0.0, y_m=0.0)  # placeholder when the video has no homography
+
+
+def _snapshot_records(
+    track_frame: TrackFrame,
+    court_positions: Mapping[int, CourtPoint],
+    derivator: SignalDerivator,
+    frame_idx: int,
+    *,
+    calibrated: bool,
+) -> list[EnrichedTrackRecord]:
+    """One enriched record per tracked person of the frame (positions already projected)."""
+    records: list[EnrichedTrackRecord] = []
+    for snap in track_frame.snapshots:
+        court_pos = court_positions.get(snap.track_id, _NO_COURT_POS)
+        signal = derivator.update(snap.track_id, frame_idx, court_pos)
+        records.append(
+            EnrichedTrackRecord(
+                track_id=snap.track_id,
+                frame_idx=snap.frame_idx,
+                timestamp_ms=snap.timestamp_ms,
+                bbox=snap.bbox,
+                court_pos=court_pos,
+                confidence=snap.confidence,
+                track_state=snap.state,
+                detection_class=snap.detection_class,
+                velocity_ms=signal.velocity_ms,
+                acceleration_ms2=signal.acceleration_ms2,
+                heading_deg=signal.heading_deg,
+                is_stationary=signal.is_stationary,
+                is_in_court=_compute_is_in_court(court_pos, has_homography=calibrated),
+            )
+        )
+    return records
+
+
+def _note_video_shortfall(reader: VideoReader, max_ratio: float, errors: list[str]) -> None:
+    """Warn when the container delivered fewer frames than it announced (truncated or unreadable video)."""
+    if reader.missing_ratio > max_ratio:
+        errors.append(
+            f"Vídeo incompleto o truncado: faltan {reader.missing_source_frames} fotogramas del contenedor "
+            f"({reader.missing_ratio:.0%}); la línea temporal cubre solo los {reader.frames_delivered} procesados"
+        )
+
+
+def _note_low_quality(report: QualityReport, cfg: Phase1Config, errors: list[str]) -> None:
+    """Warn (the analysis still succeeds) when the report misses the acceptance thresholds."""
+    if not report.is_acceptable(cfg):
+        errors.append(
+            "Calidad del análisis por debajo del umbral aceptable: "
+            f"{report.frames_below_min_players} de {report.total_frames} fotogramas con menos de "
+            f"{cfg.min_players_per_frame} jugadores, confianza media {report.avg_track_confidence:.2f}, "
+            f"perdidos {report.lost_track_ratio:.0%}"
+        )
+
+
 def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str]) -> bool:
     """Report failed inference frames in *errors*; True when they exceed *max_ratio* (analysis failed)."""
     if not failures.failed:
@@ -169,19 +225,7 @@ def _ball_record(
     if not ball_dets:
         return None
     best = max(ball_dets, key=lambda d: d.confidence)
-    if transformer is not None:
-        ball_snap = TrackSnapshot(
-            track_id=_BALL_TRACK_ID,
-            detection_class=DetectionClass.BALL,
-            state=TrackState.CONFIRMED,
-            bbox=best.bbox,
-            confidence=best.confidence,
-            frame_idx=frame.index,
-            timestamp_ms=frame.timestamp_ms,
-        )
-        court_pos = transformer.track_to_court(ball_snap)
-    else:
-        court_pos = CourtPoint(x_m=0.0, y_m=0.0)
+    court_pos = transformer.bbox_to_court(best.bbox) if transformer is not None else _NO_COURT_POS
     in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
     signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
     return EnrichedTrackRecord(
@@ -290,33 +334,14 @@ class Phase1Pipeline:
             batch = detector.detect(processed)
             track_frame = tracker.update(batch)
 
-            for snap in track_frame.snapshots:
-                if transformer is not None:
-                    court_pos = transformer.track_to_court(snap)
-                else:
-                    from playreveal.court.models import CourtPoint
-
-                    court_pos = CourtPoint(x_m=0.0, y_m=0.0)
-
-                in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
-                signal = derivator.update(snap.track_id, frame.index, court_pos)
-                records.append(
-                    EnrichedTrackRecord(
-                        track_id=snap.track_id,
-                        frame_idx=snap.frame_idx,
-                        timestamp_ms=snap.timestamp_ms,
-                        bbox=snap.bbox,
-                        court_pos=court_pos,
-                        confidence=snap.confidence,
-                        track_state=snap.state,
-                        detection_class=snap.detection_class,
-                        velocity_ms=signal.velocity_ms,
-                        acceleration_ms2=signal.acceleration_ms2,
-                        heading_deg=signal.heading_deg,
-                        is_stationary=signal.is_stationary,
-                        is_in_court=in_court,
-                    )
-                )
+            # One vectorised projection per frame, shared by the signals and the proximity pairs.
+            court_positions = (
+                transformer.tracks_to_court(track_frame.snapshots) if transformer is not None else {}
+            )
+            records.extend(
+                _snapshot_records(track_frame, court_positions, derivator, frame.index,
+                                  calibrated=transformer is not None)
+            )
 
             ball_record = _ball_record(batch, frame, derivator, transformer)
             if ball_record is not None:
@@ -324,7 +349,7 @@ class Phase1Pipeline:
 
             if transformer is not None:
                 pairs = derivator.proximity_pairs(
-                    track_frame, transformer, cfg.proximity_max_distance_m
+                    track_frame, court_positions, cfg.proximity_max_distance_m
                 )
                 for pair in pairs:
                     proximity_records.append(ProximityRecord.from_pair(pair, frame.timestamp_ms))
@@ -334,6 +359,8 @@ class Phase1Pipeline:
                 # Scale detection phase to 5–80%
                 _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
 
+        total_frames = reader.frames_delivered  # what was processed, not what the container announced
+        _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
@@ -357,6 +384,7 @@ class Phase1Pipeline:
         analyzer = VideoQualityAnalyzer()
         report = analyzer.analyze(timeline, cfg)
         logger.info("Phase1 complete: %s", report.summary())
+        _note_low_quality(report, cfg, errors)
 
         _cb(100.0, "Completado")
         return Phase1Result(

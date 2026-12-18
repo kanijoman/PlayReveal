@@ -7,9 +7,9 @@ No I/O, no external state — maximally testable.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.models import CourtPoint
 from playreveal.tracking.models import TrackFrame
 
@@ -67,37 +67,29 @@ class SignalDerivator:
         If the gap exceeds *max_gap_frames* the velocity and acceleration are
         reset to 0 to avoid phantom speed spikes.
         """
-        nominal_dt = 1.0 / self._fps
         prev = self._prev_positions.get(track_id)
         prev_frame = self._prev_frame_indices.get(track_id)
+        acceleration = 0.0
 
-        if prev is None or prev_frame is None:
+        gap = frame_idx - prev_frame if prev_frame is not None else 0
+        if prev is None or gap <= 0 or gap > self._max_gap_frames:
+            # First record of the track or an occlusion restart: the speed is unknown (reported
+            # as 0), so it cannot be the reference of the next acceleration.
             velocity = 0.0
             heading = 0.0
-            reset_accel = True
+            self._prev_velocities.pop(track_id, None)
         else:
-            gap = frame_idx - prev_frame
-            if gap <= 0 or gap > self._max_gap_frames:
-                # Occlusion restart: do not extrapolate velocity across a long gap
-                velocity = 0.0
-                heading = 0.0
-                reset_accel = True
-            else:
-                real_dt = gap / self._fps
-                dx = position.x_m - prev.x_m
-                dy = position.y_m - prev.y_m
-                velocity = math.sqrt(dx**2 + dy**2) / real_dt
-                heading = math.degrees(math.atan2(dy, dx))
-                reset_accel = False
-
-        if reset_accel:
-            prev_vel = velocity  # acceleration = 0 on reset
-        else:
-            prev_vel = self._prev_velocities.get(track_id, velocity)
-        acceleration = (velocity - prev_vel) / nominal_dt
+            real_dt = gap / self._fps
+            dx = position.x_m - prev.x_m
+            dy = position.y_m - prev.y_m
+            velocity = math.sqrt(dx**2 + dy**2) / real_dt
+            heading = math.degrees(math.atan2(dy, dx))
+            prev_vel = self._prev_velocities.get(track_id)
+            if prev_vel is not None:
+                acceleration = (velocity - prev_vel) / real_dt
+            self._prev_velocities[track_id] = velocity
 
         self._prev_positions[track_id] = position
-        self._prev_velocities[track_id] = velocity
         self._prev_frame_indices[track_id] = frame_idx
 
         return DerivedSignal(
@@ -112,14 +104,17 @@ class SignalDerivator:
     def proximity_pairs(
         self,
         track_frame: TrackFrame,
-        transformer: CourtCoordinateTransformer,
+        court_positions: Mapping[int, CourtPoint],
         max_distance_m: float = 4.0,
     ) -> list[ProximityPair]:
-        """Return all pairs of confirmed players within max_distance_m."""
-        players = track_frame.confirmed_players()
+        """Return all pairs of confirmed players within max_distance_m.
+
+        *court_positions* are the court points already projected for this frame (by track id).
+        """
+        players = [s for s in track_frame.confirmed_players() if s.track_id in court_positions]
         if len(players) < 2:
             return []
-        court_positions = {snap.track_id: transformer.track_to_court(snap) for snap in players}
+        court_positions = {s.track_id: court_positions[s.track_id] for s in players}
         pairs: list[ProximityPair] = []
         ids = list(court_positions.keys())
         for i in range(len(ids)):

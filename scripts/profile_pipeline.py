@@ -59,7 +59,7 @@ def _targets() -> list[Target]:
         Target(PlayerDetector, "load", MODEL_LOAD_STAGE),
         Target(PlayerDetector, "detect", "detección (modelo)"),
         Target(MultiObjectTracker, "update", "seguimiento"),
-        Target(CourtCoordinateTransformer, "track_to_court", "pista (homografía)"),
+        Target(CourtCoordinateTransformer, "tracks_to_court", "pista (homografía)"),
         Target(SignalDerivator, "update", "señales"),
         Target(TrackExporter, "export_json", "exportación"),
         Target(TrackExporter, "export_csv", "exportación"),
