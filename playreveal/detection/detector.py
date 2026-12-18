@@ -30,6 +30,7 @@ from playreveal.detection.models import (
     DetectionClass,
 )
 from playreveal.ingestion.preprocessor import ProcessedFrame
+from playreveal.offline import disable_ultralytics_telemetry, enforce_offline
 
 if TYPE_CHECKING:
     pass  # ultralytics imported lazily
@@ -91,8 +92,10 @@ class PlayerDetector:
         self._ball_class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
 
     def _load_model(self) -> object:
+        enforce_offline()
         from ultralytics import YOLO  # type: ignore[attr-defined]
 
+        disable_ultralytics_telemetry()
         model = YOLO(str(self._model_path))
         model.to(self._device)
 
@@ -110,8 +113,10 @@ class PlayerDetector:
         return model
 
     def _load_ball_model(self) -> object:
+        enforce_offline()
         from ultralytics import YOLO  # type: ignore[attr-defined]
 
+        disable_ultralytics_telemetry()
         model = YOLO(str(self._ball_model_path))
         model.to(self._device)
         if hasattr(model, "names") and model.names:

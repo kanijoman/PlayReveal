@@ -6,7 +6,8 @@ is done externally (by the user via the UI).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -23,9 +24,13 @@ from playreveal.identification.models import (
     PlayerColorSample,
     TeamClusterResult,
 )
+from playreveal.offline import enforce_offline
 
 if TYPE_CHECKING:
     from playreveal.db.models import TeamLabel
+
+
+logger = logging.getLogger(__name__)
 
 
 class InsufficientSamplesError(ValueError):
@@ -102,7 +107,6 @@ class TeamClusterer:
                 "Install it with: pip install transformers"
             )
 
-        model_id = "patrickjohncyh/fashion-clip"
         prompts = [
             "basketball player wearing a colorful team jersey",
             "basketball player wearing a different color jersey",
@@ -121,8 +125,7 @@ class TeamClusterer:
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         image = Image.fromarray(rgb)
 
-        processor = CLIPProcessor.from_pretrained(model_id)
-        model = CLIPModel.from_pretrained(model_id)
+        processor, model = _load_clip()
 
         inputs = processor(text=prompts, images=image, return_tensors="pt", padding=True)
         with torch.no_grad():
@@ -131,3 +134,53 @@ class TeamClusterer:
         probs = outputs.logits_per_image.softmax(dim=1)[0].tolist()
         best_idx = int(max(range(len(probs)), key=lambda i: probs[i]))
         return label_order[best_idx], float(probs[best_idx])
+
+
+_CLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
+_clip_cache: tuple[Any, Any] | None = None
+_clip_error: str | None = None
+_clip_warned = False
+
+
+def reset_clip_cache() -> None:
+    """Forget the loaded CLIP model and any recorded load failure (tests, model swaps)."""
+    global _clip_cache, _clip_error, _clip_warned  # noqa: PLW0603
+    _clip_cache, _clip_error, _clip_warned = None, None, False
+
+
+def _load_clip() -> tuple[Any, Any]:
+    """fashion-CLIP processor and model, loaded once per process from the local cache only.
+
+    A failed load is remembered: it is not retried (each retry costs seconds and, online, Hub
+    traffic) until reset_clip_cache().
+    """
+    global _clip_cache, _clip_error  # noqa: PLW0603
+    if _clip_cache is not None:
+        return _clip_cache
+    if _clip_error is not None:
+        raise RuntimeError(_clip_error)
+    if CLIPModel is None or CLIPProcessor is None:  # pragma: no cover
+        _clip_error = "transformers is required for the team label suggestion (pip install transformers)"
+        raise RuntimeError(_clip_error)
+    try:
+        enforce_offline()
+        _clip_cache = (
+            CLIPProcessor.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
+            CLIPModel.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
+        )
+    except Exception as exc:  # noqa: BLE001 - any load failure means no suggestion
+        _clip_error = f"{type(exc).__name__}: {exc}"
+        raise RuntimeError(_clip_error) from exc
+    return _clip_cache
+
+
+def suggest_label_safe(color: JerseyColor) -> tuple[TeamLabel, float] | None:
+    """TeamClusterer.suggest_label, or None when the model is unavailable (warned once per process)."""
+    global _clip_warned  # noqa: PLW0603
+    try:
+        return TeamClusterer.suggest_label(color)
+    except Exception as exc:  # noqa: BLE001 - the suggestion is optional
+        if not _clip_warned:
+            _clip_warned = True
+            logger.warning("Team label suggestion unavailable (fashion-CLIP not loadable): %s", exc)
+        return None
