@@ -58,4 +58,4 @@ Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 - Fallo de CI ajeno al código: `gh run rerun --failed`.
 
 ## Hook antes del PR
-`python scripts/pre_pr.py --hook` lee la llamada de herramienta por stdin y solo actúa ante `gh pr create` (sale con 2 para detenerla). Para activarlo, el usuario añade en `.claude/settings.json` un hook `PreToolUse` sobre `Bash` con el comando `.venv\Scripts\python.exe scripts/pre_pr.py --hook`.
+`python scripts/pre_pr.py --hook` lee la llamada de herramienta por stdin y solo actúa ante `gh pr create` (también `gh pr new` y `gh.exe`; sale con 2 para detenerla). El repo no trae la configuración del hook: para activarlo, el usuario añade en `.claude/settings.json` un hook `PreToolUse` con `"matcher": "Bash|PowerShell"` (aquí los comandos van por las dos herramientas) y el comando `.venv\Scripts\python.exe scripts/pre_pr.py --hook`.

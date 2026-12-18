@@ -43,7 +43,7 @@ Planificar los tests de una feature por estas esquinas, no por «camino feliz + 
 Sin tests de constantes o defaults sueltos (una tabla `parametrize`); texto exacto solo en mensajes críticos de error de la API.
 
 ## Prueba de rojo
-`python scripts/red_proof.py [--base origin/main]` copia los tests nuevos o modificados de la rama (pytest en `tests/`, vitest en `frontend/src`) sobre un worktree temporal de la base y comprueba que al menos uno falla. Compara **commits** (commitea antes). Un cambio solo de documentación no la necesita. El CI la repite como job informativo; `pre_pr.py` avisa si no hay rojo.
+`.venv\Scripts\python.exe scripts/red_proof.py [--base origin/main] [--strict]` (el pytest de la base corre con el intérprete del `.venv`, que tiene las dependencias; con otro Python un test que ya pasa daba «RED» por un `cv2` ausente) copia los tests nuevos o modificados de la rama (pytest en `tests/`, vitest en `frontend/src`) sobre un worktree temporal de la base y comprueba que al menos uno falla. Solo cuenta como rojo un test que falla o un fichero cambiado que no se puede importar porque la base no tiene la funcionalidad; un `conftest.py` que no carga, una dependencia de terceros ausente, un fallo interno de pytest o todos los tests saltados dan «SIN EJECUTAR» con el motivo (#135). Los ficheros de test renombrados también se miran. Compara **commits** (commitea antes). Un cambio solo de documentación no la necesita. El CI la repite como job informativo; `pre_pr.py` avisa si no hay rojo según el código de salida de `red_proof.py --strict`, y también si el propio script falla.
 
 ## CI
 `.github/workflows/ci.yml` en cada PR y push a `main`, con `concurrency` (un push nuevo cancela el anterior):
