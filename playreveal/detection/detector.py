@@ -51,11 +51,13 @@ class ModelLoadError(RuntimeError):
         self.path = path
 
 
-def _valid_box(x1: float, y1: float, x2: float, y2: float, frame: ProcessedFrame) -> BoundingBox | None:
-    """Box scaled back to the original frame, or None when degenerate (a bad box costs only itself)."""
+def _valid_box(
+    x1: float, y1: float, x2: float, y2: float, scale: tuple[float, float] = (1.0, 1.0)
+) -> BoundingBox | None:
+    """Box scaled by *scale*, or None when degenerate (a bad box costs only itself)."""
     if x2 <= x1 or y2 <= y1:
         return None
-    return BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(frame.scale_x, frame.scale_y)
+    return BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(*scale)
 
 
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
@@ -80,7 +82,9 @@ class PlayerDetector:
         confidence_threshold: float = 0.45,
         device: str = "cpu",
         ball_model_path: Path | None = None,
+        imgsz: int = 640,
     ) -> None:
+        self._imgsz = imgsz
         self._model_path = model_path
         self._confidence_threshold = confidence_threshold
         self._device = device
@@ -179,7 +183,7 @@ class PlayerDetector:
                     continue
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
                 conf = float(box.conf[0])
-                bbox = _valid_box(x1, y1, x2, y2, frame)
+                bbox = _valid_box(x1, y1, x2, y2)  # predicted on the original frame: already in its pixels
                 if bbox is None:
                     continue
                 detections.append(
@@ -194,9 +198,12 @@ class PlayerDetector:
         return detections
 
     def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
+        # The original frame: the model's own letterbox resizes it keeping the aspect ratio and the
+        # boxes come back in original pixels (a resize to 1280x720 first squashed non-16:9 video).
         primary_results = self.model.predict(  # type: ignore[attr-defined]
-            frame.bgr_resized,
+            frame.source_frame.bgr,
             conf=self._confidence_threshold,
+            imgsz=self._imgsz,
             verbose=False,
         )
         detections = self._extract_detections(primary_results, frame, self._class_map)
@@ -205,8 +212,9 @@ class PlayerDetector:
             if self._ball_model is None:
                 self._ball_model = self._load_ball_model()
             ball_results = self._ball_model.predict(  # type: ignore[attr-defined]
-                frame.bgr_resized,
+                frame.source_frame.bgr,
                 conf=self._confidence_threshold,
+                imgsz=self._imgsz,
                 verbose=False,
             )
             ball_detections = self._extract_detections(
@@ -298,7 +306,9 @@ class RoboflowPlayerDetector:
             # Roboflow returns center-based bbox
             cx, cy = pred["x"], pred["y"]
             w, h = pred["width"], pred["height"]
-            bbox = _valid_box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, frame)
+            bbox = _valid_box(
+                cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, (frame.scale_x, frame.scale_y)
+            )
             if bbox is None:
                 continue
             detections.append(

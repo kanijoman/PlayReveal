@@ -14,6 +14,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 **Detección** (`playreveal/detection/detector.py`)
 - YOLOv8 (Ultralytics) con carga perezosa: modelo principal (`PLAYREVEAL_MODEL_PATH`, COCO por defecto) y modelo de balón opcional (`PLAYREVEAL_BALL_MODEL_PATH`), del que solo se toman las detecciones `BALL`.
 - Mapeo de clases por nombre (`player`/`person`/`referee` → `PLAYER`; `ball` → `BALL`); fallback COCO 0/32. Árbitros y jugadores no se distinguen.
+- El detector local recibe el **fotograma original** (`predict(frame, imgsz=detector_imgsz)`, 640 por defecto): el letterbox de Ultralytics conserva la proporción y las cajas vuelven en píxeles originales, sin reescalar. Antes se aplastaba a 1280×720 y luego se volvía a escalar (un clip 1794×944 se deformaba un 6 %, uno vertical ×3; #114). El detector de Roboflow sigue recibiendo el fotograma redimensionado.
 - `confidence_threshold = 0.45`. Los modelos se cargan antes del primer frame (`PlayerDetector.load()`): unos pesos ausentes o corruptos paran el análisis con `ModelLoadError`. Un fallo de inferencia en un frame devuelve un lote vacío (no rompe el pipeline) pero se cuenta (`FailureTally`, primer error con traceback): el pipeline lo anota en `errors` y, por encima de `max_failed_frame_ratio` (0,1) de los fotogramas, el análisis falla en vez de terminar en DONE con una línea temporal vacía. Una caja degenerada (ancho o alto ≤ 0) se descarta sola, no vacía su fotograma (#103).
 - `RoboflowPlayerDetector`: alternativa por API serverless (necesita red y `ROBOFLOW_API_KEY`).
 

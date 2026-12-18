@@ -22,7 +22,6 @@ def _make_processed_frame(
     vf = VideoFrame(index=frame_idx, timestamp_ms=ts_ms, bgr=bgr)
     return ProcessedFrame(
         source_frame=vf,
-        bgr_resized=bgr,
         scale_x=1.0,
         scale_y=1.0,
     )

@@ -428,6 +428,7 @@ class Phase1Pipeline:
                 confidence_threshold=cfg.confidence_threshold,
                 device=cfg.device,
                 ball_model_path=cfg.ball_model_path,
+                imgsz=cfg.detector_imgsz,
             )
         detector.load()  # fail fast on missing weights, before reading any frame
         tracker = MultiObjectTracker(

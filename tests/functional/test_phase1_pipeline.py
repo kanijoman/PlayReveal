@@ -376,3 +376,19 @@ class TestQualityWarningRegression:
             result = Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
         assert result.success is True
         assert any("calidad" in e.lower() for e in result.errors), result.errors
+
+
+class TestDetectorInputSizeFromConfig:
+    def test_imgsz_comes_from_phase1_config_and_frames_are_original(self, sample_config, tmp_path) -> None:
+        mock_result = MagicMock()
+        mock_result.boxes = None
+        model = MagicMock()
+        model.predict.return_value = [mock_result]
+        model.names = {0: "person", 32: "sports ball"}
+        cfg = sample_config.model_copy(update={"detector_imgsz": 960})
+        with patch("ultralytics.YOLO", return_value=model):
+            result = Phase1Pipeline(config=cfg).run(_make_video_file(tmp_path))
+        assert result.success is True
+        args, kwargs = model.predict.call_args
+        assert kwargs["imgsz"] == 960
+        assert args[0].shape == (720, 1280, 3)  # the video's own size, not a resize

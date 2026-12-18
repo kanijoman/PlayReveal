@@ -28,8 +28,8 @@ def _make_mock_cap(n_frames: int = 30, source_fps: float = 30.0) -> MagicMock:
     }.get(int(prop), 0.0)
 
     frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
-    reads = [(True, frame_bgr)] * n_frames + [(False, None)]
-    cap.read.side_effect = reads
+    cap.grab.side_effect = [True] * n_frames + [False]
+    cap.retrieve.return_value = (True, frame_bgr)
     return cap
 
 
