@@ -39,6 +39,9 @@ const es = {
   selectFileFirst: 'Selecciona un archivo primero.',
   enterName: 'Introduce un nombre de partido.',
   uploading: 'Subiendo…',
+  elapsed: 'transcurrido',
+  remaining: 'restante',
+  checkingVideo: 'Comprobando el vídeo en el servidor…',
   upload: 'Subir',
 
   // ── Team names ──────────────────────────────────────────────────────────
@@ -184,6 +187,9 @@ const en: typeof es = {
   selectFileFirst: 'Select a video file first.',
   enterName: 'Enter a game name.',
   uploading: 'Uploading…',
+  elapsed: 'elapsed',
+  remaining: 'remaining',
+  checkingVideo: 'Checking the video on the server…',
   upload: 'Upload',
 
   teamAName: 'Team A Name',

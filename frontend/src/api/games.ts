@@ -1,4 +1,5 @@
 import api from './client';
+import type { UploadProgress } from '../lib/uploadProgress';
 import type {
   GameResponse,
   GameDetailResponse,
@@ -32,6 +33,7 @@ export async function createGame(
   analyzedTeam: TeamScope,
   teamAName?: string,
   teamBName?: string,
+  onProgress?: (p: UploadProgress) => void,
 ): Promise<GameResponse> {
   const form = new FormData();
   form.append('video', file);
@@ -41,6 +43,9 @@ export async function createGame(
   if (teamBName) form.append('team_b_name', teamBName);
   const res = await api.post<GameResponse>('/games', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    // A whole match takes minutes to upload: no 30 s timeout, and the progress is shown.
+    timeout: 0,
+    onUploadProgress: (e) => onProgress?.({ loaded: e.loaded, total: e.total ?? 0 }),
   });
   return res.data;
 }

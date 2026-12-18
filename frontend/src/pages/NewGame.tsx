@@ -1,9 +1,28 @@
 import { useState, useRef } from 'react';
+import { describeUpload, formatSeconds, type UploadProgress } from '../lib/uploadProgress';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { createGame } from '../api/games';
 import type { TeamScope } from '../api/types';
 import { useT } from '../i18n';
+
+function UploadBar({ progress, startedMs }: { progress: UploadProgress; startedMs: number }) {
+  const t = useT();
+  const d = describeUpload(progress.loaded, progress.total, startedMs, Date.now());
+  const mb = (b: number) => (b / 1024 ** 2).toFixed(0);
+  return (
+    <div className="space-y-1">
+      <div className="w-full bg-gray-700 rounded-full h-2.5">
+        <div className="bg-blue-500 h-2.5 rounded-full transition-all duration-300" style={{ width: `${d.pct}%` }} />
+      </div>
+      <p className="text-xs text-gray-400">
+        {mb(progress.loaded)} / {mb(progress.total)} MB · {d.pct}% · {t.elapsed} {formatSeconds(d.elapsedS)}
+        {d.remainingS !== null && d.pct < 100 && ` · ${t.remaining} ${formatSeconds(d.remainingS)}`}
+      </p>
+      {d.pct >= 100 && <p className="text-xs text-blue-300">{t.checkingVideo}</p>}
+    </div>
+  );
+}
 
 export default function NewGame() {
   const t = useT();
@@ -14,12 +33,17 @@ export default function NewGame() {
   const [teamAName, setTeamAName] = useState('');
   const [teamBName, setTeamBName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const startedMs = useRef(0);
 
   const { mutate, isPending } = useMutation({
     mutationFn: (vars: { file: File; name: string; team: TeamScope; teamAName: string; teamBName: string }) =>
-      createGame(vars.file, vars.name, vars.team, vars.teamAName || undefined, vars.teamBName || undefined),
+      createGame(vars.file, vars.name, vars.team, vars.teamAName || undefined, vars.teamBName || undefined, setProgress),
     onSuccess: (game) => navigate(`/games/${game.id}`),
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      setProgress(null);
+      setError(err.message);
+    },
   });
 
   function handleSubmit(e: React.FormEvent) {
@@ -28,6 +52,8 @@ export default function NewGame() {
     if (!file) return setError(t.selectFileFirst);
     if (!name.trim()) return setError(t.enterName);
     setError(null);
+    setProgress(null);
+    startedMs.current = Date.now();
     mutate({ file, name: name.trim(), team, teamAName: teamAName.trim(), teamBName: teamBName.trim() });
   }
 
@@ -94,6 +120,8 @@ export default function NewGame() {
         </div>
 
         {error && <p className="text-red-400 text-sm">{error}</p>}
+
+        {isPending && progress && <UploadBar progress={progress} startedMs={startedMs.current} />}
 
         <div className="flex gap-3 pt-2">
           <button

@@ -37,7 +37,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son síncronos salvo la subida de vídeo.
 | Router | Prefijo | Endpoints |
 |---|---|---|
-| `games` | `/games` | `POST` (multipart: vídeo + nombre + equipo analizado + nombres), `GET`, `GET /{id}`, `DELETE /{id}` |
+| `games` | `/games` | `POST` (multipart: vídeo + nombre + equipo analizado + nombres; `def`, no bloquea el bucle; el fichero debe abrirse como vídeo o 422, y si falla algo —413 incluido— no queda la carpeta de la partida), `GET`, `GET /{id}`, `DELETE /{id}` |
 | `calibration` | `/games/{id}/calibration` | `GET /frames` (candidatos), `GET /frame`, `POST /control-points` (homografía + error de reproyección + vista cenital), `DELETE`, `POST /apply-profile/{profile_id}` |
 | `calibration_profiles` | `/calibration-profiles` | `GET`, `POST`, `DELETE /{id}` (perfiles de calibración reutilizables por pabellón) |
 | `teams` | `/games/{id}/teams` | `POST /extract` (202, `BackgroundTasks`), `POST /extract-cancel`, `GET /extract-status` (`IDLE|RUNNING|DONE|ERROR|CANCELLED` + `extraction_error`), `GET` (clusters + sugerencia), `POST /assign` |
