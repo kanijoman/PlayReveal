@@ -56,3 +56,29 @@ class TestMatchingThresholdSemantics:
         """A cost threshold below 0.5 rejects any pair under 0.5 confidence: it must stay permissive."""
         assert Phase1Config().tracker_matching_threshold >= 0.7
 
+
+class TestBallStaysOutOfTheTracker:
+    def test_ball_detections_never_become_tracks_regression(self) -> None:
+        """#97: ByteTrack made BALL tracks that the pipeline stored next to its own ball (id -1).
+
+        Symptom: two BALL records per frame (the ByteTrack id plus -1). The ball is not a tracked
+        object: the pipeline injects the best ball detection itself, so the tracker only emits people.
+        """
+        tracker = MultiObjectTracker(TrackerConfig())
+        for i in range(N_FRAMES):
+            player = _still_player(0.9, i).detections[0]
+            ball = player.model_copy(update={
+                "detection_class": DetectionClass.BALL,
+                "bbox": BoundingBox(x_min=400.0, y_min=300.0, x_max=424.0, y_max=324.0),
+            })
+            batch = DetectionBatch(detections=[player, ball], frame_idx=i, timestamp_ms=i * 40.0)
+            snapshots = tracker.update(batch).snapshots
+            assert [s.detection_class for s in snapshots] == [DetectionClass.PLAYER]
+
+    def test_batch_of_only_a_ball_still_advances_the_tracker(self) -> None:
+        """A frame with only a ball is an empty frame for the tracker, not a skipped one."""
+        tracker = MultiObjectTracker(TrackerConfig())
+        tracker.update(_still_player(0.9, 0))
+        ball = _still_player(0.9, 1).detections[0].model_copy(update={"detection_class": DetectionClass.BALL})
+        batch = DetectionBatch(detections=[ball], frame_idx=1, timestamp_ms=40.0)
+        assert tracker.update(batch).snapshots == []

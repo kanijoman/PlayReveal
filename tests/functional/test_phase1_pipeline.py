@@ -238,3 +238,49 @@ class TestBallDetectionBypassesTracker:
             "Expected ≥1 BALL record in timeline but found 0. "
             "Ball detections are being dropped (likely by tracker min_hits threshold)."
         )
+
+
+class TestSingleBallRecordPerFrame:
+    """Regression #97: the ball reached the timeline twice per frame.
+
+    Symptom: with a steady ball, 2 BALL records per frame (the ByteTrack id and -1), a sure
+    false positive in the bench ball metrics. Fix: the tracker ignores BALL; only the injected
+    best detection (track_id -1) is stored.
+    """
+
+    def test_steady_ball_gives_exactly_one_record_per_frame(self, sample_config, tmp_path) -> None:
+        import json
+
+        import numpy as np
+
+        video_path = _make_video_file(tmp_path)
+
+        def _box(xyxy: list[float], conf: float, cls: float) -> MagicMock:
+            box = MagicMock()
+            box.xyxy = np.array([xyxy], dtype=np.float32)
+            box.conf = np.array([conf], dtype=np.float32)
+            box.cls = np.array([cls], dtype=np.float32)
+            return box
+
+        def predict(*args, **kwargs):
+            result = MagicMock()
+            boxes = [_box([100, 100, 160, 250], 0.9, 0), _box([600, 300, 630, 330], 0.9, 32)]
+            result.boxes = MagicMock()
+            result.boxes.__iter__ = MagicMock(return_value=iter(boxes))
+            result.boxes.__len__ = MagicMock(return_value=2)
+            return [result]
+
+        mock_model = MagicMock()
+        mock_model.predict.side_effect = predict
+        mock_model.names = {0: "person", 32: "sports ball"}
+
+        with patch("ultralytics.YOLO", return_value=mock_model):
+            result = Phase1Pipeline(config=sample_config).run(video_path)
+
+        assert result.success is True
+        records = json.loads(result.timeline_path.read_text())["records"]
+        ball = [r for r in records if r["detection_class"] == "BALL"]
+        frames = [r["frame_idx"] for r in ball]
+        assert len(ball) >= 2
+        assert len(frames) == len(set(frames)), "more than one BALL record in a frame"
+        assert {r["track_id"] for r in ball} == {-1}

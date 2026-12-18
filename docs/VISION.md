@@ -22,7 +22,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - Medido en LF2 (157 frames, 10/04/2026): cambios de ID 191 → 45 tras el ajuste.
 
 **Balón** (`playreveal/pipeline/phase1.py`)
-- No pasa por el tracker: por frame se inyecta la detección `BALL` de mayor confianza con `track_id = -1`.
+- No pasa por el tracker (`MultiObjectTracker` descarta las detecciones `BALL`): por frame se inyecta la de mayor confianza con `track_id = -1`, un único registro `BALL` por fotograma (#97).
 - `interpolate_ball_positions`: interpolación lineal en coordenadas de cancha entre detecciones si el hueco es ≤ 60 frames y la velocidad implícita ≤ 20 m/s.
 - El modelo de balón anterior (`basketball_ball.pt`, YOLOv8n, 50 épocas, mAP50 = 0,993, visibilidad 89,7 %) no está en esta máquina; su mAP sugiere fuga entre train y val.
 

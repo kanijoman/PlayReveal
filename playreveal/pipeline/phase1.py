@@ -257,9 +257,8 @@ class Phase1Pipeline:
                     )
                 )
 
-            # BALL detections bypass the tracker (ByteTrack's min_hits requirement
-            # drops single-frame ball detections before they are ever activated).
-            # Inject the highest-confidence ball detection per frame directly.
+            # The tracker ignores BALL (one tiny instance, single-frame hits): inject the
+            # highest-confidence ball detection per frame directly, the only BALL record.
             ball_dets = [
                 d for d in batch.detections
                 if d.detection_class == DetectionClass.BALL

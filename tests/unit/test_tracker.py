@@ -215,7 +215,7 @@ class TestTrackerClassRegistry:
 
         # Second update: same track_id but different class in the raw detection
         with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            f2 = tracker.update(_make_batch([_make_detection(cls=DetectionClass.BALL, frame_idx=1)], frame_idx=1))
+            f2 = tracker.update(_make_batch([_make_detection(cls=DetectionClass.REFEREE, frame_idx=1)], frame_idx=1))
 
         assert f1.snapshots[0].detection_class == DetectionClass.PLAYER
         assert f2.snapshots[0].detection_class == DetectionClass.PLAYER, (

@@ -72,7 +72,9 @@ class MultiObjectTracker:
         )
 
     def _to_sv_detections(self, batch: DetectionBatch) -> sv.Detections:
-        detections = list(batch.detections)
+        # The ball is not a tracked object (one instance, tiny, short hits): the pipeline
+        # injects the best ball detection per frame itself, so it never enters ByteTrack.
+        detections = [d for d in batch.detections if d.detection_class != DetectionClass.BALL]
         if not detections:
             return sv.Detections.empty()
         xyxy = np.array(
