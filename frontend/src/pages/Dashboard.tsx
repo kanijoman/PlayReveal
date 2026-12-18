@@ -7,7 +7,6 @@ import { useT } from '../i18n';
 
 const STATUS_BADGE: Record<string, string> = {
   UPLOADED: 'bg-gray-500',
-  CALIBRATING: 'bg-yellow-500',
   TEAM_ASSIGNMENT: 'bg-blue-500',
   READY: 'bg-green-500',
   ANALYZING: 'bg-purple-500',
@@ -27,7 +26,6 @@ function GameRow({ game }: { game: GameResponse }) {
 
   const statusLabel: Record<string, string> = {
     UPLOADED: t.statusUploaded,
-    CALIBRATING: t.statusCalibrating,
     TEAM_ASSIGNMENT: t.statusTeamAssignment,
     READY: t.statusReady,
     ANALYZING: t.statusAnalyzing,

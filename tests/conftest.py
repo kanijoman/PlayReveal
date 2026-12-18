@@ -266,6 +266,7 @@ def api_client(sample_config: Phase1Config, tmp_path: Path):
     _db_session_module.SessionLocal = _session_factory
 
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    client.session_factory = _session_factory  # type: ignore[attr-defined]  # for the `api` facade
     # The team label suggestion would load fashion-CLIP (580 MB): simulate it at the boundary.
     from playreveal.db.models import TeamLabel
 
@@ -284,6 +285,91 @@ def api_client(sample_config: Phase1Config, tmp_path: Path):
     app.dependency_overrides.pop(db_session, None)
     Base.metadata.drop_all(bind=test_engine)
     test_engine.dispose()
+
+
+def force_game(game_id: str, **fields: object) -> None:
+    """Put an existing game in a given state in the (isolated) test DB, e.g. as if calibrated."""
+    from playreveal.db import session as db_session_module
+    from playreveal.db.models import GameSession
+
+    with db_session_module.SessionLocal() as session:
+        game = session.get(GameSession, game_id)
+        for key, value in fields.items():
+            setattr(game, key, value)
+        session.commit()
+
+
+class ApiFacade:
+    """Synchronous view of the isolated API: requests, and games made straight in the test DB."""
+
+    def __init__(self, client: object, session_factory: object, output_dir: Path) -> None:
+        self._client = client
+        self._factory = session_factory
+        self._output_dir = output_dir
+
+    def request(self, method: str, url: str, **kwargs: object):  # noqa: ANN201
+        import asyncio
+
+        return asyncio.get_event_loop().run_until_complete(
+            self._client.request(method, url, **kwargs)  # type: ignore[attr-defined]
+        )
+
+    def make_game(self, status: str = "UPLOADED", **fields: object) -> str:
+        """A game row in the given status with a video file on disk; returns its id."""
+        import uuid
+
+        from playreveal.db.models import GameSession, GameStatus, TeamScope
+
+        game_id = str(uuid.uuid4())
+        video = self._output_dir / game_id / "video.mp4"
+        video.parent.mkdir(parents=True, exist_ok=True)
+        video.write_bytes(b"\x00" * 64)
+        with self._factory() as session:  # type: ignore[operator]
+            session.add(GameSession(
+                id=game_id, name="game", video_path=str(video), analyzed_team=TeamScope.BOTH,
+                status=GameStatus(status), **fields,
+            ))
+            session.commit()
+        return game_id
+
+    def add_clusters(self, game_id: str, labels: list[str | None]) -> None:
+        import json
+
+        from playreveal.db.models import TeamCluster, TeamLabel
+
+        with self._factory() as session:  # type: ignore[operator]
+            for idx, label in enumerate(labels):
+                session.add(TeamCluster(
+                    game_id=game_id, cluster_index=idx, dominant_color_hsv=json.dumps([10.0 * idx, 100.0, 100.0]),
+                    assigned_label=TeamLabel(label) if label else None, thumbnail_paths="[]",
+                ))
+            session.commit()
+
+    def game(self, game_id: str):  # noqa: ANN201
+        """A fresh copy of the game row (detached, with its clusters loaded)."""
+        from playreveal.db.models import GameSession
+
+        with self._factory() as session:  # type: ignore[operator]
+            game = session.get(GameSession, game_id)
+            if game is not None:
+                _ = (game.clusters, game.control_point_set)
+                session.expunge_all()
+            return game
+
+    def update(self, game_id: str, **fields: object) -> None:
+        from playreveal.db.models import GameSession
+
+        with self._factory() as session:  # type: ignore[operator]
+            game = session.get(GameSession, game_id)
+            for key, value in fields.items():
+                setattr(game, key, value)
+            session.commit()
+
+
+@pytest.fixture()
+def api(api_client, sample_config: Phase1Config) -> ApiFacade:
+    """Sync facade over ``api_client``; its DB is the same isolated per-test SQLite."""
+    return ApiFacade(api_client, api_client.session_factory, sample_config.output_dir)
 
 
 @pytest.fixture(autouse=True)

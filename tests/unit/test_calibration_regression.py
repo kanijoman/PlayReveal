@@ -27,6 +27,7 @@ from playreveal.court.models import (
     CourtPoint,
     HomographyMatrix,
 )
+from tests.conftest import force_game
 
 pytestmark = pytest.mark.regression
 
@@ -380,6 +381,7 @@ class TestGameDetailWithClustersReturns200:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
 
             # Create clusters via the extract endpoint (mock actual video I/O).
             with _patch(
@@ -459,6 +461,7 @@ class TestReExtractReplacesStaleZeroClusters:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
 
             # First extraction produces zeros (simulates the old stale-cluster situation).
             with _patch(
@@ -1473,6 +1476,7 @@ class TestCancelExtraction:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, extraction_status="RUNNING")
 
             resp = await api_client.post(f"/games/{game_id}/teams/extract-cancel")
             assert resp.status_code == 200, (

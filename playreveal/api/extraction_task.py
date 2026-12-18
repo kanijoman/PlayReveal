@@ -1,9 +1,17 @@
-"""Background task of the colour extraction: runs it and publishes the clusters (POST /teams/extract)."""
+"""Background task of the colour extraction: runs it and publishes the clusters (POST /teams/extract).
+
+A run owns the extraction fields of the game while ``game.extraction_run_id`` is its id. Every write
+of the task is guarded by that id: a run that was cancelled and replaced finds it is no longer the
+current one, stops and publishes nothing (two runs never write at once).
+"""
 
 from __future__ import annotations
 
 import json
 import logging
+from typing import Any
+
+from sqlalchemy import delete, update
 
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus, TeamCluster
@@ -17,77 +25,87 @@ from playreveal.pipeline.color_extraction import (
 logger = logging.getLogger(__name__)
 
 
-def run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config) -> None:  # noqa: C901
-    """Background worker: runs detection-based extraction and writes results to DB."""
-    session = SessionLocal()
-    try:
-        game = session.get(GameSession, game_id)
-        if game is None:
-            return
+def _update_if_current(game_id: str, run_id: str, **values: Any) -> bool:
+    """Write *values* on the game only if *run_id* is still the current run. True if it was."""
+    with SessionLocal() as session:
+        done = session.execute(
+            update(GameSession)
+            .where(GameSession.id == game_id, GameSession.extraction_run_id == run_id)
+            .values(**values)
+        )
+        session.commit()
+        return bool(done.rowcount == 1)  # type: ignore[attr-defined]
 
-        game.extraction_status = "RUNNING"
-        game.extraction_progress_pct = 0.0
-        game.extraction_cancel_requested = False  # reset any leftover flag
+
+def _is_cancelled(game_id: str, run_id: str) -> bool:
+    """Asked to stop, replaced by a newer run, or the game is gone."""
+    with SessionLocal() as session:
+        game = session.get(GameSession, game_id)
+        return game is None or game.extraction_run_id != run_id or bool(game.extraction_cancel_requested)
+
+
+def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
+    """Replace the clusters and finish the run in one transaction (nothing if the run is stale).
+
+    Redoing the teams invalidates a finished analysis: the report was computed with the old ones.
+    """
+    with SessionLocal() as session:
+        done = session.execute(
+            update(GameSession)
+            .where(
+                GameSession.id == game_id,
+                GameSession.extraction_run_id == run_id,
+                GameSession.status != GameStatus.ANALYZING,
+            )
+            .values(
+                status=GameStatus.TEAM_ASSIGNMENT,
+                timeline_path=None,
+                quality_report_path=None,
+                analysis_progress_pct=0.0,
+                analysis_current_step="",
+                analysis_errors="[]",
+                extraction_status="DONE",
+                extraction_progress_pct=100.0,
+            )
+        )
+        if done.rowcount != 1:  # type: ignore[attr-defined]
+            session.rollback()
+            return
+        session.execute(delete(TeamCluster).where(TeamCluster.game_id == game_id))
+        session.add_all(
+            TeamCluster(
+                game_id=game_id,
+                cluster_index=idx,
+                dominant_color_hsv=json.dumps(hsv),
+                assigned_label=None,
+                thumbnail_paths="[]",
+            )
+            for idx, hsv in enumerate(centers)
+        )
         session.commit()
 
-        def _progress(pct: float) -> None:
-            with SessionLocal() as _s:
-                _g = _s.get(GameSession, game_id)
-                if _g is not None:
-                    _g.extraction_progress_pct = pct
-                    _s.commit()
 
-        def _cancel_check() -> bool:
-            with SessionLocal() as _s:
-                _g = _s.get(GameSession, game_id)
-                return _g is not None and bool(_g.extraction_cancel_requested)
+def run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config, run_id: str) -> None:
+    """Background worker of run *run_id*: extract the colours and publish them."""
 
+    def progress(pct: float) -> None:
+        _update_if_current(game_id, run_id, extraction_progress_pct=pct)
+
+    try:
         try:
-            centers = extract_colors_with_detection(video_path, cfg, _progress, _cancel_check)
+            centers = extract_colors_with_detection(
+                video_path, cfg, progress, lambda: _is_cancelled(game_id, run_id)
+            )
         except ExtractionCancelledError:
-            logger.info("Color extraction cancelled by user for game %s", game_id)
-            _g2 = session.get(GameSession, game_id)
-            if _g2 is not None:
-                _g2.extraction_status = "CANCELLED"
-                session.commit()
+            logger.info("Color extraction cancelled for game %s (run %s)", game_id, run_id)
+            _update_if_current(game_id, run_id, extraction_status="CANCELLED")
             return
         except ModelLoadError:
-            raise  # the outer handler marks the task as ERROR
+            raise  # the outer handler marks the run as ERROR
         except Exception:
             logger.exception("Detection-based extraction failed for game %s", game_id)
             centers = [[0.0, 0.0, 0.0]] * cfg.n_team_clusters
-
-        # Re-fetch inside same session to write clusters
-        game = session.get(GameSession, game_id)
-        if game is None:
-            return
-
-        for c in list(game.clusters):
-            session.delete(c)
-        session.flush()
-
-        game.status = GameStatus.TEAM_ASSIGNMENT
-        for idx, hsv in enumerate(centers):
-            session.add(
-                TeamCluster(
-                    game_id=game.id,
-                    cluster_index=idx,
-                    dominant_color_hsv=json.dumps(hsv),
-                    assigned_label=None,
-                    thumbnail_paths="[]",
-                )
-            )
-        game.extraction_status = "DONE"
-        game.extraction_progress_pct = 100.0
-        session.commit()
+        _publish(game_id, run_id, centers)
     except Exception:
         logger.exception("Extraction background task crashed for game %s", game_id)
-        try:
-            game = session.get(GameSession, game_id)
-            if game is not None:
-                game.extraction_status = "ERROR"
-                session.commit()
-        except Exception:
-            pass
-    finally:
-        session.close()
+        _update_if_current(game_id, run_id, extraction_status="ERROR")

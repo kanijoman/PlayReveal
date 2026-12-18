@@ -2,7 +2,6 @@
 
 export type GameStatus =
   | 'UPLOADED'
-  | 'CALIBRATING'
   | 'TEAM_ASSIGNMENT'
   | 'READY'
   | 'ANALYZING'

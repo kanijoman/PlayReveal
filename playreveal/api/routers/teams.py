@@ -7,11 +7,13 @@ import logging
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session
 from playreveal.api.extraction_task import run_extraction_background
 from playreveal.api.schemas import AssignTeamsRequest, ExtractionStatusResponse, TeamClusterResponse
+from playreveal.api.transitions import EXTRACTION_RUNNING, Action, claim, start_extraction
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
 from playreveal.utils.serialization import parse_hsv as _parse_hsv
@@ -35,15 +37,14 @@ def extract_team_colors(
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> dict[str, str]:
-    """Kick off detection-based color extraction in background; returns 202."""
+    """Kick off detection-based color extraction in background; returns 202.
+
+    409 unless the game is calibrated and idle, or a previous run was cancelled and has not stopped
+    yet (it is replaced). Redoing the teams of a finished analysis invalidates it.
+    """
     game = _get_game_or_404(game_id, session)
-
-    # Reset extraction state so polling starts fresh
-    game.extraction_status = "RUNNING"
-    game.extraction_progress_pct = 0.0
-    session.commit()
-
-    background_tasks.add_task(run_extraction_background, game_id, game.video_path, cfg)
+    run_id = start_extraction(session, game_id)
+    background_tasks.add_task(run_extraction_background, game_id, game.video_path, cfg, run_id)
     return {"message": "Extraction started"}
 
 
@@ -52,10 +53,16 @@ def cancel_extraction(
     game_id: str,
     session: Session = Depends(db_session),
 ) -> dict[str, str]:
-    """Set extraction_cancel_requested so the background task stops at its next check."""
-    game = _get_game_or_404(game_id, session)
-    game.extraction_cancel_requested = True
+    """Ask the running extraction to stop at its next check (409 if none is running)."""
+    _get_game_or_404(game_id, session)
+    done = session.execute(
+        update(GameSession)
+        .where(GameSession.id == game_id, GameSession.extraction_status == EXTRACTION_RUNNING)
+        .values(extraction_cancel_requested=True)
+    )
     session.commit()
+    if done.rowcount != 1:  # type: ignore[attr-defined]
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No colour extraction is running")
     return {"message": "Cancellation requested"}
 
 
@@ -122,8 +129,11 @@ def assign_teams(
             )
         cluster.assigned_label = assignment.label
 
-    all_assigned = all(c.assigned_label is not None for c in game.clusters)
-    if all_assigned:
-        game.status = GameStatus.READY
+    # all([]) is True: a game without clusters is never ready.
+    all_assigned = bool(game.clusters) and all(c.assigned_label is not None for c in game.clusters)
+    claim(
+        session, game_id, Action.ASSIGN_TEAMS,
+        GameStatus.READY if all_assigned else GameStatus.TEAM_ASSIGNMENT,
+    )
     session.commit()
     return {"message": "Team assignments saved"}

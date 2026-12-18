@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -10,8 +11,11 @@ from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session
 from playreveal.api.schemas import AnalysisStatusResponse
+from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/games/{game_id}/analysis", tags=["analysis"])
 
@@ -61,17 +65,20 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
             except Exception:  # noqa: BLE001
                 homography_matrix = None
 
-        game.status = GameStatus.ANALYZING
-        game.analysis_progress_pct = 0.0
-        game.analysis_current_step = "Starting pipeline"
-        session.commit()
-
+        # The request already moved the game to ANALYZING (see start_analysis).
         pipeline = Phase1Pipeline(cfg)
-        result = pipeline.run(
-            Path(game.video_path),
-            homography_matrix=homography_matrix,
-            progress_cb=_progress_cb,
-        )
+        try:
+            result = pipeline.run(
+                Path(game.video_path),
+                homography_matrix=homography_matrix,
+                progress_cb=_progress_cb,
+            )
+        except Exception as exc:  # noqa: BLE001 - a crash must not leave the game ANALYZING for ever
+            logger.exception("Analysis of game %s crashed", game_id)
+            game.status = GameStatus.FAILED
+            game.analysis_errors = json.dumps([f"{type(exc).__name__}: {exc}"])
+            session.commit()
+            return
 
         if result.success and result.timeline_path is not None:
             game.status = GameStatus.DONE
@@ -95,12 +102,14 @@ def start_analysis(
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> dict[str, str]:
-    game = _get_game_or_404(game_id, session)
-    if game.status != GameStatus.READY:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Game must be in READY status to start analysis (current: {game.status})",
-        )
+    _get_game_or_404(game_id, session)
+    # The claim is the check: from READY (or FAILED, a retry) it moves the game to ANALYZING in
+    # this request, so a second start (another tab) is a 409 instead of a second pipeline.
+    claim(
+        session, game_id, Action.START_ANALYSIS, GameStatus.ANALYZING,
+        analysis_progress_pct=0.0, analysis_current_step="Starting pipeline", analysis_errors="[]",
+    )
+    session.commit()
     background_tasks.add_task(_run_pipeline_task, game_id, cfg)
     return {"message": "Analysis started"}
 

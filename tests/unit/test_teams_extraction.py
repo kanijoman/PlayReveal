@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.conftest import force_game
+
 pytestmark = pytest.mark.unit
 
 
@@ -51,6 +53,7 @@ class TestExtractionMissingWeightsRegression:
                 )
             assert created.status_code == 201, created.text
             game_id = created.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
 
             with patch(
                 "playreveal.api.extraction_task.extract_colors_with_detection",

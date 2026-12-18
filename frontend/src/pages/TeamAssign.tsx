@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtractionStatus } from '../api/games';
 import type { TeamLabel, TeamClusterResponse } from '../api/types';
 import { useT } from '../i18n';
+import { reextractDiscardsAnalysis } from '../lib/gameFlow';
 
 const LABEL_OPTIONS: TeamLabel[] = ['TEAM_A', 'TEAM_B', 'REFEREE', 'OTHER'];
 
@@ -102,6 +103,13 @@ export default function TeamAssign() {
     onError: (err: Error) => setError(err.message),
   });
 
+  // Re-extracting on a READY/DONE game discards its analysis: ask first.
+  const requestExtract = () => {
+    if (game && reextractDiscardsAnalysis(game.status) && !window.confirm(t.confirmReextract)) return;
+    setAssignments({});
+    extract();
+  };
+
   const { mutate: cancel } = useMutation({
     mutationFn: () => cancelExtraction(id!),
     onSuccess: () => setPollingActive(false),
@@ -158,7 +166,7 @@ export default function TeamAssign() {
             </div>
           ) : (
             <button
-              onClick={() => extract()}
+              onClick={requestExtract}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
               {t.extractColors}
@@ -233,7 +241,7 @@ export default function TeamAssign() {
               {assigning ? t.saving : t.saveAssignments}
             </button>
             <button
-              onClick={() => { setAssignments({}); extract(); }}
+              onClick={requestExtract}
               disabled={pollingActive}
               className="bg-blue-700 hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >

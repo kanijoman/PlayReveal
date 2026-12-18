@@ -1,0 +1,160 @@
+"""The state machine of a game: which action is allowed from which status (#99).
+
+Every endpoint that changes the state of a game goes through ``claim`` (or ``start_extraction``):
+the check and the change are one ``UPDATE ... WHERE status IN (...)``, so two requests cannot both
+pass the same check (two tabs pressing "Analyse", a double click on "Extract"). A request that does
+not fit is a 409 with a readable reason. Routers orchestrate, this module decides.
+"""
+
+from __future__ import annotations
+
+import enum
+import json
+import uuid
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from playreveal.db.models import GameSession, GameStatus
+
+RESTART_REASON = "Interrupted by a server restart"
+
+EXTRACTION_RUNNING = "RUNNING"
+
+
+class Action(enum.StrEnum):
+    """What a request wants to do; the value completes "Cannot ... while the game is X"."""
+
+    START_ANALYSIS = "start the analysis"
+    EXTRACT_COLORS = "extract the team colours"
+    ASSIGN_TEAMS = "assign the teams"
+    SET_CALIBRATION = "change the calibration"
+    CLEAR_CALIBRATION = "remove the calibration"
+    DELETE = "delete the game"
+
+
+_S = GameStatus
+
+# Source statuses of each action. A finished analysis (DONE) fixes the calibration and the teams it
+# was computed with: changing either means redoing the analysis, so only redoing the teams (extract)
+# may start from DONE, and it invalidates the analysis (see extraction_task.py).
+ALLOWED_FROM: dict[Action, frozenset[GameStatus]] = {
+    Action.START_ANALYSIS: frozenset({_S.READY, _S.FAILED}),
+    Action.EXTRACT_COLORS: frozenset({_S.TEAM_ASSIGNMENT, _S.READY, _S.DONE, _S.FAILED}),
+    Action.ASSIGN_TEAMS: frozenset({_S.TEAM_ASSIGNMENT, _S.READY}),
+    Action.SET_CALIBRATION: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.FAILED}),
+    Action.CLEAR_CALIBRATION: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.FAILED}),
+    Action.DELETE: frozenset(set(GameStatus) - {_S.ANALYZING}),
+}
+
+# A running colour extraction will replace the clusters: these would act on rows about to vanish.
+_NOT_WHILE_EXTRACTING = frozenset({Action.START_ANALYSIS, Action.ASSIGN_TEAMS, Action.DELETE})
+
+
+def _conflict(session: Session, game_id: str, action: Action) -> HTTPException:
+    """The HTTP error that explains why *action* does not apply to the game now."""
+    session.rollback()
+    game = session.get(GameSession, game_id)
+    if game is None:
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    if game.status in ALLOWED_FROM[action]:  # the status fits: the colour extraction is in the way
+        reason = f"the colour extraction is running (game status: {game.status})"
+    else:
+        reason = f"the game is {game.status}"
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {reason}")
+
+
+def claim(
+    session: Session, game_id: str, action: Action, target: GameStatus | None = None, **values: Any
+) -> None:
+    """Atomically move the game to *target* (and set *values*) if *action* applies to its status.
+
+    Raises 404 if the game does not exist and 409 if the action does not fit. Does not commit:
+    the caller commits together with the rest of its writes (or rolls back).
+    """
+    conditions: list[Any] = [GameSession.id == game_id, GameSession.status.in_(ALLOWED_FROM[action])]
+    if action in _NOT_WHILE_EXTRACTING:
+        conditions.append(GameSession.extraction_status != EXTRACTION_RUNNING)
+    changes: dict[str, Any] = dict(values)
+    if target is not None:
+        changes["status"] = target
+    if not changes:
+        changes["status"] = GameSession.status  # a guarded no-op: the WHERE is the check
+    done = session.execute(update(GameSession).where(*conditions).values(**changes))
+    if done.rowcount != 1:  # type: ignore[attr-defined]
+        raise _conflict(session, game_id, action)
+
+
+def check(game: GameSession, action: Action) -> None:
+    """Early, non-atomic 409 for an *action* that cannot apply: cheap, before the slow work.
+
+    ``claim`` is still what decides, atomically, when the work is done.
+    """
+    if game.status not in ALLOWED_FROM[action]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot {action} while the game is {game.status}",
+        )
+
+
+def start_extraction(session: Session, game_id: str) -> str:
+    """Atomically take over the extraction fields for a new run and return its id.
+
+    Allowed unless a run is going and has not been asked to stop: a run that was cancelled but has
+    not noticed yet is replaced (it sees its id is no longer current, stops and publishes nothing).
+    """
+    run_id = str(uuid.uuid4())
+    done = session.execute(
+        update(GameSession)
+        .where(
+            GameSession.id == game_id,
+            GameSession.status.in_(ALLOWED_FROM[Action.EXTRACT_COLORS]),
+            (GameSession.extraction_status != EXTRACTION_RUNNING) | GameSession.extraction_cancel_requested,
+        )
+        .values(
+            extraction_status=EXTRACTION_RUNNING,
+            extraction_progress_pct=0.0,
+            extraction_cancel_requested=False,
+            extraction_error=None,
+            extraction_run_id=run_id,
+        )
+    )
+    if done.rowcount != 1:  # type: ignore[attr-defined]
+        raise _extraction_conflict(session, game_id)
+    session.commit()
+    return run_id
+
+
+def _extraction_conflict(session: Session, game_id: str) -> HTTPException:
+    session.rollback()
+    game = session.get(GameSession, game_id)
+    if game is None:
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    if game.status in ALLOWED_FROM[Action.EXTRACT_COLORS]:
+        detail = "A colour extraction is already running; cancel it first to start another"
+    else:
+        hint = " (calibrate the court first)" if game.status == GameStatus.UPLOADED else ""
+        detail = f"Cannot {Action.EXTRACT_COLORS} while the game is {game.status}{hint}"
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+def reconcile_interrupted(session: Session) -> int:
+    """Mark as failed the work that died with the previous process; returns how many games changed.
+
+    BackgroundTasks do not survive a restart: a game left in ANALYZING, or with a colour extraction
+    RUNNING, would stay that way forever (and refuse every action meanwhile).
+    """
+    changed = 0
+    for game in session.query(GameSession).filter(GameSession.status == GameStatus.ANALYZING):
+        game.status = GameStatus.FAILED
+        game.analysis_errors = json.dumps([RESTART_REASON])
+        changed += 1
+    for game in session.query(GameSession).filter(GameSession.extraction_status == EXTRACTION_RUNNING):
+        game.extraction_status = "ERROR"
+        game.extraction_error = RESTART_REASON
+        game.extraction_run_id = None
+        changed += 1
+    session.commit()
+    return changed

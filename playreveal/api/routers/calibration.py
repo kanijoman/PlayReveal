@@ -18,6 +18,7 @@ from playreveal.api.schemas import (
     HomographyPreviewResponse,
     SubmitControlPointsRequest,
 )
+from playreveal.api.transitions import Action, check, claim
 from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
 from playreveal.db.models import ControlPointSet, GameSession, GameStatus
@@ -168,6 +169,7 @@ def submit_control_points(
 ) -> HomographyPreviewResponse:
     """Compute homography from user-provided control points and persist result."""
     game = _get_game_or_404(game_id, session)
+    check(game, Action.SET_CALIBRATION)
     control_points = [
         ControlPoint(
             pixel_x=p.pixel_x,
@@ -192,27 +194,43 @@ def submit_control_points(
             detail=f"Homography computation failed: {exc}",
         ) from exc
 
-    # Persist or update ControlPointSet
+    # The preview first: it can fail (unreadable video) and then nothing must have been saved.
+    response = _preview_response(game.video_path, homography.matrix, reprojection_error)
+    _save_calibration(
+        session, game,
+        points_json=json.dumps([p.model_dump() for p in body.points]),
+        matrix_json=json.dumps(homography.matrix.tolist()),
+        reprojection_error=reprojection_error,
+    )
+    return response
+
+
+def _save_calibration(
+    session: Session, game: GameSession, *, points_json: str, matrix_json: str, reprojection_error: float
+) -> None:
+    """Persist the calibration and move the game on, atomically (409 if the game cannot change it now)."""
+    claim(session, game.id, Action.SET_CALIBRATION, GameStatus.TEAM_ASSIGNMENT)
     cps = game.control_point_set
     if cps is None:
-        cps = ControlPointSet(game_id=game_id)
+        cps = ControlPointSet(game_id=game.id)
         session.add(cps)
-    cps.points_json = json.dumps([p.model_dump() for p in body.points])
-    cps.homography_matrix_json = json.dumps(homography.matrix.tolist())
+    cps.points_json = points_json
+    cps.homography_matrix_json = matrix_json
     cps.reprojection_error = reprojection_error
     cps.validated = True
-    game.status = GameStatus.TEAM_ASSIGNMENT
     session.commit()
 
-    # Generate bird's-eye preview
-    frame = _extract_frame(game.video_path)
-    preview_bgr = _build_bird_eye_preview(frame, homography.matrix)
-    import cv2  # lazy — heavy import, avoid at module-load time
-    _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
-    b64 = base64.b64encode(buf.tobytes()).decode()
 
+def _preview_response(
+    video_path: str, homography: np.ndarray, reprojection_error: float
+) -> HomographyPreviewResponse:
+    """The bird's-eye preview of the reference frame under *homography*."""
+    import cv2  # lazy — heavy import, avoid at module-load time
+
+    preview_bgr = _build_bird_eye_preview(_extract_frame(video_path), homography)
+    _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
     return HomographyPreviewResponse(
-        bird_eye_view_base64=b64,
+        bird_eye_view_base64=base64.b64encode(buf.tobytes()).decode(),
         reprojection_error=reprojection_error,
     )
 
@@ -242,11 +260,10 @@ def _build_bird_eye_preview(
 def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> None:
     """Remove the control-point set so the user can recalibrate."""
     game = _get_game_or_404(game_id, session)
-    cps = game.control_point_set
-    if cps is not None:
-        session.delete(cps)
-        game.status = GameStatus.UPLOADED
-        session.commit()
+    claim(session, game_id, Action.CLEAR_CALIBRATION, GameStatus.UPLOADED if game.control_point_set else None)
+    if game.control_point_set is not None:
+        session.delete(game.control_point_set)
+    session.commit()
 
 
 @router.post("/apply-profile/{profile_id}", response_model=HomographyPreviewResponse)
@@ -259,29 +276,17 @@ def apply_calibration_profile(
     from playreveal.db.models import CalibrationProfile  # avoid circular import at module level
 
     game = _get_game_or_404(game_id, session)
+    check(game, Action.SET_CALIBRATION)
     profile = session.get(CalibrationProfile, profile_id)
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
 
-    cps = game.control_point_set
-    if cps is None:
-        cps = ControlPointSet(game_id=game_id)
-        session.add(cps)
-    cps.points_json = profile.points_json
-    cps.homography_matrix_json = profile.homography_matrix_json
-    cps.reprojection_error = profile.reprojection_error
-    cps.validated = True
-    game.status = GameStatus.TEAM_ASSIGNMENT
-    session.commit()
-
     homography = np.array(json.loads(profile.homography_matrix_json), dtype=np.float64)
-    frame = _extract_frame(game.video_path)
-    preview_bgr = _build_bird_eye_preview(frame, homography)
-    import cv2  # lazy — heavy import, avoid at module-load time
-    _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
-    b64 = base64.b64encode(buf.tobytes()).decode()
-
-    return HomographyPreviewResponse(
-        bird_eye_view_base64=b64,
+    response = _preview_response(game.video_path, homography, profile.reprojection_error)
+    _save_calibration(
+        session, game,
+        points_json=profile.points_json,
+        matrix_json=profile.homography_matrix_json,
         reprojection_error=profile.reprojection_error,
     )
+    return response

@@ -1,6 +1,8 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { getGame } from '../api/games';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { getGame, startAnalysis } from '../api/games';
+import { canRetryAnalysis } from '../lib/gameFlow';
 import type { GameStatus } from '../api/types';
 import { useT } from '../i18n';
 
@@ -8,6 +10,8 @@ export default function GameDetail() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const { data: game, isLoading } = useQuery({
     queryKey: ['games', id],
@@ -16,12 +20,21 @@ export default function GameDetail() {
     refetchInterval: (q) => q.state.data?.status === 'ANALYZING' ? 3000 : false,
   });
 
+  const { mutate: retry, isPending: retrying } = useMutation({
+    mutationFn: () => startAnalysis(id!),
+    onSuccess: () => {
+      setRetryError(null);
+      queryClient.invalidateQueries({ queryKey: ['games'] });
+      navigate(`/games/${id}/analyze`);
+    },
+    onError: (err: Error) => setRetryError(err.message),
+  });
+
   if (!id || isLoading) return <p className="p-6 text-gray-400">{t.loading}</p>;
   if (!game) return <p className="p-6 text-red-400">{t.gameNotFound}</p>;
 
   const NEXT_STEP: Partial<Record<GameStatus, string>> = {
     UPLOADED: 'calibrate',
-    CALIBRATING: 'calibrate',
     TEAM_ASSIGNMENT: 'teams',
     READY: 'analyze',
     ANALYZING: 'analyze',
@@ -30,7 +43,6 @@ export default function GameDetail() {
 
   const STEP_LABEL: Partial<Record<GameStatus, string>> = {
     UPLOADED: t.goCalibrate,
-    CALIBRATING: t.continueCalibrate,
     TEAM_ASSIGNMENT: t.assignTeams,
     READY: t.startAnalysisBtn,
     ANALYZING: t.viewProgress,
@@ -39,7 +51,6 @@ export default function GameDetail() {
 
   const statusLabel: Record<string, string> = {
     UPLOADED: t.statusUploaded,
-    CALIBRATING: t.statusCalibrating,
     TEAM_ASSIGNMENT: t.statusTeamAssignment,
     READY: t.statusReady,
     ANALYZING: t.statusAnalyzing,
@@ -79,8 +90,18 @@ export default function GameDetail() {
         </button>
       )}
 
-      {game.status === 'FAILED' && (
-        <p className="text-red-400">{t.pipelineFailed}</p>
+      {canRetryAnalysis(game.status) && (
+        <div className="space-y-3">
+          <p className="text-red-400">{t.pipelineFailed}</p>
+          <button
+            onClick={() => retry()}
+            disabled={retrying}
+            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
+          >
+            {retrying ? t.retrying : t.retryAnalysis}
+          </button>
+          {retryError && <p className="text-red-400 text-sm">{retryError}</p>}
+        </div>
       )}
     </div>
   );

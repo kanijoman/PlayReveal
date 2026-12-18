@@ -43,6 +43,13 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 | `teams` | `/games/{id}/teams` | `POST /extract` (202, `BackgroundTasks`), `POST /extract-cancel`, `GET /extract-status`, `GET` (clusters + sugerencia), `POST /assign` |
 | `analysis` | `/games/{id}/analysis` | `POST /start` (202, `BackgroundTasks`), `GET /status`, `GET /report`, `GET /quality-report` |
 
+### Máquina de estados de la partida
+`playreveal/api/transitions.py` es la única tabla de movimientos: `Action` → estados desde los que se permite. `UPLOADED → TEAM_ASSIGNMENT` (calibrar) `→ READY` (todos los clusters asignados) `→ ANALYZING → DONE | FAILED`; `FAILED` se reintenta. Cada endpoint que cambia el estado llama a `claim(...)`, un único `UPDATE … WHERE status IN (…)` cuyo `rowcount` decide, de modo que dos peticiones simultáneas no pasan la misma comprobación (404 si no existe, 409 con `detail` legible si el estado no lo permite). Salvo `FAILED`, `ANALYZING` bloquea todo (calibrar, asignar, extraer, borrar) y una extracción en curso bloquea analizar, asignar y borrar.
+- **Extracción de colores**: `start_extraction` genera un `extraction_run_id`; la tarea solo escribe mientras `game.extraction_run_id` sea el suyo (cancelar y relanzar deja a la anterior sin publicar nada). Volver a extraer en `READY`/`DONE` está permitido y **descarta el análisis** (borra `timeline_path`, informe de calidad y campos de análisis, estado `TEAM_ASSIGNMENT`); la web pide confirmación. Los clusters se reemplazan en una transacción y `(game_id, cluster_index)` es único (índice creado por `init_db`, que primero deduplica).
+- **Reinicio del servidor**: el `lifespan` llama a `reconcile_interrupted`: `ANALYZING` huérfano pasa a `FAILED` (`analysis_errors`) y una extracción `RUNNING` a `ERROR` (`extraction_error`).
+- **Calibración**: la vista previa se calcula antes de persistir; si falla, no se guarda nada.
+- No existe el estado `CALIBRATING` (nunca se asignaba).
+
 ## Persistencia
 - **SQLite** `playreveal.db` (ignorado por git); `playreveal/db/session.py:init_db` hace `create_all` y aplica `ALTER TABLE` a mano para columnas añadidas (deuda: Alembic, épica de la fase 2).
 - Tablas (`playreveal/db/models.py`): `game_sessions` (estado, progreso de análisis y de extracción, rutas de salida, nombres de equipo), `team_clusters` (color dominante HSV en JSON, etiqueta, miniaturas), `control_point_sets` (puntos, homografía, error), `calibration_profiles`.

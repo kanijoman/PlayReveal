@@ -13,6 +13,7 @@ from playreveal.detection.detector import PlayerDetector
 from playreveal.identification import team_clusterer as tc
 from playreveal.identification.models import JerseyColor
 from playreveal.offline import enforce_offline
+from tests.conftest import force_game
 
 pytestmark = pytest.mark.unit
 
@@ -160,6 +161,7 @@ class TestSuggestionReachesTheResponse:
                     files={"video": ("clip.mp4", b"\x00" * 64, "video/mp4")},
                 )
             game_id = created.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
             centers = [[10.0, 200.0, 180.0], [60.0, 180.0, 200.0], [120.0, 220.0, 210.0]]
             with patch("playreveal.api.extraction_task.extract_colors_with_detection", return_value=centers):
                 await api_client.post(f"/games/{game_id}/teams/extract")
