@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -19,6 +20,13 @@ from playreveal.detection.models import (
 )
 from playreveal.ingestion.video_reader import VideoFrame
 from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """No test downloads weights or reaches the network (docs/TESTING.md, #108)."""
+    for var in ("YOLO_OFFLINE", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+        os.environ.setdefault(var, "1")
+
 
 # ---------------------------------------------------------------------------
 # Frame / image fixtures
@@ -249,12 +257,31 @@ def api_client(sample_config: Phase1Config, tmp_path: Path):
     _db_session_module.SessionLocal = _session_factory
 
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    # The team label suggestion would load fashion-CLIP (580 MB): simulate it at the boundary.
+    from playreveal.db.models import TeamLabel
+
+    suggestion = patch(
+        "playreveal.identification.team_clusterer.suggest_label_safe",
+        return_value=(TeamLabel.TEAM_A, 0.9),
+    )
+    suggestion.start()
 
     yield client
 
+    suggestion.stop()
     asyncio.get_event_loop().run_until_complete(client.aclose())
     _teams_module.SessionLocal = _orig_session_local_teams
     _db_session_module.SessionLocal = _orig_session_local_global
     app.dependency_overrides.pop(db_session, None)
     Base.metadata.drop_all(bind=test_engine)
     test_engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_clip_cache() -> Generator[None, None, None]:
+    """fashion-CLIP is cached per process: each test starts without it (and without a recorded failure)."""
+    from playreveal.identification.team_clusterer import reset_clip_cache
+
+    reset_clip_cache()
+    yield
+    reset_clip_cache()

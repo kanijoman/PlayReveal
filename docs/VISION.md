@@ -14,6 +14,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 **Detección** (`playreveal/detection/detector.py`)
 - YOLOv8 (Ultralytics) con carga perezosa: modelo principal (`PLAYREVEAL_MODEL_PATH`, COCO por defecto) y modelo de balón opcional (`PLAYREVEAL_BALL_MODEL_PATH`), del que solo se toman las detecciones `BALL`.
 - Mapeo de clases por nombre (`player`/`person`/`referee` → `PLAYER`; `ball` → `BALL`); fallback COCO 0/32. Árbitros y jugadores no se distinguen.
+- El detector local recibe el **fotograma original** (`predict(frame, imgsz=detector_imgsz)`, 640 por defecto): el letterbox de Ultralytics conserva la proporción y las cajas vuelven en píxeles originales, sin reescalar. Antes se aplastaba a 1280×720 y luego se volvía a escalar (un clip 1794×944 se deformaba un 6 %, uno vertical ×3; #114). El detector de Roboflow sigue recibiendo el fotograma redimensionado.
 - `confidence_threshold = 0.45`. Los modelos se cargan antes del primer frame (`PlayerDetector.load()`): unos pesos ausentes o corruptos paran el análisis con `ModelLoadError`. Un fallo de inferencia en un frame devuelve un lote vacío (no rompe el pipeline) pero se cuenta (`FailureTally`, primer error con traceback): el pipeline lo anota en `errors` y, por encima de `max_failed_frame_ratio` (0,1) de los fotogramas, el análisis falla en vez de terminar en DONE con una línea temporal vacía. Una caja degenerada (ancho o alto ≤ 0) se descarta sola, no vacía su fotograma (#103).
 - `RoboflowPlayerDetector`: alternativa por API serverless (necesita red y `ROBOFLOW_API_KEY`).
 
@@ -37,7 +38,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - **Personas en juego** (`playreveal/tracking/play_filter.py`, solo con calibración; `Phase1Config.drop_out_of_play`): por track y en el tiempo, nunca por frame. Un track está en juego mientras una ventana centrada de `PlayFilterConfig.window_s` (3 s) de sus posiciones cae sobre todo dentro de la pista ampliada `margin_m` (2 m); entra por encima de `enter_fraction` (0,6) y sale por debajo de `exit_fraction` (0,3), así un saque de banda o una persecución del balón no lo expulsan y banquillo, mesa y público (fuera de forma sostenida) sí; el balón no se filtra. Pendiente de #70: árbitro frente a entrenador, imágenes publicitarias y cotas 5 + 5 jugadores / `n_referees`.
 
 **Equipos** (`playreveal/identification`)
-- Color dominante HSV de la parte superior de la caja (60 %), KMeans con 3 clusters (dos equipos + árbitros/otros) y asignación manual en la UI.
+- Color dominante HSV de la parte superior de la caja (60 %), KMeans con 3 clusters (dos equipos + árbitros/otros) y asignación manual en la UI. El tono H es circular (el rojo cae a ambos lados de 0/179): la media es circular y el KMeans y `predict_team` usan `(S·cos H, S·sen H, V)`; los centros son los centroides del propio KMeans devueltos a (H, S, V), de modo que `predict_team` coincide con la asignación del ajuste (`identification/hsv.py`, compartido con el muestreo de píxeles de reserva de `teams.py`; #107).
 - Sugerencia de etiqueta con `patrickjohncyh/fashion-clip` (4 prompts); precisión ≥ 80 % sin validar en partidos reales.
 
 **Calidad** (`playreveal/metrics/quality.py`): detecciones por frame, cambios de ID, `ball_visibility_ratio`, ratio de tracks perdidos. Son métricas indirectas: no hay verdad de referencia.

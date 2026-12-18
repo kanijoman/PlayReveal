@@ -138,10 +138,13 @@ class VideoReader:
         self._source_frames_read = self._frames_delivered = 0
         try:
             while True:
-                ok, bgr = cap.read()
-                if not ok:
+                # grab() advances without decoding to BGR: frames the resampling drops are never converted.
+                if not cap.grab():
                     break
                 if source_idx % step == 0:
+                    ok, bgr = cap.retrieve()
+                    if not ok:
+                        break  # decode failure: the frame counts as missing
                     timestamp_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
                     yield VideoFrame(
                         index=output_idx,

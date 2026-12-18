@@ -6,10 +6,11 @@ is done externally (by the user via the UI).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+import threading
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from sklearn.cluster import KMeans
 
 # Module-level names exposed for monkeypatching in tests.
 try:
@@ -18,14 +19,19 @@ except ImportError:  # pragma: no cover
     CLIPModel = None  # type: ignore[assignment,misc]
     CLIPProcessor = None  # type: ignore[assignment,misc]
 
+from playreveal.identification.hsv import cluster_hsv, hsv_features
 from playreveal.identification.models import (
     JerseyColor,
     PlayerColorSample,
     TeamClusterResult,
 )
+from playreveal.offline import enforce_offline
 
 if TYPE_CHECKING:
     from playreveal.db.models import TeamLabel
+
+
+logger = logging.getLogger(__name__)
 
 
 class InsufficientSamplesError(ValueError):
@@ -53,33 +59,26 @@ class TeamClusterer:
                 f"Need at least {min_required} samples for {self._n_clusters} clusters "
                 f"(got {len(samples)})"
             )
-        features = np.array([s.color.as_array() for s in samples], dtype=np.float32)
-        km = KMeans(
-            n_clusters=self._n_clusters,
-            random_state=self._random_state,
-            n_init=3,  # 3 restarts sufficient for k=3 on small HSV datasets
+        hsv = np.array([s.color.as_array() for s in samples], dtype=np.float64)
+        # n_init=3: enough restarts for k=3 on small HSV datasets. Hue-aware (circular) distance.
+        centres, labels, inertia = cluster_hsv(
+            hsv, n_clusters=self._n_clusters, random_state=self._random_state, n_init=3
         )
-        km.fit(features)
         centers = [
-            JerseyColor(
-                h_mean=float(c[0]),
-                s_mean=float(c[1]),
-                v_mean=float(c[2]),
-                h_std=0.0,
-            )
-            for c in km.cluster_centers_
+            JerseyColor(h_mean=float(c[0]), s_mean=float(c[1]), v_mean=float(c[2]), h_std=0.0)
+            for c in centres
         ]
         return TeamClusterResult(
             n_clusters=self._n_clusters,
             cluster_centers=centers,
-            assignments=km.labels_.tolist(),
-            inertia=float(km.inertia_),
+            assignments=labels.tolist(),
+            inertia=inertia,
         )
 
     def predict_team(self, color: JerseyColor, result: TeamClusterResult) -> int:
-        """Return the cluster index of the nearest centroid (Euclidean in HSV)."""
-        vec = np.array(color.as_array(), dtype=np.float32)
-        centers = np.array([c.as_array() for c in result.cluster_centers], dtype=np.float32)
+        """Return the cluster index of the nearest centroid (hue-aware distance, see hsv.py)."""
+        vec = hsv_features(np.array([color.as_array()]))
+        centers = hsv_features(np.array([c.as_array() for c in result.cluster_centers]))
         distances = np.linalg.norm(centers - vec, axis=1)
         return int(np.argmin(distances))
 
@@ -109,7 +108,6 @@ class TeamClusterer:
                 "Install it with: pip install transformers"
             )
 
-        model_id = "patrickjohncyh/fashion-clip"
         prompts = [
             "basketball player wearing a colorful team jersey",
             "basketball player wearing a different color jersey",
@@ -128,8 +126,7 @@ class TeamClusterer:
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         image = Image.fromarray(rgb)
 
-        processor = CLIPProcessor.from_pretrained(model_id)
-        model = CLIPModel.from_pretrained(model_id)
+        processor, model = _load_clip()
 
         inputs = processor(text=prompts, images=image, return_tensors="pt", padding=True)
         with torch.no_grad():
@@ -138,3 +135,61 @@ class TeamClusterer:
         probs = outputs.logits_per_image.softmax(dim=1)[0].tolist()
         best_idx = int(max(range(len(probs)), key=lambda i: probs[i]))
         return label_order[best_idx], float(probs[best_idx])
+
+
+_CLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
+_clip_cache: tuple[Any, Any] | None = None
+_clip_error: str | None = None
+_clip_warned = False
+_clip_lock = threading.Lock()
+
+
+def reset_clip_cache() -> None:
+    """Forget the loaded CLIP model and any recorded load failure (tests, model swaps)."""
+    global _clip_cache, _clip_error, _clip_warned  # noqa: PLW0603
+    _clip_cache, _clip_error, _clip_warned = None, None, False
+
+
+def _load_clip() -> tuple[Any, Any]:
+    """fashion-CLIP processor and model, loaded once per process from the local cache only.
+
+    A failed load is remembered: it is not retried (each retry costs seconds and, online, Hub
+    traffic) until reset_clip_cache().
+    """
+    if _clip_cache is not None:
+        return _clip_cache
+    with _clip_lock:  # sync endpoints run in a thread pool: one load, the rest wait for it
+        return _load_clip_locked()
+
+
+def _load_clip_locked() -> tuple[Any, Any]:
+    global _clip_cache, _clip_error  # noqa: PLW0603
+    if _clip_cache is not None:
+        return _clip_cache
+    if _clip_error is not None:
+        raise RuntimeError(_clip_error)
+    if CLIPModel is None or CLIPProcessor is None:  # pragma: no cover
+        _clip_error = "transformers is required for the team label suggestion (pip install transformers)"
+        raise RuntimeError(_clip_error)
+    try:
+        enforce_offline()
+        _clip_cache = (
+            CLIPProcessor.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
+            CLIPModel.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
+        )
+    except Exception as exc:  # noqa: BLE001 - any load failure means no suggestion
+        _clip_error = f"{type(exc).__name__}: {exc}"
+        raise RuntimeError(_clip_error) from exc
+    return _clip_cache
+
+
+def suggest_label_safe(color: JerseyColor) -> tuple[TeamLabel, float] | None:
+    """TeamClusterer.suggest_label, or None when the model is unavailable (warned once per process)."""
+    global _clip_warned  # noqa: PLW0603
+    try:
+        return TeamClusterer.suggest_label(color)
+    except Exception as exc:  # noqa: BLE001 - the suggestion is optional
+        if not _clip_warned:
+            _clip_warned = True
+            logger.warning("Team label suggestion unavailable (fashion-CLIP not loadable): %s", exc)
+        return None

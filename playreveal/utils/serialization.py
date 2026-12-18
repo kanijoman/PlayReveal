@@ -12,7 +12,7 @@ def parse_hsv(raw: str | None) -> list[float]:
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, list):
-            return [float(v) for v in parsed[:3]]
+            return ([float(v) for v in parsed[:3]] + [0.0, 0.0, 0.0])[:3]
         if isinstance(parsed, dict):
             return [float(parsed.get("h", 0)), float(parsed.get("s", 0)), float(parsed.get("v", 0))]
     except (json.JSONDecodeError, TypeError, ValueError):

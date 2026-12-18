@@ -267,10 +267,9 @@ def _sample_jersey_colors(video_path: str, n_frames: int = 30, n_clusters: int =
         return [[0.0, 0.0, 0.0]] * n_clusters
 
     try:
-        from sklearn.cluster import KMeans
-        km = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
-        km.fit(all_pixels)
-        return [center.tolist() for center in km.cluster_centers_]
+        from playreveal.identification.hsv import cluster_hsv
+        centres, _labels, _inertia = cluster_hsv(all_pixels, n_clusters=n_clusters, n_init=10)
+        return [center.tolist() for center in centres]
     except ImportError:
         logger.warning("sklearn not available, using pure-numpy KMeans fallback")
     except Exception:
@@ -414,16 +413,11 @@ def get_team_clusters(
         urls = [f"/media/{game_id}/thumbnails/{Path(p).name}" for p in thumbnails]
 
         hsv = _parse_hsv(cluster.dominant_color_hsv)
-        suggested_label = None
-        suggestion_confidence = None
-        try:
-            from playreveal.identification.models import JerseyColor  # noqa: PLC0415
-            from playreveal.identification.team_clusterer import TeamClusterer  # noqa: PLC0415
+        from playreveal.identification.models import JerseyColor  # noqa: PLC0415
+        from playreveal.identification.team_clusterer import suggest_label_safe  # noqa: PLC0415
 
-            jersey_color = JerseyColor(h_mean=hsv[0], s_mean=hsv[1], v_mean=hsv[2], h_std=0.0)
-            suggested_label, suggestion_confidence = TeamClusterer.suggest_label(jersey_color)
-        except Exception:
-            logger.debug("CLIP suggest_label unavailable for cluster %d", cluster.cluster_index)
+        suggestion = suggest_label_safe(JerseyColor(h_mean=hsv[0], s_mean=hsv[1], v_mean=hsv[2], h_std=0.0))
+        suggested_label, suggestion_confidence = suggestion if suggestion else (None, None)
 
         result.append(
             TeamClusterResponse(

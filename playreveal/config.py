@@ -70,6 +70,8 @@ class Phase1Config(BaseModel):
     model_path: Path = Path("models/basketball.pt")
     device: str = Field(default_factory=_auto_device)
     confidence_threshold: float = Field(0.45, ge=0.0, le=1.0)
+    # Long side the local detector works at (Ultralytics default 640); frames reach it unresized.
+    detector_imgsz: int = Field(640, gt=0)
 
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
     # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"

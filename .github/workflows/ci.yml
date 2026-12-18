@@ -17,6 +17,11 @@ jobs:
     name: backend
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # No test downloads weights or reaches the network (#108).
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      YOLO_OFFLINE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
