@@ -217,15 +217,19 @@ class TestModelLoadFailsFastRegression:
     """
 
     @pytest.mark.parametrize("error", [FileNotFoundError("missing"), RuntimeError("corrupt")])
-    def test_load_raises_model_load_error_naming_the_path(self, error: Exception) -> None:
+    def test_load_raises_model_load_error_naming_the_path(
+        self, error: Exception, weights_file: Path
+    ) -> None:
+        """The weights exist (a missing file is test_offline.py's case): the constructor fails."""
         from playreveal.detection.detector import ModelLoadError
 
-        detector = PlayerDetector(model_path=Path("models/absent.pt"))
+        detector = PlayerDetector(model_path=weights_file)
         with (
             patch("ultralytics.YOLO", side_effect=error),
-            pytest.raises(ModelLoadError, match="absent.pt"),
+            pytest.raises(ModelLoadError, match="yolov8n.pt") as raised,
         ):
             detector.load()
+        assert raised.value.__cause__ is error
 
     def test_load_raises_when_only_the_ball_model_fails(self, weights_file, ball_weights) -> None:
         from playreveal.detection.detector import ModelLoadError
