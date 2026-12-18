@@ -267,10 +267,9 @@ def _sample_jersey_colors(video_path: str, n_frames: int = 30, n_clusters: int =
         return [[0.0, 0.0, 0.0]] * n_clusters
 
     try:
-        from sklearn.cluster import KMeans
-        km = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
-        km.fit(all_pixels)
-        return [center.tolist() for center in km.cluster_centers_]
+        from playreveal.identification.hsv import cluster_hsv
+        centres, _labels, _inertia = cluster_hsv(all_pixels, n_clusters=n_clusters, n_init=10)
+        return [center.tolist() for center in centres]
     except ImportError:
         logger.warning("sklearn not available, using pure-numpy KMeans fallback")
     except Exception:

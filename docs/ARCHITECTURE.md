@@ -23,7 +23,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 | `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `play_filter.py`, `ball_state.py`, `models.py` |
 | `playreveal/court` | modelo de cancha FIBA (28 × 15 m, origen esquina inferior izquierda), puntos de referencia FIBA con nombre, homografía desde puntos de control, transformación píxel → metros | `models.py`, `landmarks.py`, `homography.py`, `coordinates.py` |
 | `playreveal/signals` | velocidad, aceleración, rumbo, parado; pares por proximidad | `derivator.py` |
-| `playreveal/identification` | color de camiseta (HSV), clustering de equipos (KMeans) y sugerencia de etiqueta con fashion-CLIP | `color_extractor.py`, `team_clusterer.py`, `models.py` |
+| `playreveal/identification` | color de camiseta (HSV), clustering de equipos (KMeans) y sugerencia de etiqueta con fashion-CLIP | `color_extractor.py`, `team_clusterer.py`, `hsv.py` (matemática circular del tono), `models.py` |
 | `playreveal/export` | modelos de salida (`EnrichedTrackRecord`, `GameTimeline`) y exportación JSON/CSV | `models.py`, `track_exporter.py` |
 | `playreveal/metrics` | informe de calidad (detecciones por frame, cambios de ID, visibilidad del balón) | `quality.py` |
 | `playreveal/pipeline` | orquestación de la fase 1, interpolación del balón, filtro de tracks cortos | `phase1.py` |

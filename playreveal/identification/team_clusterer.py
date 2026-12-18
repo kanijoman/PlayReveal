@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-from sklearn.cluster import KMeans
 
 # Module-level names exposed for monkeypatching in tests.
 try:
@@ -18,6 +17,7 @@ except ImportError:  # pragma: no cover
     CLIPModel = None  # type: ignore[assignment,misc]
     CLIPProcessor = None  # type: ignore[assignment,misc]
 
+from playreveal.identification.hsv import cluster_hsv, hsv_features
 from playreveal.identification.models import (
     JerseyColor,
     PlayerColorSample,
@@ -53,33 +53,26 @@ class TeamClusterer:
                 f"Need at least {min_required} samples for {self._n_clusters} clusters "
                 f"(got {len(samples)})"
             )
-        features = np.array([s.color.as_array() for s in samples], dtype=np.float32)
-        km = KMeans(
-            n_clusters=self._n_clusters,
-            random_state=self._random_state,
-            n_init=3,  # 3 restarts sufficient for k=3 on small HSV datasets
+        hsv = np.array([s.color.as_array() for s in samples], dtype=np.float64)
+        # n_init=3: enough restarts for k=3 on small HSV datasets. Hue-aware (circular) distance.
+        centres, labels, inertia = cluster_hsv(
+            hsv, n_clusters=self._n_clusters, random_state=self._random_state, n_init=3
         )
-        km.fit(features)
         centers = [
-            JerseyColor(
-                h_mean=float(c[0]),
-                s_mean=float(c[1]),
-                v_mean=float(c[2]),
-                h_std=0.0,
-            )
-            for c in km.cluster_centers_
+            JerseyColor(h_mean=float(c[0]), s_mean=float(c[1]), v_mean=float(c[2]), h_std=0.0)
+            for c in centres
         ]
         return TeamClusterResult(
             n_clusters=self._n_clusters,
             cluster_centers=centers,
-            assignments=km.labels_.tolist(),
-            inertia=float(km.inertia_),
+            assignments=labels.tolist(),
+            inertia=inertia,
         )
 
     def predict_team(self, color: JerseyColor, result: TeamClusterResult) -> int:
-        """Return the cluster index of the nearest centroid (Euclidean in HSV)."""
-        vec = np.array(color.as_array(), dtype=np.float32)
-        centers = np.array([c.as_array() for c in result.cluster_centers], dtype=np.float32)
+        """Return the cluster index of the nearest centroid (hue-aware distance, see hsv.py)."""
+        vec = hsv_features(np.array([color.as_array()]))
+        centers = hsv_features(np.array([c.as_array() for c in result.cluster_centers]))
         distances = np.linalg.norm(centers - vec, axis=1)
         return int(np.argmin(distances))
 

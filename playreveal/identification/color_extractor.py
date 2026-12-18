@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from playreveal.detection.models import BoundingBox, Detection
+from playreveal.identification.hsv import circular_mean_hue, circular_std_hue
 from playreveal.identification.models import JerseyColor, PlayerColorSample
 from playreveal.ingestion.video_reader import VideoFrame
 
@@ -92,10 +93,10 @@ class JerseyColorExtractor:
         if white_mask.sum() >= max(n * 0.15, 10):
             wp = pixels[white_mask]
             return JerseyColor(
-                h_mean=float(np.median(wp[:, 0])),
+                h_mean=circular_mean_hue(wp[:, 0]),
                 s_mean=float(np.median(wp[:, 1])),
                 v_mean=float(np.median(wp[:, 2])),
-                h_std=float(np.std(wp[:, 0])),
+                h_std=circular_std_hue(wp[:, 0]),
             )
 
         # Priority 2: very-dark pixels → black/dark jersey.
@@ -103,10 +104,10 @@ class JerseyColorExtractor:
         if dark_mask.sum() >= max(n * 0.10, 10):
             dp = pixels[dark_mask]
             return JerseyColor(
-                h_mean=float(np.median(dp[:, 0])),
+                h_mean=circular_mean_hue(dp[:, 0]),
                 s_mean=float(np.median(dp[:, 1])),
                 v_mean=float(np.median(dp[:, 2])),
-                h_std=float(np.std(dp[:, 0])),
+                h_std=circular_std_hue(dp[:, 0]),
             )
 
         # Priority 3: coloured jersey — take the top-50%-by-saturation pixels and
@@ -122,8 +123,8 @@ class JerseyColorExtractor:
 
         weights = top_half[:, 1].astype(np.float64) + 1e-6  # avoid zero-weight
         w_sum = weights.sum()
-        h_mean = float((top_half[:, 0] * weights).sum() / w_sum)
+        h_mean = circular_mean_hue(top_half[:, 0], weights)  # hue is circular: red wraps 179 → 0
         s_mean = float((top_half[:, 1] * weights).sum() / w_sum)
         v_mean = float((top_half[:, 2] * weights).sum() / w_sum)
-        h_std = float(np.std(top_half[:, 0]))
+        h_std = circular_std_hue(top_half[:, 0])
         return JerseyColor(h_mean=h_mean, s_mean=s_mean, v_mean=v_mean, h_std=h_std)
