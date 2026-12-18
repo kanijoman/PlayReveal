@@ -109,11 +109,11 @@ class TestSuggestLabel:
 
         mock_model_instance = mocker.MagicMock(return_value=mock_outputs)
         mocker.patch(
-            "playreveal.identification.team_clusterer.CLIPModel.from_pretrained",
+            "transformers.CLIPModel.from_pretrained",
             return_value=mock_model_instance,
         )
         mocker.patch(
-            "playreveal.identification.team_clusterer.CLIPProcessor.from_pretrained",
+            "transformers.CLIPProcessor.from_pretrained",
             return_value=mocker.MagicMock(),
         )
 
@@ -138,11 +138,11 @@ class TestSuggestLabel:
 
         mock_model_instance = mocker.MagicMock(return_value=mock_outputs)
         mocker.patch(
-            "playreveal.identification.team_clusterer.CLIPModel.from_pretrained",
+            "transformers.CLIPModel.from_pretrained",
             return_value=mock_model_instance,
         )
         mocker.patch(
-            "playreveal.identification.team_clusterer.CLIPProcessor.from_pretrained",
+            "transformers.CLIPProcessor.from_pretrained",
             return_value=mocker.MagicMock(),
         )
 

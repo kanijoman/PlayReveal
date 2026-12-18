@@ -41,7 +41,7 @@ class TestVideoReader:
 
         cap_mock = _make_mock_cap(n_frames=60, source_fps=30.0)
 
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+        with patch("cv2.VideoCapture", return_value=cap_mock):
             reader = VideoReader(path=fake_video, target_fps=5.0)
             frames = list(reader.frames())
 
@@ -53,7 +53,7 @@ class TestVideoReader:
         fake_video.write_bytes(b"dummy")
         cap_mock = _make_mock_cap(n_frames=5, source_fps=25.0)
 
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+        with patch("cv2.VideoCapture", return_value=cap_mock):
             reader = VideoReader(path=fake_video, target_fps=25.0)
             frames = list(reader.frames())
 
@@ -65,7 +65,7 @@ class TestVideoReader:
         fake_video.write_bytes(b"dummy")
         cap_mock = _make_mock_cap(n_frames=30, source_fps=25.0)
 
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+        with patch("cv2.VideoCapture", return_value=cap_mock):
             reader = VideoReader(path=fake_video, target_fps=25.0)
             frames = list(reader.frames())
 
@@ -105,7 +105,7 @@ class TestVideoReaderEffectiveFpsRegression:
         fake_video.write_bytes(b"dummy")
         cap_mock = _make_mock_cap(n_frames=60, source_fps=source_fps)
 
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap_mock):
+        with patch("cv2.VideoCapture", return_value=cap_mock):
             reader = VideoReader(path=fake_video, target_fps=target_fps)
             assert reader.effective_fps == pytest.approx(expected)
 
@@ -117,7 +117,7 @@ class TestVideoReaderEffectiveFpsRegression:
         fake_video.write_bytes(b"dummy")
 
         with patch(
-            "playreveal.ingestion.video_reader.cv2.VideoCapture",
+            "cv2.VideoCapture",
             side_effect=lambda _p: _make_mock_cap(n_frames=n_frames, source_fps=30.0),
         ):
             reader = VideoReader(path=fake_video, target_fps=5.0)

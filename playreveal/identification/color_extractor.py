@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 
-import cv2
 import numpy as np
 
 from playreveal.detection.models import BoundingBox, Detection
@@ -84,6 +83,8 @@ class JerseyColorExtractor:
            return the *most-saturated* centre, which is more likely to be the
            coloured jersey than the less-saturated background.
         """
+        import cv2  # noqa: PLC0415 (lazy)
+
         hsv = cv2.cvtColor(region_bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
         pixels = hsv.reshape(-1, 3)
         n = len(pixels)

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 from playreveal.court.models import ControlPoint, HomographyMatrix
@@ -46,6 +45,8 @@ class CourtHomographyEstimator:
             [[cp.court.x_m, cp.court.y_m] for cp in self._control_points],
             dtype=np.float32,
         )
+        import cv2  # noqa: PLC0415 (lazy)
+
         matrix, _ = cv2.findHomography(src, dst, cv2.RANSAC, 5.0)
         if matrix is None:
             raise ValueError("cv2.findHomography returned None — control points may be collinear")

@@ -65,6 +65,6 @@ class TestMissingFps:
         cap = MagicMock()
         cap.isOpened.return_value = True
         cap.get.return_value = 0.0
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap):
+        with patch("cv2.VideoCapture", return_value=cap):
             with pytest.raises(VideoReadError, match="fps"):
                 _ = VideoReader(video, target_fps=25.0).metadata

@@ -36,7 +36,7 @@ class TestSkippedFramesAreNotDecoded:
         video = tmp_path / "v.mp4"
         video.write_bytes(b"x")
         cap = _cap(n_frames=60, fps=30.0)
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap):
+        with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=5.0)  # step 6
             delivered = list(reader.frames())
         assert len(delivered) == 10
@@ -49,7 +49,7 @@ class TestSkippedFramesAreNotDecoded:
         video.write_bytes(b"x")
         cap = _cap(n_frames=10, fps=25.0)
         cap.retrieve.side_effect = [(True, np.zeros((720, 1280, 3), dtype=np.uint8))] * 4 + [(False, None)]
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap):
+        with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=25.0)
             assert len(list(reader.frames())) == 4
         assert reader.missing_source_frames == 6
@@ -63,7 +63,7 @@ def _frame(width: int, height: int, scale: float = 1.0) -> ProcessedFrame:
 class TestPreprocessorResizesOnDemand:
     def test_process_does_not_resize_until_the_resized_frame_is_asked_for(self) -> None:
         source = VideoFrame(index=0, timestamp_ms=0.0, bgr=np.zeros((944, 1794, 3), dtype=np.uint8))
-        with patch("playreveal.ingestion.preprocessor.cv2.resize", wraps=cv2.resize) as resize:
+        with patch("cv2.resize", wraps=cv2.resize) as resize:
             processed = FramePreprocessor().process(source)
             assert resize.call_count == 0
             assert processed.bgr_resized.shape == (720, 1280, 3)

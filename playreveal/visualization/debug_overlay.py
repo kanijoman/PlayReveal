@@ -5,7 +5,6 @@ Single responsibility: visual annotation. Never mutates the input frame.
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from playreveal.court.coordinates import CourtCoordinateTransformer
@@ -17,7 +16,6 @@ _COLOR_BY_STATE = {
     TrackState.LOST: (100, 100, 100),
 }
 _BALL_COLOR = (0, 128, 255)
-_FONT = cv2.FONT_HERSHEY_SIMPLEX
 _FONT_SCALE = 0.5
 _THICKNESS = 2
 
@@ -71,6 +69,8 @@ class DebugOverlayRenderer:
         y2: float,
         color: tuple[int, int, int],
     ) -> None:
+        import cv2  # noqa: PLC0415 (lazy)
+
         cv2.rectangle(canvas, (int(x1), int(y1)), (int(x2), int(y2)), color, _THICKNESS)
 
     def _draw_label(
@@ -81,4 +81,6 @@ class DebugOverlayRenderer:
         y: int,
         color: tuple[int, int, int],
     ) -> None:
-        cv2.putText(canvas, text, (x, max(y, 10)), _FONT, _FONT_SCALE, color, _THICKNESS)
+        import cv2  # noqa: PLC0415 (lazy)
+
+        cv2.putText(canvas, text, (x, max(y, 10)), cv2.FONT_HERSHEY_SIMPLEX, _FONT_SCALE, color, _THICKNESS)

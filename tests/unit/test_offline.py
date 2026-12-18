@@ -51,6 +51,12 @@ class TestEnforceOffline:
         assert events.enabled is False
 
 
+def _transformers():  # noqa: ANN202
+    import transformers
+
+    return transformers
+
+
 class _Loads:
     """Counts how often the 580 MB fashion-CLIP would be loaded and with which arguments."""
 
@@ -79,8 +85,8 @@ def fake_clip(monkeypatch: pytest.MonkeyPatch) -> _Loads:
         loads.kwargs = kwargs
         return lambda **_inputs: {}
 
-    monkeypatch.setattr(tc.CLIPModel, "from_pretrained", load_model, raising=False)
-    monkeypatch.setattr(tc.CLIPProcessor, "from_pretrained", load_processor, raising=False)
+    monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", load_model, raising=False)
+    monkeypatch.setattr(_transformers().CLIPProcessor, "from_pretrained", load_processor, raising=False)
     tc.reset_clip_cache()
     return loads
 
@@ -94,13 +100,13 @@ class TestClipIsLoadedOnce:
         import threading
         import time
 
-        original = tc.CLIPModel.from_pretrained
+        original = _transformers().CLIPModel.from_pretrained
 
         def slow_model(model_id: str, **kwargs: object):  # noqa: ANN202
             time.sleep(0.05)  # widen the race window
             return original(model_id, **kwargs)
 
-        monkeypatch.setattr(tc.CLIPModel, "from_pretrained", slow_model, raising=False)
+        monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", slow_model, raising=False)
         threads = [threading.Thread(target=tc._load_clip, daemon=True) for _ in range(6)]
         for t in threads:
             t.start()
@@ -126,8 +132,8 @@ class TestClipIsLoadedOnce:
             calls["n"] += 1
             raise OSError("not in the local cache")
 
-        monkeypatch.setattr(tc.CLIPModel, "from_pretrained", boom, raising=False)
-        monkeypatch.setattr(tc.CLIPProcessor, "from_pretrained", boom, raising=False)
+        monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", boom, raising=False)
+        monkeypatch.setattr(_transformers().CLIPProcessor, "from_pretrained", boom, raising=False)
         tc.reset_clip_cache()
         with caplog.at_level(logging.WARNING, logger="playreveal.identification.team_clusterer"):
             results = [tc.suggest_label_safe(_COLOR) for _ in range(3)]
