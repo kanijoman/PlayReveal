@@ -147,6 +147,15 @@ def filter_short_tracks(
     return [r for r in records if r.track_id in keep]
 
 
+def _note_video_shortfall(reader: VideoReader, max_ratio: float, errors: list[str]) -> None:
+    """Warn when the container delivered fewer frames than it announced (truncated or unreadable video)."""
+    if reader.missing_ratio > max_ratio:
+        errors.append(
+            f"Vídeo incompleto o truncado: faltan {reader.missing_source_frames} fotogramas del contenedor "
+            f"({reader.missing_ratio:.0%}); la línea temporal cubre solo los {reader.frames_delivered} procesados"
+        )
+
+
 def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str]) -> bool:
     """Report failed inference frames in *errors*; True when they exceed *max_ratio* (analysis failed)."""
     if not failures.failed:
@@ -334,6 +343,8 @@ class Phase1Pipeline:
                 # Scale detection phase to 5–80%
                 _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
 
+        total_frames = reader.frames_delivered  # what was processed, not what the container announced
+        _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
