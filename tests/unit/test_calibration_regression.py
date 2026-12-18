@@ -761,6 +761,7 @@ class TestHomographyInjectedIntoPipeline:
         Phase1Result must be non-(0,0) for at least one record."""
         from unittest.mock import patch as _patch
 
+        from playreveal.detection.failures import FailureTally
         from playreveal.detection.models import (
             BoundingBox,
             Detection,
@@ -828,6 +829,7 @@ class TestHomographyInjectedIntoPipeline:
             MockVR.return_value.frames.return_value = iter([mock_frame])
             MockFP.return_value.process.return_value = MagicMock(source_frame=mock_frame)
             MockDet.return_value.detect.return_value = mock_batch
+            MockDet.return_value.failures = FailureTally()
             MockTrk.return_value.update.return_value = mock_track_frame
 
             mock_exporter = MagicMock()
@@ -1737,7 +1739,8 @@ class TestCalibrationProfilesCRUD:
 #   into sv.ByteTrack so every pipeline run uses the tuned values by default.
 #   track_activation_threshold: 0.25 → 0.45
 #   tracker_max_age (lost_track_buffer): 30 → 60
-#   tracker_iou_threshold (minimum_matching_threshold): 0.3 → 0.4
+#   tracker_matching_threshold (minimum_matching_threshold): 0.3 → 0.4; reinterpreted as a
+#   cost 1 - IoU*conf with the library default 0.8 in #96.
 # ---------------------------------------------------------------------------
 
 
@@ -1765,13 +1768,11 @@ class TestByteTrackThresholdTuning:
             f"Expected 60, got {Phase1Config().tracker_max_age}"
         )
 
-    def test_minimum_matching_threshold_default_is_40pct(self) -> None:
-        """tracker_iou_threshold (used as minimum_matching_threshold) must default to 0.4."""
+    def test_minimum_matching_threshold_default_is_a_cost(self) -> None:
+        """tracker_matching_threshold is ByteTrack's max cost 1 - IoU*conf (library default 0.8)."""
         from playreveal.config import Phase1Config
 
-        assert Phase1Config().tracker_iou_threshold == 0.4, (
-            f"Expected 0.4, got {Phase1Config().tracker_iou_threshold}"
-        )
+        assert Phase1Config().tracker_matching_threshold == 0.8
 
     def test_tracker_config_has_activation_threshold_field(self) -> None:
         """TrackerConfig must include track_activation_threshold so the value
@@ -1785,20 +1786,12 @@ class TestByteTrackThresholdTuning:
         assert tc.track_activation_threshold == 0.45
 
     def test_bytetrack_instantiated_with_tuned_activation_threshold(self) -> None:
-        """MultiObjectTracker must create sv.ByteTrack with the configured
-        track_activation_threshold, not the hardcoded 0.25."""
-        from unittest.mock import MagicMock, patch
-
+        """The configured activation threshold is the one that opens a track: ByteTrack adds
+        0.1 internally (det_thresh), so MultiObjectTracker hands it the value minus 0.1 (#96)."""
         from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
-        with patch("playreveal.tracking.tracker.sv.ByteTrack") as mock_bt:
-            mock_bt.return_value = MagicMock()
-            MultiObjectTracker(TrackerConfig(track_activation_threshold=0.45))
-            call_kwargs = mock_bt.call_args.kwargs
-            assert call_kwargs.get("track_activation_threshold") == 0.45, (
-                f"sv.ByteTrack was called with {call_kwargs}, expected "
-                "track_activation_threshold=0.45"
-            )
+        tracker = MultiObjectTracker(TrackerConfig(track_activation_threshold=0.45))
+        assert tracker._tracker.det_thresh == pytest.approx(0.45)
 
 
 # ---------------------------------------------------------------------------
@@ -1941,12 +1934,12 @@ class TestBallPositionInterpolation:
             "All interpolated records must have detection_class == BALL"
         )
 
-    def test_ball_visibility_reaches_50pct(self) -> None:
-        """After interpolation VideoQualityAnalyzer must report ball_visibility_ratio >= 0.50.
+    def test_ball_visibility_ignores_interpolated_positions(self) -> None:
+        """Interpolated positions are guesses: ball_visibility_ratio counts detected frames only (#104).
 
         Setup: 100 frames, BALL detected at frames 0 and 50 only (2% visibility).
         Gap = 50 frames; velocity = ~11.2 m / 2 s = 5.6 m/s < 20 m/s limit.
-        Interpolation must fill frames 1–49 (49 synthetic records) → 51/100 = 51%.
+        Interpolation fills frames 1–49, but visibility stays 2/100 (it was 51%).
         """
         from playreveal.config import Phase1Config
         from playreveal.metrics.quality import VideoQualityAnalyzer
@@ -1971,10 +1964,7 @@ class TestBallPositionInterpolation:
             proximity_records=[],
         )
         report = VideoQualityAnalyzer().analyze(enriched_timeline, Phase1Config())
-        assert report.ball_visibility_ratio >= 0.50, (
-            f"ball_visibility_ratio={report.ball_visibility_ratio:.2%} is below 0.50 "
-            "after interpolation with 50-frame gap at 5.6 m/s"
-        )
+        assert report.ball_visibility_ratio == pytest.approx(0.02)
 
     def test_fast_ball_gap_is_skipped(self) -> None:
         """A gap where implied velocity exceeds max_velocity_m_per_s must not be interpolated."""

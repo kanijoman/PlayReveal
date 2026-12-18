@@ -6,10 +6,10 @@ or corrupt weights fail the run with ModelLoadError instead of an empty analysis
 On a per-frame inference failure detect() logs a warning and returns an empty
 batch — the pipeline must continue even with degraded frames.
 
-Class mapping is inferred automatically from the model's `names` dict:
-  Any class name containing "player", "person", or "referee" → PLAYER
-  Any class name containing "ball" or "basketball"            → BALL
-  Everything else                                              → ignored
+Class mapping is inferred from the model's `names` dict with the exact names of
+class_names.CLASS_BY_NAME ("person", "player", "referee" → PLAYER; "ball",
+"sports ball", "basketball" → BALL). Any other name, "baseball bat" included, is
+ignored; a model with no recognised class logs a warning.
 
 Falls back to COCO IDs (0=person, 32=sports ball) for generic models.
 """
@@ -21,6 +21,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from playreveal.detection.class_names import class_for_name
+from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import (
     BoundingBox,
     Detection,
@@ -39,9 +41,6 @@ _COCO_CLASS_MAP: dict[int, DetectionClass] = {
     32: DetectionClass.BALL,    # sports ball
 }
 
-_PLAYER_KEYWORDS = ("player", "person", "referee", "jugador", "arbitro")
-_BALL_KEYWORDS = ("ball", "basketball", "balon", "balón")
-
 
 class ModelLoadError(RuntimeError):
     """Raised when a detection model cannot be loaded (missing or corrupt weights)."""
@@ -51,16 +50,19 @@ class ModelLoadError(RuntimeError):
         self.path = path
 
 
+def _valid_box(x1: float, y1: float, x2: float, y2: float, frame: ProcessedFrame) -> BoundingBox | None:
+    """Box scaled back to the original frame, or None when degenerate (a bad box costs only itself)."""
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(frame.scale_x, frame.scale_y)
+
+
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
-    """Build YOLO class-id → DetectionClass map from model class names."""
-    result: dict[int, DetectionClass] = {}
-    for idx, name in names.items():
-        lower = name.lower()
-        if any(k in lower for k in _PLAYER_KEYWORDS):
-            result[idx] = DetectionClass.PLAYER
-        elif any(k in lower for k in _BALL_KEYWORDS):
-            result[idx] = DetectionClass.BALL
-    return result
+    """Build YOLO class-id → DetectionClass map from model class names (exact names, see class_names)."""
+    mapping = {idx: cls for idx, name in names.items() if (cls := class_for_name(name)) is not None}
+    if names and not mapping:
+        logger.warning("Model has no recognised class (names: %s): every detection will be ignored", sorted(names.values()))
+    return mapping
 
 
 class PlayerDetector:
@@ -84,6 +86,7 @@ class PlayerDetector:
         self._ball_model_path = ball_model_path
         self._model: object | None = None
         self._ball_model: object | None = None
+        self.failures = FailureTally()
         self._class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
         self._ball_class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
 
@@ -134,11 +137,14 @@ class PlayerDetector:
     def detect(self, frame: ProcessedFrame) -> DetectionBatch:
         """Run inference. Returns empty batch on error — never raises."""
         try:
-            return self._run_inference(frame)
-        except Exception:  # noqa: BLE001
+            batch = self._run_inference(frame)
+            self.failures.record(None)
+            return batch
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Inference failed on frame %d — returning empty batch",
                 frame.source_frame.index,
+                exc_info=self.failures.record(exc),
             )
             return DetectionBatch(
                 frame_idx=frame.source_frame.index,
@@ -168,9 +174,9 @@ class PlayerDetector:
                     continue
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
                 conf = float(box.conf[0])
-                bbox = BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(
-                    frame.scale_x, frame.scale_y
-                )
+                bbox = _valid_box(x1, y1, x2, y2, frame)
+                if bbox is None:
+                    continue
                 detections.append(
                     Detection(
                         frame_idx=frame.source_frame.index,
@@ -217,20 +223,6 @@ def _load_or_raise(loader: Callable[[], object], path: Path) -> object:
         raise ModelLoadError(path, exc) from exc
 
 
-_RF_PLAYER_KEYWORDS = {"player", "ref", "referee", "person"}
-_RF_BALL_KEYWORDS = {"ball", "basketball"}
-
-
-def _rf_class(class_name: str) -> DetectionClass | None:
-    """Map a Roboflow class name → DetectionClass (or None to skip)."""
-    lower = class_name.lower()
-    if any(k in lower for k in _RF_PLAYER_KEYWORDS):
-        return DetectionClass.PLAYER
-    if any(k in lower for k in _RF_BALL_KEYWORDS):
-        return DetectionClass.BALL
-    return None
-
-
 class RoboflowPlayerDetector:
     """Calls the Roboflow Serverless Inference API for player/ball detection.
 
@@ -250,6 +242,7 @@ class RoboflowPlayerDetector:
         self._api_key = api_key
         self._confidence_threshold = confidence_threshold
         self._client: object | None = None
+        self.failures = FailureTally()
 
     def load(self) -> None:
         """Create the API client now (no weights are loaded locally)."""
@@ -269,11 +262,14 @@ class RoboflowPlayerDetector:
     def detect(self, frame: ProcessedFrame) -> DetectionBatch:
         """Run inference via Roboflow API. Returns empty batch on error."""
         try:
-            return self._run_inference(frame)
-        except Exception:  # noqa: BLE001
+            batch = self._run_inference(frame)
+            self.failures.record(None)
+            return batch
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Roboflow inference failed on frame %d — returning empty batch",
                 frame.source_frame.index,
+                exc_info=self.failures.record(exc),
             )
             return DetectionBatch(
                 frame_idx=frame.source_frame.index,
@@ -291,18 +287,15 @@ class RoboflowPlayerDetector:
         for pred in result.get("predictions", []):
             if pred.get("confidence", 0.0) < self._confidence_threshold:
                 continue
-            det_class = _rf_class(pred.get("class", ""))
+            det_class = class_for_name(pred.get("class", ""))
             if det_class is None:
                 continue
             # Roboflow returns center-based bbox
             cx, cy = pred["x"], pred["y"]
             w, h = pred["width"], pred["height"]
-            bbox = BoundingBox(
-                x_min=cx - w / 2,
-                y_min=cy - h / 2,
-                x_max=cx + w / 2,
-                y_max=cy + h / 2,
-            ).scale(frame.scale_x, frame.scale_y)
+            bbox = _valid_box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, frame)
+            if bbox is None:
+                continue
             detections.append(
                 Detection(
                     frame_idx=frame.source_frame.index,

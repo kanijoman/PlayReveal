@@ -32,6 +32,8 @@ def timeline_to_prediction(
 ) -> ClipPrediction:
     boxes: list[AnnotatedBox] = []
     for rec in timeline.records:
+        if rec.interpolated:  # a guess between two detections is not a prediction to score
+            continue
         w, h = rec.bbox.x_max - rec.bbox.x_min, rec.bbox.y_max - rec.bbox.y_min
         if w <= 0 or h <= 0:
             continue

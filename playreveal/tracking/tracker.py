@@ -19,10 +19,18 @@ from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
 class TrackerConfig:
     max_age: int = 60
     min_hits: int = 3
-    iou_threshold: float = 0.4
+    # Maximum association cost 1 - IoU * confidence (ByteTrack's minimum_matching_threshold,
+    # library default 0.8). It is a cost, not a minimum IoU: 0.4 would reject any pair
+    # under 0.6 confidence even for a motionless box.
+    matching_threshold: float = 0.8
+    # Minimum confidence for a detection to open a new track.
     track_activation_threshold: float = 0.45
     # fps of the stream fed to update(); ByteTrack scales lost_track_buffer by it.
     frame_rate: float = 25.0
+
+
+# ByteTrack opens tracks only from ``track_activation_threshold + 0.1`` (its det_thresh).
+_BYTETRACK_NEW_TRACK_MARGIN = 0.1
 
 
 class MultiObjectTracker:
@@ -43,9 +51,12 @@ class MultiObjectTracker:
 
     def _new_byte_track(self) -> sv.ByteTrack:
         return sv.ByteTrack(
-            track_activation_threshold=self._config.track_activation_threshold,
+            # Compensate the library's +0.1 so the configured value is the one that opens a track.
+            track_activation_threshold=max(
+                0.0, self._config.track_activation_threshold - _BYTETRACK_NEW_TRACK_MARGIN
+            ),
             lost_track_buffer=self._config.max_age,
-            minimum_matching_threshold=self._config.iou_threshold,
+            minimum_matching_threshold=self._config.matching_threshold,
             frame_rate=self._config.frame_rate,
         )
 
@@ -61,15 +72,18 @@ class MultiObjectTracker:
         )
 
     def _to_sv_detections(self, batch: DetectionBatch) -> sv.Detections:
-        if not batch.detections:
+        # The ball is not a tracked object (one instance, tiny, short hits): the pipeline
+        # injects the best ball detection per frame itself, so it never enters ByteTrack.
+        detections = [d for d in batch.detections if d.detection_class != DetectionClass.BALL]
+        if not detections:
             return sv.Detections.empty()
         xyxy = np.array(
-            [[d.bbox.x_min, d.bbox.y_min, d.bbox.x_max, d.bbox.y_max] for d in batch.detections],
+            [[d.bbox.x_min, d.bbox.y_min, d.bbox.x_max, d.bbox.y_max] for d in detections],
             dtype=np.float32,
         )
-        confidence = np.array([d.confidence for d in batch.detections], dtype=np.float32)
+        confidence = np.array([d.confidence for d in detections], dtype=np.float32)
         class_id = np.array(
-            [list(DetectionClass).index(d.detection_class) for d in batch.detections],
+            [list(DetectionClass).index(d.detection_class) for d in detections],
             dtype=int,
         )
         return sv.Detections(xyxy=xyxy, confidence=confidence, class_id=class_id)

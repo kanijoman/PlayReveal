@@ -19,11 +19,12 @@ from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import CourtPoint
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
-from playreveal.detection.models import DetectionClass
+from playreveal.detection.failures import FailureTally
+from playreveal.detection.models import BoundingBox, DetectionBatch, DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.ingestion.video_reader import VideoReader
+from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.ball_state import resolve_ball_contact
@@ -46,39 +47,27 @@ def interpolate_ball_positions(
     """Return *records* extended with synthetic BALL entries for frames between detections.
 
     For each consecutive pair of real BALL detections the gap is filled with
-    linearly-interpolated court positions, provided:
+    linearly-interpolated court positions and boxes (marked ``interpolated``), provided:
       • the gap is ≤ *max_gap_frames*
       • the implied velocity is ≤ *max_velocity_m_per_s*
+      • neither end is a ball in flight
 
+    Court positions only mean something with a calibration: callers skip uncalibrated videos.
     The function is pure — it never mutates the input list.
     """
     import math
 
-    import pandas as pd
-
-    from playreveal.court.models import CourtPoint
-    from playreveal.detection.models import DetectionClass
-    from playreveal.tracking.models import TrackState
-
     ball_records = sorted(
-        (r for r in records if r.detection_class == DetectionClass.BALL),
+        (r for r in records if r.detection_class == DetectionClass.BALL and not r.interpolated),
         key=lambda r: r.frame_idx,
     )
     if len(ball_records) < 2:
         return records
 
-    all_frame_indices = sorted({r.frame_idx for r in records})
-    existing_ball_frames = {r.frame_idx for r in ball_records}
-
-    x_series = pd.Series({r.frame_idx: r.court_pos.x_m for r in ball_records})
-    y_series = pd.Series({r.frame_idx: r.court_pos.y_m for r in ball_records})
-    x_interp = x_series.reindex(all_frame_indices).interpolate(method="linear")
-    y_interp = y_series.reindex(all_frame_indices).interpolate(method="linear")
-
+    frames_with_records = {r.frame_idx for r in records}
+    existing_ball_frames = {r.frame_idx for r in records if r.detection_class == DetectionClass.BALL}
     synthetic: list[EnrichedTrackRecord] = []
-    for i in range(len(ball_records) - 1):
-        anchor = ball_records[i]
-        next_det = ball_records[i + 1]
+    for anchor, next_det in zip(ball_records, ball_records[1:], strict=False):
         gap = next_det.frame_idx - anchor.frame_idx
         if gap > max_gap_frames or anchor.ball_in_flight or next_det.ball_in_flight:
             continue  # no floor position in the air: nothing to interpolate on the floor plane
@@ -90,31 +79,45 @@ def interpolate_ball_positions(
         if dt_s > 0 and dist_m / dt_s > max_velocity_m_per_s:
             continue
         for fi in range(anchor.frame_idx + 1, next_det.frame_idx):
-            if fi not in all_frame_indices or fi in existing_ball_frames:
+            if fi not in frames_with_records or fi in existing_ball_frames:
                 continue
-            x_val = x_interp.get(fi)
-            y_val = y_interp.get(fi)
-            if x_val is None or y_val is None or pd.isna(x_val) or pd.isna(y_val):
-                continue
-            synthetic.append(
-                EnrichedTrackRecord(
-                    track_id=anchor.track_id,
-                    frame_idx=fi,
-                    timestamp_ms=fi * (1000.0 / fps),
-                    bbox=anchor.bbox,
-                    court_pos=CourtPoint(x_m=float(x_val), y_m=float(y_val)),
-                    confidence=0.5,
-                    track_state=TrackState.CONFIRMED,
-                    detection_class=DetectionClass.BALL,
-                    velocity_ms=dist_m / dt_s if dt_s > 0 else 0.0,
-                    acceleration_ms2=0.0,
-                    heading_deg=0.0,
-                    is_stationary=False,
-                    is_in_court=True,
-                )
-            )
+            synthetic.append(_interpolated_ball(anchor, next_det, fi, fps, speed=dist_m / dt_s if dt_s > 0 else 0.0))
 
     return records + synthetic
+
+
+def _interpolated_ball(
+    anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, frame_idx: int, fps: float, *, speed: float
+) -> EnrichedTrackRecord:
+    """The ball at *frame_idx*, linearly between two detections (court position and box)."""
+    t = (frame_idx - anchor.frame_idx) / (nxt.frame_idx - anchor.frame_idx)
+
+    def lerp(a: float, b: float) -> float:
+        return a + (b - a) * t
+
+    a, b = anchor.bbox, nxt.bbox
+    return EnrichedTrackRecord(
+        track_id=anchor.track_id,
+        frame_idx=frame_idx,
+        timestamp_ms=frame_idx * (1000.0 / fps),
+        bbox=BoundingBox(
+            x_min=lerp(a.x_min, b.x_min), y_min=lerp(a.y_min, b.y_min),
+            x_max=lerp(a.x_max, b.x_max), y_max=lerp(a.y_max, b.y_max),
+        ),
+        court_pos=CourtPoint(
+            x_m=lerp(anchor.court_pos.x_m, nxt.court_pos.x_m),
+            y_m=lerp(anchor.court_pos.y_m, nxt.court_pos.y_m),
+        ),
+        confidence=0.5,
+        track_state=TrackState.CONFIRMED,
+        detection_class=DetectionClass.BALL,
+        velocity_ms=speed,
+        acceleration_ms2=0.0,
+        heading_deg=0.0,
+        is_stationary=False,
+        is_in_court=True,
+        interpolated=True,
+    )
 
 
 def _compute_is_in_court(court_pos: CourtPoint, has_homography: bool) -> bool:
@@ -144,6 +147,60 @@ def filter_short_tracks(
     return [r for r in records if r.track_id in keep]
 
 
+def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str]) -> bool:
+    """Report failed inference frames in *errors*; True when they exceed *max_ratio* (analysis failed)."""
+    if not failures.failed:
+        return False
+    errors.append(failures.message())
+    return failures.ratio > max_ratio
+
+
+def _ball_record(
+    batch: DetectionBatch,
+    frame: VideoFrame,
+    derivator: SignalDerivator,
+    transformer: CourtCoordinateTransformer | None,
+) -> EnrichedTrackRecord | None:
+    """The only BALL record of a frame: the highest-confidence ball detection, track id -1.
+
+    The tracker ignores BALL (one tiny instance, single-frame hits), so it is injected here.
+    """
+    ball_dets = [d for d in batch.detections if d.detection_class == DetectionClass.BALL]
+    if not ball_dets:
+        return None
+    best = max(ball_dets, key=lambda d: d.confidence)
+    if transformer is not None:
+        ball_snap = TrackSnapshot(
+            track_id=_BALL_TRACK_ID,
+            detection_class=DetectionClass.BALL,
+            state=TrackState.CONFIRMED,
+            bbox=best.bbox,
+            confidence=best.confidence,
+            frame_idx=frame.index,
+            timestamp_ms=frame.timestamp_ms,
+        )
+        court_pos = transformer.track_to_court(ball_snap)
+    else:
+        court_pos = CourtPoint(x_m=0.0, y_m=0.0)
+    in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
+    signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
+    return EnrichedTrackRecord(
+        track_id=_BALL_TRACK_ID,
+        frame_idx=frame.index,
+        timestamp_ms=frame.timestamp_ms,
+        bbox=best.bbox,
+        court_pos=court_pos,
+        confidence=best.confidence,
+        track_state=TrackState.CONFIRMED,
+        detection_class=DetectionClass.BALL,
+        velocity_ms=signal.velocity_ms,
+        acceleration_ms2=signal.acceleration_ms2,
+        heading_deg=signal.heading_deg,
+        is_stationary=signal.is_stationary,
+        is_in_court=in_court,
+    )
+
+
 class Phase1Result(BaseModel):
     success: bool
     quality_report: QualityReport | None = None
@@ -160,7 +217,11 @@ def clean_records(
     if calibrated:  # ball in hand vs in flight needs court positions (#36)
         records = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact,
                                        stationary_threshold_ms=cfg.stationary_threshold_ms)
-    records = interpolate_ball_positions(records, fps=fps)
+    if calibrated:  # without homography every court_pos is (0, 0): the speed check means nothing
+        records = interpolate_ball_positions(
+            records, fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
+            max_gap_frames=int(cfg.ball_interp_max_gap_s * fps + 1e-9),  # never round the limit up
+        )
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated
         records = filter_in_play(records, fps=fps, config=cfg.play_filter)
@@ -257,49 +318,9 @@ class Phase1Pipeline:
                     )
                 )
 
-            # BALL detections bypass the tracker (ByteTrack's min_hits requirement
-            # drops single-frame ball detections before they are ever activated).
-            # Inject the highest-confidence ball detection per frame directly.
-            ball_dets = [
-                d for d in batch.detections
-                if d.detection_class == DetectionClass.BALL
-            ]
-            if ball_dets:
-                best = max(ball_dets, key=lambda d: d.confidence)
-                if transformer is not None:
-                    ball_snap = TrackSnapshot(
-                        track_id=_BALL_TRACK_ID,
-                        detection_class=DetectionClass.BALL,
-                        state=TrackState.CONFIRMED,
-                        bbox=best.bbox,
-                        confidence=best.confidence,
-                        frame_idx=frame.index,
-                        timestamp_ms=frame.timestamp_ms,
-                    )
-                    court_pos = transformer.track_to_court(ball_snap)
-                else:
-                    from playreveal.court.models import CourtPoint
-
-                    court_pos = CourtPoint(x_m=0.0, y_m=0.0)
-                in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
-                signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
-                records.append(
-                    EnrichedTrackRecord(
-                        track_id=_BALL_TRACK_ID,
-                        frame_idx=frame.index,
-                        timestamp_ms=frame.timestamp_ms,
-                        bbox=best.bbox,
-                        court_pos=court_pos,
-                        confidence=best.confidence,
-                        track_state=TrackState.CONFIRMED,
-                        detection_class=DetectionClass.BALL,
-                        velocity_ms=signal.velocity_ms,
-                        acceleration_ms2=signal.acceleration_ms2,
-                        heading_deg=signal.heading_deg,
-                        is_stationary=signal.is_stationary,
-                        is_in_court=in_court,
-                    )
-                )
+            ball_record = _ball_record(batch, frame, derivator, transformer)
+            if ball_record is not None:
+                records.append(ball_record)
 
             if transformer is not None:
                 pairs = derivator.proximity_pairs(
@@ -312,6 +333,9 @@ class Phase1Pipeline:
                 frame_pct = frame.index / total_frames
                 # Scale detection phase to 5–80%
                 _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
+
+        if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
+            return Phase1Result(success=False, errors=errors)
 
         _cb(82.0, "Calculando señales")
 
@@ -382,7 +406,7 @@ class Phase1Pipeline:
             TrackerConfig(
                 max_age=cfg.tracker_max_age,
                 min_hits=cfg.tracker_min_hits,
-                iou_threshold=cfg.tracker_iou_threshold,
+                matching_threshold=cfg.tracker_matching_threshold,
                 track_activation_threshold=cfg.track_activation_threshold,
                 frame_rate=reader.effective_fps,
             )

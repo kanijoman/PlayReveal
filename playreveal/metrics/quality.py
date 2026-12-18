@@ -77,7 +77,10 @@ class VideoQualityAnalyzer:
         )
         avg_per_frame = len(player_records) / max(len(frames_with_records), 1)
 
-        ball_frames = {r.frame_idx for r in records if r.detection_class == DetectionClass.BALL}
+        ball_frames = {
+            r.frame_idx for r in records
+            if r.detection_class == DetectionClass.BALL and not r.interpolated
+        }
         all_frames = {r.frame_idx for r in records}
         ball_ratio = len(ball_frames) / len(all_frames) if all_frames else 0.0
 
