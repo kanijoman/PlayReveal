@@ -14,7 +14,8 @@ export interface UploadDescription {
 export function describeUpload(loaded: number, total: number, startedMs: number, nowMs: number): UploadDescription {
   const elapsedS = Math.max(0, Math.round((nowMs - startedMs) / 1000));
   if (total <= 0) return { pct: 0, elapsedS, remainingS: null };
-  const pct = Math.min(100, Math.round((loaded / total) * 100));
+  // 100 % is reserved for a complete transfer: 99.6 % must not look finished.
+  const pct = loaded >= total ? 100 : Math.min(99, Math.round((loaded / total) * 100));
   if (loaded <= 0 || elapsedS <= 0) return { pct, elapsedS, remainingS: loaded >= total ? 0 : null };
   const remainingS = Math.max(0, Math.round((elapsedS * (total - loaded)) / loaded));
   return { pct, elapsedS, remainingS };

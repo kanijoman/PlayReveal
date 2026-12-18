@@ -50,7 +50,9 @@ ALLOWED_FROM: dict[Action, frozenset[GameStatus]] = {
 }
 
 # A running colour extraction will replace the clusters: these would act on rows about to vanish.
-_NOT_WHILE_EXTRACTING = frozenset({Action.START_ANALYSIS, Action.ASSIGN_TEAMS, Action.DELETE})
+_NOT_WHILE_EXTRACTING = frozenset(
+    {Action.START_ANALYSIS, Action.ASSIGN_TEAMS, Action.CLEAR_CALIBRATION, Action.DELETE}
+)
 
 
 def _conflict(session: Session, game_id: str, action: Action) -> HTTPException:
@@ -59,11 +61,16 @@ def _conflict(session: Session, game_id: str, action: Action) -> HTTPException:
     game = session.get(GameSession, game_id)
     if game is None:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    if game.status in ALLOWED_FROM[action]:  # the status fits: the colour extraction is in the way
-        reason = f"the colour extraction is running (game status: {game.status})"
-    else:
-        reason = f"the game is {game.status}"
-    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {reason}")
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {_reason(game, action)}")
+
+
+def _reason(game: GameSession, action: Action) -> str:
+    """Why *action* was refused for the game as it is now."""
+    if game.status not in ALLOWED_FROM[action]:
+        return f"the game is {game.status}"
+    if action in _NOT_WHILE_EXTRACTING and game.extraction_status == EXTRACTION_RUNNING:
+        return f"the colour extraction is running (game status: {game.status})"
+    return f"the game changed state (now {game.status}); try again"
 
 
 def claim(

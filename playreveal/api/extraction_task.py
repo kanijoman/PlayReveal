@@ -45,8 +45,10 @@ def _is_cancelled(game_id: str, run_id: str) -> bool:
         return game is None or game.extraction_run_id != run_id or bool(game.extraction_cancel_requested)
 
 
-def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
-    """Replace the clusters and finish the run in one transaction (nothing if the run is stale).
+def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> bool:
+    """Replace the clusters and finish the run in one transaction; False if it published nothing.
+
+    Nothing is published when the run is stale, the game is being analysed or a cancel was requested.
 
     Redoing the teams invalidates a finished analysis: the report was computed with the old ones.
     """
@@ -57,6 +59,7 @@ def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
                 GameSession.id == game_id,
                 GameSession.extraction_run_id == run_id,
                 GameSession.status != GameStatus.ANALYZING,
+                GameSession.extraction_cancel_requested.is_(False),  # a late cancel wins, atomically
             )
             .values(
                 status=GameStatus.TEAM_ASSIGNMENT,
@@ -71,7 +74,7 @@ def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
         )
         if done.rowcount != 1:  # type: ignore[attr-defined]
             session.rollback()
-            return
+            return False
         session.execute(delete(TeamCluster).where(TeamCluster.game_id == game_id))
         session.add_all(
             TeamCluster(
@@ -84,6 +87,7 @@ def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
             for idx, hsv in enumerate(centers)
         )
         session.commit()
+        return True
 
 
 def _fail(game_id: str, run_id: str, reason: str) -> None:
@@ -106,7 +110,9 @@ def run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config, 
             logger.info("Color extraction cancelled for game %s (run %s)", game_id, run_id)
             _update_if_current(game_id, run_id, extraction_status="CANCELLED")
             return
-        _publish(game_id, run_id, centers)
+        if not _publish(game_id, run_id, centers):
+            # still the current run but not published: a cancel arrived after the last check
+            _update_if_current(game_id, run_id, extraction_status="CANCELLED")
     except (ExtractionError, ModelLoadError) as exc:
         logger.warning("Colour extraction failed for game %s: %s", game_id, exc)
         _fail(game_id, run_id, str(exc))

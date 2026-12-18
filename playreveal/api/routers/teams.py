@@ -119,6 +119,9 @@ def assign_teams(
     body: AssignTeamsRequest,
     session: Session = Depends(db_session),
 ) -> dict[str, str]:
+    # The guarded no-op claim takes the write lock first: the clusters are read, labelled and the
+    # destination status computed under it, so a concurrent assignment cannot slip in between.
+    claim(session, game_id, Action.ASSIGN_TEAMS)
     game = _get_game_or_404(game_id, session)
     cluster_map = {c.cluster_index: c for c in game.clusters}
     for assignment in body.assignments:
@@ -132,9 +135,6 @@ def assign_teams(
 
     # all([]) is True: a game without clusters is never ready.
     all_assigned = bool(game.clusters) and all(c.assigned_label is not None for c in game.clusters)
-    claim(
-        session, game_id, Action.ASSIGN_TEAMS,
-        GameStatus.READY if all_assigned else GameStatus.TEAM_ASSIGNMENT,
-    )
+    game.status = GameStatus.READY if all_assigned else GameStatus.TEAM_ASSIGNMENT
     session.commit()
     return {"message": "Team assignments saved"}

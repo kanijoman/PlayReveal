@@ -54,6 +54,12 @@ describe('describeUpload', () => {
     expect(d.remainingS).toBe(0);
   });
 
+  it('keeps 100 % for a complete transfer: 995 of 1000 bytes is 99 %', () => {
+    const d = describeUpload(995, 1000, 0, 10_000);
+    expect(d.pct).toBe(99);
+    expect(d.remainingS).toBe(0);
+  });
+
   it('copes with an unknown total', () => {
     expect(describeUpload(10, 0, 0, 1000).pct).toBe(0);
   });

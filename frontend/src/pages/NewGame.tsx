@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { describeUpload, formatSeconds, type UploadProgress } from '../lib/uploadProgress';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -8,7 +8,13 @@ import { useT } from '../i18n';
 
 function UploadBar({ progress, startedMs }: { progress: UploadProgress; startedMs: number }) {
   const t = useT();
-  const d = describeUpload(progress.loaded, progress.total, startedMs, Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  // The clock keeps running when no progress event arrives (stalled upload, server checking the video).
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const d = describeUpload(progress.loaded, progress.total, startedMs, now);
   const mb = (b: number) => (b / 1024 ** 2).toFixed(0);
   return (
     <div className="space-y-1">

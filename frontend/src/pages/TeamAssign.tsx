@@ -96,8 +96,10 @@ export default function TeamAssign() {
 
   const { mutate: extract } = useMutation({
     mutationFn: () => extractTeams(id!),
-    onSuccess: () => {
+    onSuccess: async () => {
       setError(null);
+      // A status read sent before the POST must not land after the RUNNING written below.
+      await queryClient.cancelQueries({ queryKey: ['extract-status', id] });
       // Show the run as started now, so a stale DONE/ERROR of the previous one is not read as its result.
       queryClient.setQueryData<ExtractionStatusResponse>(['extract-status', id], {
         extraction_status: 'RUNNING',
@@ -110,7 +112,8 @@ export default function TeamAssign() {
 
   // Re-extracting on a READY/DONE game discards its analysis: ask first.
   const requestExtract = () => {
-    if (game && reextractDiscardsAnalysis(game.status) && !window.confirm(t.confirmReextract)) return;
+    if (!game) return;  // the status is needed to know whether this discards an analysis
+    if (reextractDiscardsAnalysis(game.status) && !window.confirm(t.confirmReextract)) return;
     extract();
   };
 
@@ -161,6 +164,7 @@ export default function TeamAssign() {
           ) : (
             <button
               onClick={requestExtract}
+              disabled={!game}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
               {t.extractColors}
@@ -222,7 +226,7 @@ export default function TeamAssign() {
             </button>
             <button
               onClick={requestExtract}
-              disabled={running}
+              disabled={running || !game}
               className="bg-blue-700 hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
               {running ? t.extracting : t.reExtractColors}

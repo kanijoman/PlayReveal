@@ -96,6 +96,7 @@ export default function Calibrate() {
   const { mutate: deleteProfile } = useMutation({
     mutationFn: (pid: number) => deleteCalibrationProfile(pid),
     onSuccess: () => {
+      setError(null);
       setSelectedProfileId('');
       queryClient.invalidateQueries({ queryKey: ['calibration-profiles'] });
     },
