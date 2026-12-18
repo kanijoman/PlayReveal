@@ -1335,7 +1335,12 @@ class TestColorExtractionSeekBased:
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
-                extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+                # Blank frames have no colour: the pixel-sampling fallback is not under test here.
+                with patch(
+                    "playreveal.pipeline.color_extraction.sample_jersey_colors",
+                    return_value=[[10.0, 200.0, 180.0]] * 3,
+                ):
+                    extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
 
         import playreveal.pipeline.color_extraction as _teams_mod
         assert not hasattr(_teams_mod, "VideoReader"), (
@@ -1391,7 +1396,12 @@ class TestColorExtractionSeekBased:
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
-                extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+                # Blank frames have no colour: the pixel-sampling fallback is not under test here.
+                with patch(
+                    "playreveal.pipeline.color_extraction.sample_jersey_colors",
+                    return_value=[[10.0, 200.0, 180.0]] * 3,
+                ):
+                    extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
 
         pos_frame_sets = [
             c for c in cap_mock.set.call_args_list

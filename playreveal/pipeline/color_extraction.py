@@ -21,6 +21,10 @@ from playreveal.utils.numpy_fallbacks import _kmeans_numpy
 logger = logging.getLogger(__name__)
 
 
+class ExtractionError(Exception):
+    """The colours could not be extracted; the message says why and is shown to the user."""
+
+
 class ExtractionCancelledError(Exception):
     """Raised by extract_colors_with_detection when the cancel flag is set."""
 
@@ -109,6 +113,7 @@ def extract_colors_with_detection(
     at ~150 seeks instead of 135 000 sequential decodes.
 
     Falls back to sample_jersey_colors when the detector finds no players.
+    Raises ExtractionError if no colours can be obtained at all.
     Raises ExtractionCancelledError if cancel_check() returns True.
     """
     import cv2  # lazy — heavy import, avoid at module-load time
@@ -206,7 +211,7 @@ def sample_jersey_colors(video_path: str, n_frames: int = 30, n_clusters: int = 
     try:
         total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
         if total < 1:
-            return [[0.0, 0.0, 0.0]] * n_clusters
+            raise ExtractionError("The video could not be read (no frames found)")
 
         start_frame = int(total * 0.10)
         end_frame = int(total * 0.90)
@@ -237,11 +242,11 @@ def sample_jersey_colors(video_path: str, n_frames: int = 30, n_clusters: int = 
         cap.release()
 
     if not samples:
-        return [[0.0, 0.0, 0.0]] * n_clusters
+        raise ExtractionError("No coloured pixels were found in the sampled frames")
 
     all_pixels = np.vstack(samples)
     if len(all_pixels) < n_clusters * 5:
-        return [[0.0, 0.0, 0.0]] * n_clusters
+        raise ExtractionError("Too few coloured pixels to tell the team colours apart")
 
     try:
         from playreveal.identification.hsv import cluster_hsv

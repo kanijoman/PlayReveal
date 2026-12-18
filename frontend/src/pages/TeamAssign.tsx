@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtractionStatus } from '../api/games';
-import type { TeamLabel, TeamClusterResponse } from '../api/types';
+import type { TeamLabel, TeamClusterResponse, ExtractionStatusResponse } from '../api/types';
 import { useT } from '../i18n';
 import { reextractDiscardsAnalysis } from '../lib/gameFlow';
+import { hsvToHex, initialAssignments } from '../lib/teamColors';
 
 const LABEL_OPTIONS: TeamLabel[] = ['TEAM_A', 'TEAM_B', 'REFEREE', 'OTHER'];
 
@@ -22,11 +23,25 @@ function labelMap(
 }
 
 function hsvSwatchStyle(hsv: number[]): React.CSSProperties {
-  // Convert HSV to hsl for CSS (approximate: h=hsv[0]*2, s=hsv[1]/255*100, l=50-based)
-  const h = Math.round(hsv[0] * 2);
-  const s = Math.round((hsv[1] / 255) * 100);
-  const l = Math.round(30 + (hsv[2] / 255) * 40);
-  return { backgroundColor: `hsl(${h}, ${s}%, ${l}%)`, width: 40, height: 40, borderRadius: 4 };
+  return { backgroundColor: hsvToHex(hsv), width: 40, height: 40, borderRadius: 4, border: '1px solid #4b5563' };
+}
+
+function ExtractionProgress({ pct, onCancel }: { pct: number; onCancel: () => void }) {
+  const t = useT();
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-blue-300">{t.extractionProgress}</p>
+      <div className="w-full bg-gray-700 rounded-full h-2.5">
+        <div className="bg-blue-500 h-2.5 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="flex items-center gap-3">
+        <p className="text-xs text-gray-400">{Math.round(pct)}%</p>
+        <button onClick={onCancel} className="text-xs text-red-400 hover:text-red-300 underline">
+          {t.cancelExtraction}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export default function TeamAssign() {
@@ -36,7 +51,7 @@ export default function TeamAssign() {
   const queryClient = useQueryClient();
   const [assignments, setAssignments] = useState<Record<number, TeamLabel>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pollingActive, setPollingActive] = useState(false);
+  const wasRunning = useRef(false);
 
   const { data: game } = useQuery({
     queryKey: ['games', id],
@@ -50,55 +65,45 @@ export default function TeamAssign() {
     enabled: !!id,
   });
 
+  // The server is the source of truth: reading it on mount resumes a run started before a reload.
   const { data: extractionStatus } = useQuery({
     queryKey: ['extract-status', id],
     queryFn: () => getExtractionStatus(id!),
-    enabled: !!id && pollingActive,
-    refetchInterval: (query) => {
-      const s = query.state.data?.extraction_status;
-      // Keep polling while running OR while we haven't received a status yet.
-      if (!pollingActive) return false;
-      if (!s || s === 'RUNNING') return 2000;
-      return false;
-    },
+    enabled: !!id,
+    refetchInterval: (query) => (query.state.data?.extraction_status === 'RUNNING' ? 2000 : false),
   });
+  const phase = extractionStatus?.extraction_status;
+  const running = phase === 'RUNNING';
 
   useEffect(() => {
-    if (!pollingActive) return;
-    const s = extractionStatus?.extraction_status;
-    if (!s || s === 'RUNNING') return;  // still in progress or data not yet arrived
-    if (s === 'DONE') {
-      setPollingActive(false);
+    if (running) {
+      wasRunning.current = true;
+    } else if (phase === 'DONE' && wasRunning.current) {
+      wasRunning.current = false;
+      setAssignments({});  // new clusters: the old choices no longer apply
       queryClient.invalidateQueries({ queryKey: ['teams', id] });
-    } else if (s === 'ERROR') {
-      setPollingActive(false);
-      setError(t.extractionProgress);
+      queryClient.invalidateQueries({ queryKey: ['games', id] });
+    } else if (phase) {
+      wasRunning.current = false;
     }
-  }, [extractionStatus, pollingActive, id, queryClient, t.extractionProgress]);
+  }, [running, phase, id, queryClient]);
 
-  // Pre-fill assignments from CLIP suggestions when clusters first load.
+  // Pre-fill the dropdowns: the saved label first, CLIP's suggestion otherwise.
   useEffect(() => {
     if (!clusters?.length) return;
-    setAssignments((prev) => {
-      const next = { ...prev };
-      for (const c of clusters) {
-        if (next[c.cluster_index] === undefined && c.suggested_label) {
-          next[c.cluster_index] = c.suggested_label as TeamLabel;
-        }
-      }
-      return next;
-    });
+    setAssignments((prev) => ({ ...initialAssignments(clusters), ...prev }));
   }, [clusters]);
 
   const { mutate: extract } = useMutation({
     mutationFn: () => extractTeams(id!),
     onSuccess: () => {
       setError(null);
-      setAssignments({});
-      // Clear any cached extract-status so the useEffect doesn't immediately
-      // see a stale 'DONE' from the previous run and abort polling.
-      queryClient.removeQueries({ queryKey: ['extract-status', id] });
-      setPollingActive(true);
+      // Show the run as started now, so a stale DONE/ERROR of the previous one is not read as its result.
+      queryClient.setQueryData<ExtractionStatusResponse>(['extract-status', id], {
+        extraction_status: 'RUNNING',
+        extraction_progress_pct: 0,
+        extraction_error: null,
+      });
     },
     onError: (err: Error) => setError(err.message),
   });
@@ -106,13 +111,12 @@ export default function TeamAssign() {
   // Re-extracting on a READY/DONE game discards its analysis: ask first.
   const requestExtract = () => {
     if (game && reextractDiscardsAnalysis(game.status) && !window.confirm(t.confirmReextract)) return;
-    setAssignments({});
     extract();
   };
 
   const { mutate: cancel } = useMutation({
     mutationFn: () => cancelExtraction(id!),
-    onSuccess: () => setPollingActive(false),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['extract-status', id] }),
     onError: (err: Error) => setError(err.message),
   });
 
@@ -134,6 +138,12 @@ export default function TeamAssign() {
 
   if (!id) return null;
 
+  const failure =
+    phase === 'ERROR'
+      ? `${t.extractionFailed}${extractionStatus?.extraction_error ? `: ${extractionStatus.extraction_error}` : ''}`
+      : null;
+  const banner = error ?? failure;
+
   if (isLoading) return <p className="p-6 text-gray-400">{t.loadingClusters}</p>;
 
   return (
@@ -144,26 +154,10 @@ export default function TeamAssign() {
       {(!clusters || clusters.length === 0) ? (
         <div>
           <p className="text-gray-500 mb-3">{t.noClusters}</p>
-          {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
-          {pollingActive ? (
-            <div className="space-y-2">
-              <p className="text-sm text-blue-300">{t.extractionProgress}</p>
-              <div className="w-full bg-gray-700 rounded-full h-2.5">
-                <div
-                  className="bg-blue-500 h-2.5 rounded-full transition-all duration-500"
-                  style={{ width: `${extractionStatus?.extraction_progress_pct ?? 0}%` }}
-                />
-              </div>
-              <div className="flex items-center gap-3">
-                <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
-                <button
-                  onClick={() => cancel()}
-                  className="text-xs text-red-400 hover:text-red-300 underline"
-                >
-                  {t.cancelExtraction}
-                </button>
-              </div>
-            </div>
+          {banner && <p className="text-red-400 text-sm mb-3">{banner}</p>}
+          {phase === 'CANCELLED' && <p className="text-yellow-400 text-sm mb-3">{t.extractionCancelled}</p>}
+          {running ? (
+            <ExtractionProgress pct={extractionStatus?.extraction_progress_pct ?? 0} onCancel={() => cancel()} />
           ) : (
             <button
               onClick={requestExtract}
@@ -209,43 +203,29 @@ export default function TeamAssign() {
             </div>
           ))}
 
-          {error && <p className="text-red-400 text-sm">{error}</p>}
+          {banner && <p className="text-red-400 text-sm">{banner}</p>}
+          {phase === 'CANCELLED' && <p className="text-yellow-400 text-sm">{t.extractionCancelled}</p>}
 
-          {pollingActive && (
-            <div className="space-y-1 pt-1">
-              <p className="text-sm text-blue-300">{t.extractionProgress}</p>
-              <div className="w-full bg-gray-700 rounded-full h-2.5">
-                <div
-                  className="bg-blue-500 h-2.5 rounded-full transition-all duration-500"
-                  style={{ width: `${extractionStatus?.extraction_progress_pct ?? 0}%` }}
-                />
-              </div>
-              <div className="flex items-center gap-3">
-                <p className="text-xs text-gray-400">{Math.round(extractionStatus?.extraction_progress_pct ?? 0)}%</p>
-                <button
-                  onClick={() => cancel()}
-                  className="text-xs text-red-400 hover:text-red-300 underline"
-                >
-                  {t.cancelExtraction}
-                </button>
-              </div>
+          {running && (
+            <div className="pt-1">
+              <ExtractionProgress pct={extractionStatus?.extraction_progress_pct ?? 0} onCancel={() => cancel()} />
             </div>
           )}
 
           <div className="flex gap-3 pt-2">
             <button
               onClick={() => assign()}
-              disabled={assigning || pollingActive}
+              disabled={assigning || running}
               className="bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
             >
               {assigning ? t.saving : t.saveAssignments}
             </button>
             <button
               onClick={requestExtract}
-              disabled={pollingActive}
+              disabled={running}
               className="bg-blue-700 hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
-              {pollingActive ? t.extracting : t.reExtractColors}
+              {running ? t.extracting : t.reExtractColors}
             </button>
             <button onClick={() => navigate(-1)} className="text-gray-400 hover:text-white text-sm px-4 py-2">
               {t.cancel}

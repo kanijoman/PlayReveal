@@ -40,12 +40,13 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 | `games` | `/games` | `POST` (multipart: vídeo + nombre + equipo analizado + nombres), `GET`, `GET /{id}`, `DELETE /{id}` |
 | `calibration` | `/games/{id}/calibration` | `GET /frames` (candidatos), `GET /frame`, `POST /control-points` (homografía + error de reproyección + vista cenital), `DELETE`, `POST /apply-profile/{profile_id}` |
 | `calibration_profiles` | `/calibration-profiles` | `GET`, `POST`, `DELETE /{id}` (perfiles de calibración reutilizables por pabellón) |
-| `teams` | `/games/{id}/teams` | `POST /extract` (202, `BackgroundTasks`), `POST /extract-cancel`, `GET /extract-status`, `GET` (clusters + sugerencia), `POST /assign` |
+| `teams` | `/games/{id}/teams` | `POST /extract` (202, `BackgroundTasks`), `POST /extract-cancel`, `GET /extract-status` (`IDLE|RUNNING|DONE|ERROR|CANCELLED` + `extraction_error`), `GET` (clusters + sugerencia), `POST /assign` |
 | `analysis` | `/games/{id}/analysis` | `POST /start` (202, `BackgroundTasks`), `GET /status`, `GET /report`, `GET /quality-report` |
 
 ### Máquina de estados de la partida
 `playreveal/api/transitions.py` es la única tabla de movimientos: `Action` → estados desde los que se permite. `UPLOADED → TEAM_ASSIGNMENT` (calibrar) `→ READY` (todos los clusters asignados) `→ ANALYZING → DONE | FAILED`; `FAILED` se reintenta. Cada endpoint que cambia el estado llama a `claim(...)`, un único `UPDATE … WHERE status IN (…)` cuyo `rowcount` decide, de modo que dos peticiones simultáneas no pasan la misma comprobación (404 si no existe, 409 con `detail` legible si el estado no lo permite). Salvo `FAILED`, `ANALYZING` bloquea todo (calibrar, asignar, extraer, borrar) y una extracción en curso bloquea analizar, asignar y borrar.
 - **Extracción de colores**: `start_extraction` genera un `extraction_run_id`; la tarea solo escribe mientras `game.extraction_run_id` sea el suyo (cancelar y relanzar deja a la anterior sin publicar nada). Volver a extraer en `READY`/`DONE` está permitido y **descarta el análisis** (borra `timeline_path`, informe de calidad y campos de análisis, estado `TEAM_ASSIGNMENT`); la web pide confirmación. Los clusters se reemplazan en una transacción y `(game_id, cluster_index)` es único (índice creado por `init_db`, que primero deduplica).
+- **Fallos de extracción**: ninguna excepción se disfraza de éxito. Un fallo (`ExtractionError`, `ModelLoadError` o inesperado) deja `extraction_status="ERROR"` con `extraction_error` legible y conserva los clusters anteriores y el análisis; no hay clusters de relleno negros.
 - **Reinicio del servidor**: el `lifespan` llama a `reconcile_interrupted`: `ANALYZING` huérfano pasa a `FAILED` (`analysis_errors`) y una extracción `RUNNING` a `ERROR` (`extraction_error`).
 - **Calibración**: la vista previa se calcula antes de persistir; si falla, no se guarda nada.
 - No existe el estado `CALIBRATING` (nunca se asignaba).

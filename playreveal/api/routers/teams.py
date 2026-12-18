@@ -76,6 +76,7 @@ def get_extraction_status(
     return ExtractionStatusResponse(
         extraction_status=game.extraction_status,
         extraction_progress_pct=game.extraction_progress_pct,
+        extraction_error=game.extraction_error,
     )
 
 

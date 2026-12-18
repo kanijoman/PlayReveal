@@ -7,6 +7,7 @@ can evolve independently of the processing pipeline.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -119,8 +120,9 @@ class AnalysisStatusResponse(BaseModel):
 
 
 class ExtractionStatusResponse(BaseModel):
-    extraction_status: str  # IDLE | RUNNING | DONE | ERROR
+    extraction_status: Literal["IDLE", "RUNNING", "DONE", "ERROR", "CANCELLED"]
     extraction_progress_pct: float
+    extraction_error: str | None = None  # why the last run ended in ERROR
 
 
 # ---------------------------------------------------------------------------

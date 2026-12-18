@@ -19,6 +19,7 @@ from playreveal.db.session import SessionLocal
 from playreveal.detection.detector import ModelLoadError
 from playreveal.pipeline.color_extraction import (
     ExtractionCancelledError,
+    ExtractionError,
     extract_colors_with_detection,
 )
 
@@ -85,6 +86,11 @@ def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> None:
         session.commit()
 
 
+def _fail(game_id: str, run_id: str, reason: str) -> None:
+    """End the run as ERROR with its reason; the previous clusters and the analysis stay as they were."""
+    _update_if_current(game_id, run_id, extraction_status="ERROR", extraction_error=reason)
+
+
 def run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config, run_id: str) -> None:
     """Background worker of run *run_id*: extract the colours and publish them."""
 
@@ -100,12 +106,10 @@ def run_extraction_background(game_id: str, video_path: str, cfg: Phase1Config, 
             logger.info("Color extraction cancelled for game %s (run %s)", game_id, run_id)
             _update_if_current(game_id, run_id, extraction_status="CANCELLED")
             return
-        except ModelLoadError:
-            raise  # the outer handler marks the run as ERROR
-        except Exception:
-            logger.exception("Detection-based extraction failed for game %s", game_id)
-            centers = [[0.0, 0.0, 0.0]] * cfg.n_team_clusters
         _publish(game_id, run_id, centers)
-    except Exception:
-        logger.exception("Extraction background task crashed for game %s", game_id)
-        _update_if_current(game_id, run_id, extraction_status="ERROR")
+    except (ExtractionError, ModelLoadError) as exc:
+        logger.warning("Colour extraction failed for game %s: %s", game_id, exc)
+        _fail(game_id, run_id, str(exc))
+    except Exception as exc:
+        logger.exception("Colour extraction crashed for game %s", game_id)
+        _fail(game_id, run_id, f"Unexpected error ({type(exc).__name__}): {exc}")
