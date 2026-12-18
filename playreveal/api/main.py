@@ -15,8 +15,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from playreveal.api.routers import analysis, calibration, calibration_profiles, games, teams
+from playreveal.api.transitions import reconcile_interrupted
 from playreveal.config import get_config
-from playreveal.db.session import init_db
+from playreveal.db.session import SessionLocal, init_db
 
 _ALLOWED_ORIGINS = [
     "http://localhost:5173",  # Vite dev server (default)
@@ -31,6 +32,8 @@ _ALLOWED_ORIGINS = [
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     init_db()
+    with SessionLocal() as session:  # work that died with the previous process
+        reconcile_interrupted(session)
     cfg = get_config()
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     yield

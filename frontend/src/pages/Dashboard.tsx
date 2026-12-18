@@ -4,10 +4,10 @@ import { Link } from 'react-router-dom';
 import { listGames, deleteGame } from '../api/games';
 import type { GameResponse } from '../api/types';
 import { useT } from '../i18n';
+import { runIfConfirmed } from '../lib/confirmAction';
 
 const STATUS_BADGE: Record<string, string> = {
   UPLOADED: 'bg-gray-500',
-  CALIBRATING: 'bg-yellow-500',
   TEAM_ASSIGNMENT: 'bg-blue-500',
   READY: 'bg-green-500',
   ANALYZING: 'bg-purple-500',
@@ -27,7 +27,6 @@ function GameRow({ game }: { game: GameResponse }) {
 
   const statusLabel: Record<string, string> = {
     UPLOADED: t.statusUploaded,
-    CALIBRATING: t.statusCalibrating,
     TEAM_ASSIGNMENT: t.statusTeamAssignment,
     READY: t.statusReady,
     ANALYZING: t.statusAnalyzing,
@@ -57,7 +56,7 @@ function GameRow({ game }: { game: GameResponse }) {
       </td>
       <td className="py-2 px-3 text-right">
         <button
-          onClick={() => remove()}
+          onClick={() => runIfConfirmed(`${t.confirmDeleteGame}\n\n${game.name}`, () => remove())}
           className="text-red-400 hover:text-red-300 text-sm"
         >
           {t.delete}

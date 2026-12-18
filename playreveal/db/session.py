@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from playreveal.db.models import Base
@@ -31,12 +31,29 @@ def init_db() -> None:
             "ALTER TABLE game_sessions ADD COLUMN extraction_cancel_requested INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE game_sessions ADD COLUMN team_a_name VARCHAR(255)",
             "ALTER TABLE game_sessions ADD COLUMN team_b_name VARCHAR(255)",
+            "ALTER TABLE game_sessions ADD COLUMN extraction_run_id VARCHAR(36)",
+            "ALTER TABLE game_sessions ADD COLUMN extraction_error TEXT",
         ):
             try:
-                conn.execute(__import__('sqlalchemy').text(stmt))
+                conn.execute(text(stmt))
                 conn.commit()
             except Exception:  # column already exists
                 pass
+        _enforce_unique_clusters(conn)
+
+
+def _enforce_unique_clusters(conn: Connection) -> None:
+    """Databases made before the unique constraint may hold duplicate (game, cluster_index) rows
+    (a double click on "Extract"): keep the oldest of each, then add the index."""
+    conn.execute(text(
+        "DELETE FROM team_clusters WHERE id NOT IN "
+        "(SELECT MIN(id) FROM team_clusters GROUP BY game_id, cluster_index)"
+    ))
+    conn.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_team_clusters_game_index "
+        "ON team_clusters (game_id, cluster_index)"
+    ))
+    conn.commit()
 
 
 def get_session() -> Generator[Session, None, None]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import uuid
 from pathlib import Path
@@ -16,9 +17,12 @@ from playreveal.api.schemas import (
     GameResponse,
     TeamClusterResponse,
 )
+from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import ControlPointSet, GameSession, TeamCluster, TeamScope
 from playreveal.utils.serialization import parse_hsv as _parse_hsv
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -33,19 +37,48 @@ def _assert_game_exists(game_id: str, session: Session) -> GameSession:
     return game
 
 
-def _save_video(upload: UploadFile, dest: Path, max_bytes: int) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
+def _copy_limited(upload: UploadFile, dest: Path, max_bytes: int) -> bool:
+    """Copy the upload to *dest*; False if it exceeds *max_bytes* (the file is closed either way)."""
     written = 0
     with dest.open("wb") as out:
         while chunk := upload.file.read(1024 * 1024):
             written += len(chunk)
             if written > max_bytes:
-                dest.unlink(missing_ok=True)
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail="Video exceeds maximum allowed size",
-                )
+                return False
             out.write(chunk)
+    return True
+
+
+def _assert_readable_video(path: Path) -> None:
+    """422 unless OpenCV opens *path*, reads its first frame and reports a frame rate."""
+    import cv2  # lazy: heavy import
+
+    cap = cv2.VideoCapture(str(path))
+    try:
+        readable = cap.isOpened() and cap.read()[0] and (cap.get(cv2.CAP_PROP_FPS) or 0.0) > 0
+    finally:
+        cap.release()  # before the caller deletes the folder (Windows keeps open files locked)
+    if not readable:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The file is not a readable video (it could not be decoded)",
+        )
+
+
+def _save_video(upload: UploadFile, dest: Path, max_bytes: int) -> None:
+    """Store the upload as the game's video; any failure leaves no game folder behind."""
+    game_dir = dest.parent
+    game_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if not _copy_limited(upload, dest, max_bytes):
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Video exceeds maximum allowed size",
+            )
+        _assert_readable_video(dest)
+    except BaseException:
+        shutil.rmtree(game_dir, ignore_errors=True)
+        raise
 
 
 def _build_cluster_response(cluster: TeamCluster, game_id: str) -> TeamClusterResponse:
@@ -63,7 +96,7 @@ def _build_cluster_response(cluster: TeamCluster, game_id: str) -> TeamClusterRe
 
 
 @router.post("", response_model=GameResponse, status_code=status.HTTP_201_CREATED)
-async def create_game(
+def create_game(
     name: str = Form(..., min_length=1, max_length=255),
     analyzed_team: TeamScope = Form(...),
     team_a_name: str | None = Form(None, max_length=255),
@@ -137,9 +170,39 @@ def delete_game(
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> None:
+    """Delete the game, its files and its results.
+
+    The guarded no-op ``claim`` takes SQLite's write lock, so no analysis or extraction can start
+    until this transaction ends. The folder is moved aside before the row goes: if it is in use the
+    game stays whole with a readable error, and a failure removing the moved folder cannot undo the
+    delete (it only leaves a ``.deleting-*`` folder, logged).
+    """
+    claim(session, game_id, Action.DELETE)
     game = _assert_game_exists(game_id, session)
     game_dir = cfg.game_dir(game_id)
-    session.delete(game)
-    session.commit()
-    if game_dir.exists():
-        shutil.rmtree(game_dir)
+    moved = _move_aside(game_dir) if game_dir.exists() else None
+    try:
+        session.delete(game)
+        session.commit()
+    except Exception:
+        if moved is not None:
+            moved.rename(game_dir)
+        raise
+    if moved is not None:
+        try:
+            shutil.rmtree(moved)
+        except OSError:
+            logger.warning("Could not remove %s after deleting game %s", moved, game_id, exc_info=True)
+
+
+def _move_aside(game_dir: Path) -> Path:
+    """Rename the game folder out of the way (atomic, same parent); 409 if its files are in use."""
+    target = game_dir.with_name(f".deleting-{game_dir.name}-{uuid.uuid4().hex[:8]}")
+    try:
+        game_dir.rename(target)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"The game's files are in use and could not be deleted; try again later ({exc})",
+        ) from exc
+    return target

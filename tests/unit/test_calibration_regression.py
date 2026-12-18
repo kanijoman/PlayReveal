@@ -27,6 +27,7 @@ from playreveal.court.models import (
     CourtPoint,
     HomographyMatrix,
 )
+from tests.conftest import force_game
 
 pytestmark = pytest.mark.regression
 
@@ -274,16 +275,16 @@ class TestBirdEyePreviewFillsCanvas:
 
 
 # ---------------------------------------------------------------------------
-# Bug 5 — _sample_jersey_colors always returned [0, 0, 0] because sklearn
+# Bug 5 — sample_jersey_colors always returned [0, 0, 0] because sklearn
 #          cannot be imported (numpy/pandas binary ABI mismatch in this env)
 #
 # Symptom: importing sklearn.cluster.KMeans raises
 #   ValueError: numpy.dtype size changed, may indicate binary incompatibility.
-#   The except-clause in _sample_jersey_colors silently caught it and fell
+#   The except-clause in sample_jersey_colors silently caught it and fell
 #   back to [[0,0,0]]*n_clusters every time.
 #
 # Fix: extracted _kmeans_numpy() which implements K-means purely with numpy
-#   (no sklearn dependency) and called it from _sample_jersey_colors.
+#   (no sklearn dependency) and called it from sample_jersey_colors.
 # ---------------------------------------------------------------------------
 
 
@@ -301,7 +302,7 @@ class TestKmeansNumpyColorClustering:
         return np.clip(np.vstack(blobs), 0, 255).astype(np.float32)
 
     def test_kmeans_numpy_returns_three_centroids(self) -> None:
-        from playreveal.api.routers.teams import _kmeans_numpy
+        from playreveal.utils.numpy_fallbacks import _kmeans_numpy
 
         pixels = self._make_hsv_pixels()
         centers = _kmeans_numpy(pixels, n_clusters=3)
@@ -309,7 +310,7 @@ class TestKmeansNumpyColorClustering:
         assert centers.shape == (3, 3), f"Expected (3, 3), got {centers.shape}"
 
     def test_kmeans_numpy_centroids_are_non_zero(self) -> None:
-        from playreveal.api.routers.teams import _kmeans_numpy
+        from playreveal.utils.numpy_fallbacks import _kmeans_numpy
 
         pixels = self._make_hsv_pixels()
         centers = _kmeans_numpy(pixels, n_clusters=3)
@@ -319,7 +320,7 @@ class TestKmeansNumpyColorClustering:
 
     def test_kmeans_numpy_centroids_near_known_blobs(self) -> None:
         """Each centroid should be within 15 HSV units of one of the true centres."""
-        from playreveal.api.routers.teams import _kmeans_numpy
+        from playreveal.utils.numpy_fallbacks import _kmeans_numpy
 
         true_centres = np.array([
             [10.0, 200.0, 180.0],
@@ -380,10 +381,11 @@ class TestGameDetailWithClustersReturns200:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
 
             # Create clusters via the extract endpoint (mock actual video I/O).
             with _patch(
-                "playreveal.api.routers.teams._extract_colors_with_detection",
+                "playreveal.api.extraction_task.extract_colors_with_detection",
                 return_value=[
                     [10.0, 200.0, 180.0],
                     [20.0, 150.0, 200.0],
@@ -423,13 +425,13 @@ class TestGameDetailWithClustersReturns200:
 # Bug 6 — Re-extracting colours replaces stale [0,0,0] clusters
 #
 # Symptom: POST /extract correctly deletes and recreates clusters, but when
-#   _sample_jersey_colors silently returned [[0,0,0],...] (due to sklearn ABI
+#   sample_jersey_colors silently returned [[0,0,0],...] (due to sklearn ABI
 #   mismatch or an unreadable video), the UI showed the zero clusters and hid
 #   the "Extract colours" button (only shown when clusters.length === 0).
 #   Users had no way to re-trigger extraction once bad clusters existed.
 #
 # Backend fix: POST /extract always deletes existing clusters and runs fresh;
-#   the endpoint itself was already correct — the failure was in _sample_jersey_colors.
+#   the endpoint itself was already correct — the failure was in sample_jersey_colors.
 # Frontend fix: add a "Re-extract" button visible even when clusters exist.
 #
 # This test verifies the backend re-extraction replaces stale zeros with real data.
@@ -459,10 +461,11 @@ class TestReExtractReplacesStaleZeroClusters:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, status="TEAM_ASSIGNMENT")
 
             # First extraction produces zeros (simulates the old stale-cluster situation).
             with _patch(
-                "playreveal.api.routers.teams._extract_colors_with_detection",
+                "playreveal.api.extraction_task.extract_colors_with_detection",
                 return_value=[[0.0, 0.0, 0.0]] * 3,
             ):
                 r1 = await api_client.post(f"/games/{game_id}/teams/extract")
@@ -483,7 +486,7 @@ class TestReExtractReplacesStaleZeroClusters:
                 [120.0, 220.0, 210.0],
             ]
             with _patch(
-                "playreveal.api.routers.teams._extract_colors_with_detection",
+                "playreveal.api.extraction_task.extract_colors_with_detection",
                 return_value=real_centers,
             ):
                 r2 = await api_client.post(f"/games/{game_id}/teams/extract")
@@ -501,7 +504,7 @@ class TestReExtractReplacesStaleZeroClusters:
                 assert rc != [0.0, 0.0, 0.0], (
                     f"Re-extract must overwrite stale zeros; got {rc!r}"
                 )
-            # Verify the new values match what _sample_jersey_colors returned
+            # Verify the new values match what sample_jersey_colors returned
             returned_set = {tuple(round(v, 1) for v in rc) for rc in returned_centers}
             expected_set = {tuple(round(v, 1) for v in c) for c in real_centers}
             assert returned_set == expected_set, (
@@ -512,7 +515,7 @@ class TestReExtractReplacesStaleZeroClusters:
 
 
 # ---------------------------------------------------------------------------
-# Bug 7 -- _sample_jersey_colors sampled raw frame pixels (court floor, stands)
+# Bug 7 -- sample_jersey_colors sampled raw frame pixels (court floor, stands)
 #          rather than player bounding boxes, so white/black jerseys never
 #          appeared in the clusters.
 #
@@ -520,10 +523,10 @@ class TestReExtractReplacesStaleZeroClusters:
 #          non-white centroids -- the HSV thresholds (S>35, V>45) excluded
 #          white (low S) and black (low V) entirely.
 #
-# Fix: replaced _sample_jersey_colors with _extract_colors_with_detection
+# Fix: replaced sample_jersey_colors with extract_colors_with_detection
 #      which runs PlayerDetector -> JerseyColorExtractor on sampled frames,
 #      clustering only the torso region of detected players/referees.
-#      _sample_jersey_colors is kept as fallback when no model is available.
+#      sample_jersey_colors is kept as fallback when no model is available.
 # ---------------------------------------------------------------------------
 
 
@@ -534,8 +537,7 @@ class TestDetectionBasedColorExtraction:
         self, sample_config
     ) -> None:
         """When PlayerDetector finds players with distinct colours,
-        _extract_colors_with_detection must return non-zero HSV centroids."""
-        from playreveal.api.routers.teams import _extract_colors_with_detection
+        extract_colors_with_detection must return non-zero HSV centroids."""
         from playreveal.detection.models import (
             BoundingBox,
             Detection,
@@ -543,6 +545,7 @@ class TestDetectionBasedColorExtraction:
             DetectionClass,
         )
         from playreveal.identification.models import JerseyColor, PlayerColorSample
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         # Synthetic 720p green frame (court colour -- should NOT appear in output)
         frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -600,10 +603,10 @@ class TestDetectionBasedColorExtraction:
 
         with (
             patch("cv2.VideoCapture", return_value=cap_mock),
-            patch("playreveal.api.routers.teams.FramePreprocessor") as MockPreprocessor,  # noqa: N806
-            patch("playreveal.api.routers.teams.PlayerDetector") as MockDetector,  # noqa: N806
-            patch("playreveal.api.routers.teams.JerseyColorExtractor") as MockExtractor,  # noqa: N806
-            patch("playreveal.api.routers.teams.TeamClusterer") as MockClusterer,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.FramePreprocessor") as MockPreprocessor,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDetector,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.JerseyColorExtractor") as MockExtractor,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.TeamClusterer") as MockClusterer,  # noqa: N806
         ):
             from playreveal.identification.models import TeamClusterResult
 
@@ -631,7 +634,7 @@ class TestDetectionBasedColorExtraction:
             )
             MockClusterer.return_value = mock_clusterer_instance
 
-            result = _extract_colors_with_detection(
+            result = extract_colors_with_detection(
                 video_path="fake.mp4",
                 cfg=sample_config,
                 progress_cb=lambda pct: progress_values.append(pct),
@@ -652,8 +655,8 @@ class TestDetectionBasedColorExtraction:
     ) -> None:
         """If the detector finds no players in any frame, fall back gracefully
         (returns a list of n_clusters float lists, no exception)."""
-        from playreveal.api.routers.teams import _extract_colors_with_detection
         from playreveal.detection.models import DetectionBatch
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
 
@@ -674,11 +677,11 @@ class TestDetectionBasedColorExtraction:
 
         with (
             patch("cv2.VideoCapture", return_value=cap_mock2),
-            patch("playreveal.api.routers.teams.FramePreprocessor") as MockPreprocessor,  # noqa: N806
-            patch("playreveal.api.routers.teams.PlayerDetector") as MockDetector,  # noqa: N806
-            patch("playreveal.api.routers.teams.JerseyColorExtractor"),
+            patch("playreveal.pipeline.color_extraction.FramePreprocessor") as MockPreprocessor,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDetector,  # noqa: N806
+            patch("playreveal.pipeline.color_extraction.JerseyColorExtractor"),
             patch(
-                "playreveal.api.routers.teams._sample_jersey_colors",
+                "playreveal.pipeline.color_extraction.sample_jersey_colors",
                 return_value=[[10.0, 200.0, 180.0], [60.0, 180.0, 200.0], [120.0, 220.0, 210.0]],
             ),
         ):
@@ -693,7 +696,7 @@ class TestDetectionBasedColorExtraction:
             )
             MockDetector.return_value = mock_detector_instance
 
-            result = _extract_colors_with_detection(
+            result = extract_colors_with_detection(
                 video_path="fake.mp4",
                 cfg=sample_config,
                 progress_cb=lambda _: None,
@@ -919,7 +922,7 @@ class TestHomographyInjectedIntoPipeline:
 
             with (
                 _patch(
-                    "playreveal.api.routers.teams._extract_colors_with_detection",
+                    "playreveal.api.extraction_task.extract_colors_with_detection",
                     return_value=[[10.0, 200.0, 180.0], [20.0, 150.0, 200.0], [5.0, 100.0, 220.0]],
                 ),
             ):
@@ -1102,7 +1105,7 @@ class TestQualityReportEndpoint:
 
             with (
                 _patch(
-                    "playreveal.api.routers.teams._extract_colors_with_detection",
+                    "playreveal.api.extraction_task.extract_colors_with_detection",
                     return_value=[[10.0, 200.0, 180.0], [20.0, 150.0, 200.0], [5.0, 100.0, 220.0]],
                 ),
                 _patch(
@@ -1241,13 +1244,13 @@ class TestCandidateFramesMinimumGap:
 #
 # Symptom A: With total_frames=160 and color_sample_frames=150, sample_every=1
 #   → YOLO ran on every single frame; at ~2-3 s/frame CPU = 6-7 min total.
-# Symptom B: _extract_colors_with_detection used VideoReader.frames() which
+# Symptom B: extract_colors_with_detection used VideoReader.frames() which
 #   decodes every frame sequentially even when sample_every=900 (long videos).
 # Symptom C: Chromatic-jersey path in _dominant_hsv() ran KMeans(k=2) per crop
 #   (up to 2 400 fits per extraction run).
 # Symptom D: No way to cancel a running extraction without restarting the server.
 #
-# Fix A: _compute_n_samples() caps samples at max(20, total_frames//2).
+# Fix A: compute_n_samples() caps samples at max(20, total_frames//2).
 # Fix B: Refactored to seek directly to target frame indices via cv2.VideoCapture.
 # Fix C: Replaced KMeans with saturation-weighted median (pure numpy, O(N)).
 # Fix D: Added extraction_cancel_requested flag + POST /teams/extract-cancel endpoint.
@@ -1255,41 +1258,41 @@ class TestCandidateFramesMinimumGap:
 
 
 class TestColorSampleFramesCapped:
-    """_compute_n_samples must never request more than half the video frames."""
+    """compute_n_samples must never request more than half the video frames."""
 
     def test_short_video_caps_samples(self) -> None:
         """160-frame video with color_sample_frames=150 must yield n_samples <= 80."""
-        from playreveal.api.routers.teams import _compute_n_samples
+        from playreveal.pipeline.color_extraction import compute_n_samples
 
-        n = _compute_n_samples(total_frames=160, color_sample_frames=150)
+        n = compute_n_samples(total_frames=160, color_sample_frames=150)
         assert n <= 80, (
-            f"_compute_n_samples(160, 150) = {n}; expected <= 80 (half of total_frames)"
+            f"compute_n_samples(160, 150) = {n}; expected <= 80 (half of total_frames)"
         )
 
     def test_short_video_respects_min_of_20(self) -> None:
         """Very short video (30 frames) must still return at least 20 samples."""
-        from playreveal.api.routers.teams import _compute_n_samples
+        from playreveal.pipeline.color_extraction import compute_n_samples
 
-        n = _compute_n_samples(total_frames=30, color_sample_frames=150)
+        n = compute_n_samples(total_frames=30, color_sample_frames=150)
         assert n >= 20, f"n_samples={n} is below the minimum of 20"
 
     def test_long_video_uses_config_cap(self) -> None:
         """Long video (10 000 frames) must not exceed color_sample_frames."""
-        from playreveal.api.routers.teams import _compute_n_samples
+        from playreveal.pipeline.color_extraction import compute_n_samples
 
-        n = _compute_n_samples(total_frames=10_000, color_sample_frames=150)
+        n = compute_n_samples(total_frames=10_000, color_sample_frames=150)
         assert n <= 150, f"n_samples={n} exceeds color_sample_frames=150"
 
     def test_unknown_length_returns_config_value(self) -> None:
         """total_frames=0 (unknown container) must pass through config value unchanged."""
-        from playreveal.api.routers.teams import _compute_n_samples
+        from playreveal.pipeline.color_extraction import compute_n_samples
 
-        n = _compute_n_samples(total_frames=0, color_sample_frames=150)
+        n = compute_n_samples(total_frames=0, color_sample_frames=150)
         assert n == 150
 
 
 class TestColorExtractionSeekBased:
-    """_extract_colors_with_detection must seek to target frames, not iterate sequentially.
+    """extract_colors_with_detection must seek to target frames, not iterate sequentially.
 
     Before fix: VideoReader.frames() was used, decoding every frame even when
     sample_every=900. After fix: cv2.VideoCapture.set(POS_FRAMES) jumps directly.
@@ -1318,23 +1321,28 @@ class TestColorExtractionSeekBased:
         return cap
 
     def test_video_reader_not_used_in_extraction(self) -> None:
-        """After fix, VideoReader must not be instantiated inside _extract_colors_with_detection."""
+        """After fix, VideoReader must not be instantiated inside extract_colors_with_detection."""
 
-        from playreveal.api.routers.teams import _extract_colors_with_detection
         from playreveal.config import Phase1Config
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         cfg = Phase1Config(color_sample_frames=150)
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
-                _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+                # Blank frames have no colour: the pixel-sampling fallback is not under test here.
+                with patch(
+                    "playreveal.pipeline.color_extraction.sample_jersey_colors",
+                    return_value=[[10.0, 200.0, 180.0]] * 3,
+                ):
+                    extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
 
-        import playreveal.api.routers.teams as _teams_mod
+        import playreveal.pipeline.color_extraction as _teams_mod
         assert not hasattr(_teams_mod, "VideoReader"), (
             "VideoReader must not be importable from the teams router; "
             "seek-based extraction must use cv2.VideoCapture directly"
@@ -1343,27 +1351,30 @@ class TestColorExtractionSeekBased:
     def test_read_called_at_most_n_samples_times(self) -> None:
         """cap.read() must be called at most n_samples times, not total_frames times."""
 
-        from playreveal.api.routers.teams import _compute_n_samples, _extract_colors_with_detection
         from playreveal.config import Phase1Config
+        from playreveal.pipeline.color_extraction import (
+            compute_n_samples,
+            extract_colors_with_detection,
+        )
 
         cfg = Phase1Config(color_sample_frames=150)
         total_frames = 160
         cap_mock = self._make_cap_mock(total_frames)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
                 # Patch the fallback so it doesn't trigger extra cap.read() calls
                 with patch(
-                    "playreveal.api.routers.teams._sample_jersey_colors",
+                    "playreveal.pipeline.color_extraction.sample_jersey_colors",
                     return_value=[[10.0, 200.0, 180.0]] * 3,
                 ):
-                    _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+                    extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
 
-        expected_max = _compute_n_samples(total_frames, cfg.color_sample_frames)
+        expected_max = compute_n_samples(total_frames, cfg.color_sample_frames)
         assert cap_mock.read.call_count <= expected_max, (
             f"cap.read() called {cap_mock.read.call_count} times; "
             f"expected at most {expected_max} for a {total_frames}-frame video"
@@ -1373,19 +1384,24 @@ class TestColorExtractionSeekBased:
         """cap.set(CAP_PROP_POS_FRAMES, ...) must be called for every target frame."""
         import cv2
 
-        from playreveal.api.routers.teams import _extract_colors_with_detection
         from playreveal.config import Phase1Config
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
         cfg = Phase1Config(color_sample_frames=150)
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
-                _extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
+                # Blank frames have no colour: the pixel-sampling fallback is not under test here.
+                with patch(
+                    "playreveal.pipeline.color_extraction.sample_jersey_colors",
+                    return_value=[[10.0, 200.0, 180.0]] * 3,
+                ):
+                    extract_colors_with_detection("fake.mp4", cfg, lambda _: None)
 
         pos_frame_sets = [
             c for c in cap_mock.set.call_args_list
@@ -1470,6 +1486,7 @@ class TestCancelExtraction:
                 )
             assert create_resp.status_code == 201, create_resp.text
             game_id = create_resp.json()["id"]
+            force_game(game_id, extraction_status="RUNNING")
 
             resp = await api_client.post(f"/games/{game_id}/teams/extract-cancel")
             assert resp.status_code == 200, (
@@ -1489,15 +1506,15 @@ class TestCancelExtraction:
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_extraction_stops_when_cancel_callable_returns_true(self) -> None:
-        """_extract_colors_with_detection must raise _ExtractionCancelledError when cancel_check() is True."""
+        """extract_colors_with_detection must raise ExtractionCancelledError when cancel_check() is True."""
         import cv2
         import pytest
 
-        from playreveal.api.routers.teams import (
-            _extract_colors_with_detection,
-            _ExtractionCancelledError,
-        )
         from playreveal.config import Phase1Config
+        from playreveal.pipeline.color_extraction import (
+            ExtractionCancelledError,
+            extract_colors_with_detection,
+        )
 
         cfg = Phase1Config(color_sample_frames=150)
 
@@ -1515,13 +1532,13 @@ class TestCancelExtraction:
         cap_mock.read.return_value = (True, np.zeros((72, 128, 3), dtype=np.uint8))
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.api.routers.teams.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
                 MockDet.return_value = mock_det
-                with pytest.raises(_ExtractionCancelledError):
-                    _extract_colors_with_detection(
+                with pytest.raises(ExtractionCancelledError):
+                    extract_colors_with_detection(
                         "fake.mp4",
                         cfg,
                         lambda _: None,
@@ -1568,7 +1585,7 @@ class TestKmeansNumpyInUtils:
 
     def test_utils_and_router_refer_to_same_function(self) -> None:
         """teams._kmeans_numpy must be the same object as utils._kmeans_numpy after refactor."""
-        from playreveal.api.routers.teams import _kmeans_numpy as teams_fn
+        from playreveal.pipeline.color_extraction import _kmeans_numpy as teams_fn
         from playreveal.utils.numpy_fallbacks import _kmeans_numpy as utils_fn
 
         assert teams_fn is utils_fn, (

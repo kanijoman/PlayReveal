@@ -17,6 +17,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -28,7 +29,6 @@ class Base(DeclarativeBase):
 
 class GameStatus(enum.StrEnum):
     UPLOADED = "UPLOADED"
-    CALIBRATING = "CALIBRATING"
     TEAM_ASSIGNMENT = "TEAM_ASSIGNMENT"
     READY = "READY"
     ANALYZING = "ANALYZING"
@@ -70,6 +70,10 @@ class GameSession(Base):
     extraction_progress_pct: Mapped[float] = mapped_column(default=0.0, nullable=False)
     extraction_status: Mapped[str] = mapped_column(String(20), default="IDLE", nullable=False)
     extraction_cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # The run that owns the extraction fields: a task that is no longer the current one stops and
+    # publishes nothing (cancel and relaunch must not leave two runs writing).
+    extraction_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    extraction_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     timeline_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     quality_report_path: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -83,6 +87,7 @@ class GameSession(Base):
 
 class TeamCluster(Base):
     __tablename__ = "team_clusters"
+    __table_args__ = (UniqueConstraint("game_id", "cluster_index", name="uq_team_clusters_game_index"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     game_id: Mapped[str] = mapped_column(String(36), ForeignKey("game_sessions.id"), nullable=False)

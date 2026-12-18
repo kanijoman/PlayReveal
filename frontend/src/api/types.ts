@@ -2,7 +2,6 @@
 
 export type GameStatus =
   | 'UPLOADED'
-  | 'CALIBRATING'
   | 'TEAM_ASSIGNMENT'
   | 'READY'
   | 'ANALYZING'
@@ -85,8 +84,9 @@ export interface AnalysisStatusResponse {
 }
 
 export interface ExtractionStatusResponse {
-  extraction_status: 'IDLE' | 'RUNNING' | 'DONE' | 'ERROR';
+  extraction_status: 'IDLE' | 'RUNNING' | 'DONE' | 'ERROR' | 'CANCELLED';
   extraction_progress_pct: number;
+  extraction_error: string | null;  // why the last run ended in ERROR
 }
 
 // --- Timeline / Report ---

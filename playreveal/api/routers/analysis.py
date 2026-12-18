@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session
 from playreveal.api.schemas import AnalysisStatusResponse
+from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
+
+if TYPE_CHECKING:  # heavy import, only for the annotation
+    from playreveal.pipeline.phase1 import Phase1Result
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/games/{game_id}/analysis", tags=["analysis"])
 
@@ -61,31 +69,51 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
             except Exception:  # noqa: BLE001
                 homography_matrix = None
 
-        game.status = GameStatus.ANALYZING
-        game.analysis_progress_pct = 0.0
-        game.analysis_current_step = "Starting pipeline"
-        session.commit()
-
+        # The request already moved the game to ANALYZING (see start_analysis).
         pipeline = Phase1Pipeline(cfg)
-        result = pipeline.run(
-            Path(game.video_path),
-            homography_matrix=homography_matrix,
-            progress_cb=_progress_cb,
-        )
+        try:
+            result = pipeline.run(
+                Path(game.video_path),
+                homography_matrix=homography_matrix,
+                progress_cb=_progress_cb,
+            )
+        except Exception as exc:  # noqa: BLE001 - a crash must not leave the game ANALYZING for ever
+            logger.exception("Analysis of game %s crashed", game_id)
+            _mark_failed(session, game_id, exc)
+            return
 
-        if result.success and result.timeline_path is not None:
-            game.status = GameStatus.DONE
-            game.timeline_path = str(result.timeline_path)
-            if result.quality_report is not None:
-                qr_path = cfg.game_dir(game_id) / "quality_report.json"
-                qr_path.write_text(result.quality_report.model_dump_json(indent=2), encoding="utf-8")
-                game.quality_report_path = str(qr_path)
-        else:
-            game.status = GameStatus.FAILED
+        try:
+            _store_result(session, game, result, cfg)
+        except Exception as exc:  # noqa: BLE001 - e.g. the report cannot be written
+            logger.exception("Storing the result of game %s failed", game_id)
+            session.rollback()
+            _mark_failed(session, game_id, exc)
 
-        game.analysis_progress_pct = 100.0
-        game.analysis_errors = json.dumps(result.errors)
+
+def _mark_failed(session: Session, game_id: str, exc: Exception) -> None:
+    """End the analysis as FAILED with the reason (the game never stays ANALYZING)."""
+    game = session.get(GameSession, game_id)
+    if game is not None:
+        game.status = GameStatus.FAILED
+        game.analysis_errors = json.dumps([f"{type(exc).__name__}: {exc}"])
         session.commit()
+
+
+def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg: Phase1Config) -> None:
+    """Write the outcome of the pipeline (and its quality report) on the game in one commit."""
+    if result.success and result.timeline_path is not None:
+        game.status = GameStatus.DONE
+        game.timeline_path = str(result.timeline_path)
+        if result.quality_report is not None:
+            qr_path = cfg.game_dir(game.id) / "quality_report.json"
+            qr_path.write_text(result.quality_report.model_dump_json(indent=2), encoding="utf-8")
+            game.quality_report_path = str(qr_path)
+    else:
+        game.status = GameStatus.FAILED
+
+    game.analysis_progress_pct = 100.0
+    game.analysis_errors = json.dumps(result.errors)
+    session.commit()
 
 
 @router.post("/start", status_code=status.HTTP_202_ACCEPTED)
@@ -95,12 +123,14 @@ def start_analysis(
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> dict[str, str]:
-    game = _get_game_or_404(game_id, session)
-    if game.status != GameStatus.READY:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Game must be in READY status to start analysis (current: {game.status})",
-        )
+    _get_game_or_404(game_id, session)
+    # The claim is the check: from READY (or FAILED, a retry) it moves the game to ANALYZING in
+    # this request, so a second start (another tab) is a 409 instead of a second pipeline.
+    claim(
+        session, game_id, Action.START_ANALYSIS, GameStatus.ANALYZING,
+        analysis_progress_pct=0.0, analysis_current_step="Starting pipeline", analysis_errors="[]",
+    )
+    session.commit()
     background_tasks.add_task(_run_pipeline_task, game_id, cfg)
     return {"message": "Analysis started"}
 

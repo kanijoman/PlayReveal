@@ -13,6 +13,7 @@ import {
   deleteCalibrationProfile,
 } from '../api/games';
 import { useT } from '../i18n';
+import { runIfConfirmed } from '../lib/confirmAction';
 
 export default function Calibrate() {
   const t = useT();
@@ -95,9 +96,11 @@ export default function Calibrate() {
   const { mutate: deleteProfile } = useMutation({
     mutationFn: (pid: number) => deleteCalibrationProfile(pid),
     onSuccess: () => {
+      setError(null);
       setSelectedProfileId('');
       queryClient.invalidateQueries({ queryKey: ['calibration-profiles'] });
     },
+    onError: (err: Error) => setError(err.message),
   });
 
   if (!id) return null;
@@ -185,7 +188,7 @@ export default function Calibrate() {
                 </button>
                 {selectedProfileId !== '' && (
                   <button
-                    onClick={() => deleteProfile(selectedProfileId as number)}
+                    onClick={() => runIfConfirmed(t.confirmDeleteProfile, () => deleteProfile(selectedProfileId as number))}
                     className="text-red-400 hover:text-red-300 text-xs px-2"
                   >
                     {t.deleteProfile}
