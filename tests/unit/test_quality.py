@@ -133,12 +133,12 @@ class TestVideoQualityAnalyzer:
         assert report.is_acceptable(sample_config) is True
         assert report.avg_track_confidence == pytest.approx(0.9, abs=1e-3)
 
-    def test_high_lost_ratio_is_not_acceptable(self, sample_config) -> None:
-        records = [
-            _make_enriched(frame_idx=i, track_state=TrackState.LOST)
-            for i in range(50)
-        ]
-        timeline = _make_timeline(records=records, total_frames=50)
-        analyzer = VideoQualityAnalyzer()
-        report = analyzer.analyze(timeline, sample_config)
+    def test_a_track_missing_most_of_its_life_is_not_acceptable(self, sample_config) -> None:
+        """Regression (#106): this used to pass for the wrong reason (one player per frame is low
+        coverage) and TrackState.LOST was never produced. Lost is now the share of frames inside a
+        track's life without a detection; coverage is kept fine here (3 continuous players)."""
+        steady = [_make_enriched(track_id=t, frame_idx=i, confidence=0.9) for i in range(50) for t in range(3)]
+        flicker = [_make_enriched(track_id=t, frame_idx=f) for t in range(10, 20) for f in (0, 49)]
+        report = VideoQualityAnalyzer().analyze(_make_timeline(steady + flicker, total_frames=50), sample_config)
+        assert report.frames_below_min_players == 0
         assert report.is_acceptable(sample_config) is False

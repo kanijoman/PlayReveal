@@ -156,6 +156,17 @@ def _note_video_shortfall(reader: VideoReader, max_ratio: float, errors: list[st
         )
 
 
+def _note_low_quality(report: QualityReport, cfg: Phase1Config, errors: list[str]) -> None:
+    """Warn (the analysis still succeeds) when the report misses the acceptance thresholds."""
+    if not report.is_acceptable(cfg):
+        errors.append(
+            "Calidad del análisis por debajo del umbral aceptable: "
+            f"{report.frames_below_min_players} de {report.total_frames} fotogramas con menos de "
+            f"{cfg.min_players_per_frame} jugadores, confianza media {report.avg_track_confidence:.2f}, "
+            f"perdidos {report.lost_track_ratio:.0%}"
+        )
+
+
 def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str]) -> bool:
     """Report failed inference frames in *errors*; True when they exceed *max_ratio* (analysis failed)."""
     if not failures.failed:
@@ -368,6 +379,7 @@ class Phase1Pipeline:
         analyzer = VideoQualityAnalyzer()
         report = analyzer.analyze(timeline, cfg)
         logger.info("Phase1 complete: %s", report.summary())
+        _note_low_quality(report, cfg, errors)
 
         _cb(100.0, "Completado")
         return Phase1Result(

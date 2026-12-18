@@ -360,3 +360,19 @@ class TestTruncatedVideoRegression:
         result, timeline = self._run(sample_config, tmp_path, keep=1.0)
         assert timeline["total_frames"] == 100
         assert not any("truncad" in e.lower() or "incomplet" in e.lower() for e in result.errors)
+
+
+class TestQualityWarningRegression:
+    """Regression #106: ``is_acceptable`` was never called, so an analysis that detected nothing
+    looked fine. The pipeline now reports it in ``errors`` (a warning: success stays True)."""
+
+    def test_video_with_no_detections_warns_about_quality(self, sample_config, tmp_path) -> None:
+        mock_result = MagicMock()
+        mock_result.boxes = None
+        model = MagicMock()
+        model.predict.return_value = [mock_result]
+        model.names = {0: "person", 32: "sports ball"}
+        with patch("ultralytics.YOLO", return_value=model):
+            result = Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
+        assert result.success is True
+        assert any("calidad" in e.lower() for e in result.errors), result.errors

@@ -6,13 +6,13 @@ Stateless — all computation derives from the GameTimeline data structure.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
 from playreveal.detection.models import DetectionClass
-from playreveal.export.models import GameTimeline
-from playreveal.tracking.models import TrackState
+from playreveal.export.models import EnrichedTrackRecord, GameTimeline
 
 
 class QualityReport(BaseModel):
@@ -25,17 +25,18 @@ class QualityReport(BaseModel):
     track_id_switch_count: int
     ball_visibility_ratio: float
     avg_track_confidence: float
+    # Share of the frames inside each player track's life (first to last detection) with no detection.
     lost_track_ratio: float
 
     def is_acceptable(self, config: Phase1Config) -> bool:
-        """Return True if the pipeline output meets minimum quality thresholds."""
+        """Return True if the pipeline output meets the quality thresholds of *config*."""
         low_coverage_ratio = (
             self.frames_below_min_players / self.total_frames if self.total_frames > 0 else 1.0
         )
         return (
-            low_coverage_ratio < 0.3
-            and self.avg_track_confidence >= 0.4
-            and self.lost_track_ratio < 0.5
+            low_coverage_ratio < config.quality_max_low_coverage_ratio
+            and self.avg_track_confidence >= config.quality_min_avg_confidence
+            and self.lost_track_ratio < config.quality_max_lost_ratio
         )
 
     def summary(self) -> str:
@@ -48,6 +49,19 @@ class QualityReport(BaseModel):
             f"Avg conf: {self.avg_track_confidence:.2f} | "
             f"Lost ratio: {self.lost_track_ratio:.0%}"
         )
+
+
+def _lost_track_ratio(player_records: Iterable[EnrichedTrackRecord]) -> float:
+    """Frames inside the life of each track (first to last detection) with no detection, over those lives."""
+    frames_by_track: dict[int, list[int]] = {}
+    for r in player_records:
+        frames_by_track.setdefault(r.track_id, []).append(r.frame_idx)
+    span = lost = 0
+    for frames in frames_by_track.values():
+        life = max(frames) - min(frames) + 1
+        span += life
+        lost += life - len(set(frames))
+    return lost / span if span else 0.0
 
 
 class VideoQualityAnalyzer:
@@ -67,26 +81,25 @@ class VideoQualityAnalyzer:
                 lost_track_ratio=0.0,
             )
 
+        total = timeline.total_frames
         player_records = [
             r for r in records
             if r.detection_class == DetectionClass.PLAYER and r.is_in_court
         ]
-        frames_with_records: Counter[int] = Counter(r.frame_idx for r in player_records)
-        frames_below = sum(
-            1 for c in frames_with_records.values() if c < config.min_players_per_frame
-        )
-        avg_per_frame = len(player_records) / max(len(frames_with_records), 1)
+        players_per_frame: Counter[int] = Counter(r.frame_idx for r in player_records)
+        # Frames with no player count too: they are the ones the analysis failed on.
+        frames_ok = sum(1 for c in players_per_frame.values() if c >= config.min_players_per_frame)
+        frames_below = max(total - frames_ok, 0)
+        avg_per_frame = len(player_records) / total if total > 0 else 0.0
 
         ball_frames = {
             r.frame_idx for r in records
             if r.detection_class == DetectionClass.BALL and not r.interpolated
         }
-        all_frames = {r.frame_idx for r in records}
-        ball_ratio = len(ball_frames) / len(all_frames) if all_frames else 0.0
+        ball_ratio = min(len(ball_frames) / total, 1.0) if total > 0 else 0.0
 
         avg_conf = sum(r.confidence for r in records) / len(records)
-        lost_count = sum(1 for r in records if r.track_state == TrackState.LOST)
-        lost_ratio = lost_count / len(records)
+        lost_ratio = _lost_track_ratio(r for r in records if r.detection_class == DetectionClass.PLAYER)
 
         id_switches = self._count_id_switches(player_records)
 
