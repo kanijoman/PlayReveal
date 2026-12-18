@@ -86,12 +86,14 @@ class TestLocalDetectorSeesTheOriginalFrame:
         model.names = {0: "person"}
         return model
 
-    def test_predict_gets_the_unsquashed_frame_and_boxes_are_not_rescaled_regression(self) -> None:
+    def test_predict_gets_the_unsquashed_frame_and_boxes_are_not_rescaled_regression(
+        self, weights_file: Path
+    ) -> None:
         """Symptom: a 400x800 video was squashed to 1280x720 and the boxes scaled back."""
         frame = _frame(400, 800, scale=3.2)  # the old pipeline resized by these factors
         model = self._model([10.0, 20.0, 50.0, 90.0])
         with patch("ultralytics.YOLO", return_value=model):
-            batch = PlayerDetector(Path("yolov8n.pt"), device="cpu", imgsz=640).detect(frame)
+            batch = PlayerDetector(weights_file, device="cpu", imgsz=640).detect(frame)
         args, kwargs = model.predict.call_args
         assert args[0] is frame.source_frame.bgr and args[0].shape == (800, 400, 3)
         assert kwargs["imgsz"] == 640

@@ -173,11 +173,20 @@ def reference_homography(reference_control_points: list[ControlPoint]) -> Homogr
 
 
 @pytest.fixture()
-def sample_config(tmp_path: Path) -> Phase1Config:
+def weights_file(tmp_path: Path) -> Path:
+    """A stand-in weights file. The detector refuses a model path that is not on disk (#147), so a
+    test that mocks YOLO still needs one, and must not depend on a stray yolov8n.pt in the cwd."""
+    path = tmp_path / "yolov8n.pt"
+    path.write_bytes(b"not real weights")
+    return path
+
+
+@pytest.fixture()
+def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
     """Phase1Config pointing to tmp_path so tests don't write to real dirs."""
     _ball_model = Path("models/basketball_ball.pt")
     cfg = Phase1Config(
-        model_path=Path("yolov8n.pt"),
+        model_path=weights_file,
         ball_model_path=_ball_model if _ball_model.exists() else None,
         output_dir=tmp_path,
         color_sample_frames=10,

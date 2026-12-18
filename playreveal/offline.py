@@ -8,6 +8,7 @@ an analysis or a request, so the runtime paths call these before loading a model
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 _OFFLINE_VARS = ("YOLO_OFFLINE", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
 
@@ -33,3 +34,16 @@ def disable_ultralytics_telemetry() -> None:
         events.enabled = False
     except (ImportError, AttributeError):  # a different Ultralytics layout: the variables still apply
         pass
+
+
+def require_local_weights(path: Path) -> None:
+    """Raise FileNotFoundError unless *path* is a weights file on disk.
+
+    YOLO_OFFLINE does not stop Ultralytics fetching a release name (``yolov8s.pt``) that is not
+    local, so the check happens before it is given the path (#147).
+    """
+    if not Path(path).is_file():
+        raise FileNotFoundError(
+            f"Weights not found: {path}. They are never downloaded during a run: fetch them on "
+            "purpose (scripts/download_models.py, docs/OPERATIONS.md) or point the model path at a local file."
+        )

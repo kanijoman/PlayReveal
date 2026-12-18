@@ -30,7 +30,11 @@ from playreveal.detection.models import (
     DetectionClass,
 )
 from playreveal.ingestion.preprocessor import ProcessedFrame
-from playreveal.offline import disable_ultralytics_telemetry, enforce_offline
+from playreveal.offline import (
+    disable_ultralytics_telemetry,
+    enforce_offline,
+    require_local_weights,
+)
 
 if TYPE_CHECKING:
     pass  # ultralytics imported lazily
@@ -100,6 +104,7 @@ class PlayerDetector:
         from ultralytics import YOLO  # type: ignore[attr-defined]
 
         disable_ultralytics_telemetry()
+        require_local_weights(self._model_path)
         model = YOLO(str(self._model_path))
         model.to(self._device)
 
@@ -121,6 +126,9 @@ class PlayerDetector:
         from ultralytics import YOLO  # type: ignore[attr-defined]
 
         disable_ultralytics_telemetry()
+        if self._ball_model_path is None:
+            raise ValueError("No ball model path configured")
+        require_local_weights(self._ball_model_path)
         model = YOLO(str(self._ball_model_path))
         model.to(self._device)
         if hasattr(model, "names") and model.names:
