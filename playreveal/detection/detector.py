@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from playreveal.detection.class_names import class_for_name
+from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import (
     BoundingBox,
     Detection,
@@ -47,6 +48,13 @@ class ModelLoadError(RuntimeError):
     def __init__(self, path: Path, cause: BaseException) -> None:
         super().__init__(f"Cannot load detection model '{path}': {cause}")
         self.path = path
+
+
+def _valid_box(x1: float, y1: float, x2: float, y2: float, frame: ProcessedFrame) -> BoundingBox | None:
+    """Box scaled back to the original frame, or None when degenerate (a bad box costs only itself)."""
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(frame.scale_x, frame.scale_y)
 
 
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
@@ -75,6 +83,7 @@ class PlayerDetector:
         self._ball_model_path = ball_model_path
         self._model: object | None = None
         self._ball_model: object | None = None
+        self.failures = FailureTally()
         self._class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
         self._ball_class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
 
@@ -125,11 +134,14 @@ class PlayerDetector:
     def detect(self, frame: ProcessedFrame) -> DetectionBatch:
         """Run inference. Returns empty batch on error — never raises."""
         try:
-            return self._run_inference(frame)
-        except Exception:  # noqa: BLE001
+            batch = self._run_inference(frame)
+            self.failures.record(None)
+            return batch
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Inference failed on frame %d — returning empty batch",
                 frame.source_frame.index,
+                exc_info=self.failures.record(exc),
             )
             return DetectionBatch(
                 frame_idx=frame.source_frame.index,
@@ -159,9 +171,9 @@ class PlayerDetector:
                     continue
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
                 conf = float(box.conf[0])
-                bbox = BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(
-                    frame.scale_x, frame.scale_y
-                )
+                bbox = _valid_box(x1, y1, x2, y2, frame)
+                if bbox is None:
+                    continue
                 detections.append(
                     Detection(
                         frame_idx=frame.source_frame.index,
@@ -227,6 +239,7 @@ class RoboflowPlayerDetector:
         self._api_key = api_key
         self._confidence_threshold = confidence_threshold
         self._client: object | None = None
+        self.failures = FailureTally()
 
     def load(self) -> None:
         """Create the API client now (no weights are loaded locally)."""
@@ -246,11 +259,14 @@ class RoboflowPlayerDetector:
     def detect(self, frame: ProcessedFrame) -> DetectionBatch:
         """Run inference via Roboflow API. Returns empty batch on error."""
         try:
-            return self._run_inference(frame)
-        except Exception:  # noqa: BLE001
+            batch = self._run_inference(frame)
+            self.failures.record(None)
+            return batch
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Roboflow inference failed on frame %d — returning empty batch",
                 frame.source_frame.index,
+                exc_info=self.failures.record(exc),
             )
             return DetectionBatch(
                 frame_idx=frame.source_frame.index,
@@ -274,12 +290,9 @@ class RoboflowPlayerDetector:
             # Roboflow returns center-based bbox
             cx, cy = pred["x"], pred["y"]
             w, h = pred["width"], pred["height"]
-            bbox = BoundingBox(
-                x_min=cx - w / 2,
-                y_min=cy - h / 2,
-                x_max=cx + w / 2,
-                y_max=cy + h / 2,
-            ).scale(frame.scale_x, frame.scale_y)
+            bbox = _valid_box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, frame)
+            if bbox is None:
+                continue
             detections.append(
                 Detection(
                     frame_idx=frame.source_frame.index,

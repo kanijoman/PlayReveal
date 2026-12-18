@@ -94,6 +94,9 @@ class Phase1Config(BaseModel):
     track_activation_threshold: float = Field(0.45, ge=0.0, le=1.0)
     max_lost_frames: int = Field(30, gt=0)
 
+    # Fraction of frames whose inference may fail before the analysis is declared failed.
+    max_failed_frame_ratio: float = Field(0.1, ge=0.0, le=1.0)
+
     # --- Court calibration ---
     homography_points_path: Path | None = None
     min_control_points: int = Field(4, ge=4)

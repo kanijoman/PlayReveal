@@ -284,3 +284,41 @@ class TestSingleBallRecordPerFrame:
         assert len(ball) >= 2
         assert len(frames) == len(set(frames)), "more than one BALL record in a frame"
         assert {r["track_id"] for r in ball} == {-1}
+
+
+class TestPersistentInferenceFailure:
+    """Regression #103: a CUDA error repeated on every frame ended in DONE with an empty timeline.
+
+    Fix: the pipeline counts failed frames, names the first error and fails above
+    ``max_failed_frame_ratio``; a few failed frames only leave a warning in ``errors``.
+    """
+
+    @staticmethod
+    def _run(sample_config, tmp_path, fail_every: int):
+        calls = 0
+
+        def predict(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if fail_every and calls % fail_every == 0:
+                raise RuntimeError("CUDA error: out of memory")
+            result = MagicMock()
+            result.boxes = None
+            return [result]
+
+        model = MagicMock()
+        model.predict.side_effect = predict
+        model.names = {0: "person", 32: "sports ball"}
+        with patch("ultralytics.YOLO", return_value=model):
+            return Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
+
+    def test_every_frame_failing_fails_the_analysis_naming_the_error(self, sample_config, tmp_path) -> None:
+        result = self._run(sample_config, tmp_path, fail_every=1)
+        assert result.success is False
+        assert any("CUDA error: out of memory" in e for e in result.errors), result.errors
+
+    def test_a_few_failed_frames_only_warn(self, sample_config, tmp_path) -> None:
+        cfg = sample_config.model_copy(update={"max_failed_frame_ratio": 0.5})
+        result = self._run(cfg, tmp_path, fail_every=5)
+        assert result.success is True
+        assert any("CUDA error: out of memory" in e for e in result.errors), result.errors

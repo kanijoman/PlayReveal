@@ -19,7 +19,7 @@ El pipeline procesa frame a frame: `VideoReader` → `FramePreprocessor` → `Pl
 | Paquete | Responsabilidad | Ficheros clave |
 |---|---|---|
 | `playreveal/ingestion` | lectura del vídeo con muestreo a `target_fps` (`effective_fps` y `effective_total_frames` describen el flujo que se procesa) y redimensionado | `video_reader.py`, `preprocessor.py` |
-| `playreveal/detection` | inferencia YOLO (modelo principal + modelo de balón opcional) o Roboflow serverless; mapeo de clases por nombre exacto (`class_names.py`, tabla compartida por ambos detectores: «baseball bat» o «football helmet» no son balón) | `detector.py`, `class_names.py`, `models.py` |
+| `playreveal/detection` | inferencia YOLO (modelo principal + modelo de balón opcional) o Roboflow serverless; mapeo de clases por nombre exacto (`class_names.py`, tabla compartida por ambos detectores: «baseball bat» o «football helmet» no son balón) | `detector.py`, `class_names.py`, `failures.py`, `models.py` |
 | `playreveal/tracking` | identidades entre frames con ByteTrack de supervision | `tracker.py`, `play_filter.py`, `ball_state.py`, `models.py` |
 | `playreveal/court` | modelo de cancha FIBA (28 × 15 m, origen esquina inferior izquierda), puntos de referencia FIBA con nombre, homografía desde puntos de control, transformación píxel → metros | `models.py`, `landmarks.py`, `homography.py`, `coordinates.py` |
 | `playreveal/signals` | velocidad, aceleración, rumbo, parado; pares por proximidad | `derivator.py` |

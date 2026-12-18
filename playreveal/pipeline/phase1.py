@@ -19,11 +19,12 @@ from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import CourtPoint
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
-from playreveal.detection.models import DetectionClass
+from playreveal.detection.failures import FailureTally
+from playreveal.detection.models import DetectionBatch, DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.ingestion.video_reader import VideoReader
+from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.ball_state import resolve_ball_contact
@@ -144,6 +145,60 @@ def filter_short_tracks(
     return [r for r in records if r.track_id in keep]
 
 
+def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str]) -> bool:
+    """Report failed inference frames in *errors*; True when they exceed *max_ratio* (analysis failed)."""
+    if not failures.failed:
+        return False
+    errors.append(failures.message())
+    return failures.ratio > max_ratio
+
+
+def _ball_record(
+    batch: DetectionBatch,
+    frame: VideoFrame,
+    derivator: SignalDerivator,
+    transformer: CourtCoordinateTransformer | None,
+) -> EnrichedTrackRecord | None:
+    """The only BALL record of a frame: the highest-confidence ball detection, track id -1.
+
+    The tracker ignores BALL (one tiny instance, single-frame hits), so it is injected here.
+    """
+    ball_dets = [d for d in batch.detections if d.detection_class == DetectionClass.BALL]
+    if not ball_dets:
+        return None
+    best = max(ball_dets, key=lambda d: d.confidence)
+    if transformer is not None:
+        ball_snap = TrackSnapshot(
+            track_id=_BALL_TRACK_ID,
+            detection_class=DetectionClass.BALL,
+            state=TrackState.CONFIRMED,
+            bbox=best.bbox,
+            confidence=best.confidence,
+            frame_idx=frame.index,
+            timestamp_ms=frame.timestamp_ms,
+        )
+        court_pos = transformer.track_to_court(ball_snap)
+    else:
+        court_pos = CourtPoint(x_m=0.0, y_m=0.0)
+    in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
+    signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
+    return EnrichedTrackRecord(
+        track_id=_BALL_TRACK_ID,
+        frame_idx=frame.index,
+        timestamp_ms=frame.timestamp_ms,
+        bbox=best.bbox,
+        court_pos=court_pos,
+        confidence=best.confidence,
+        track_state=TrackState.CONFIRMED,
+        detection_class=DetectionClass.BALL,
+        velocity_ms=signal.velocity_ms,
+        acceleration_ms2=signal.acceleration_ms2,
+        heading_deg=signal.heading_deg,
+        is_stationary=signal.is_stationary,
+        is_in_court=in_court,
+    )
+
+
 class Phase1Result(BaseModel):
     success: bool
     quality_report: QualityReport | None = None
@@ -257,48 +312,9 @@ class Phase1Pipeline:
                     )
                 )
 
-            # The tracker ignores BALL (one tiny instance, single-frame hits): inject the
-            # highest-confidence ball detection per frame directly, the only BALL record.
-            ball_dets = [
-                d for d in batch.detections
-                if d.detection_class == DetectionClass.BALL
-            ]
-            if ball_dets:
-                best = max(ball_dets, key=lambda d: d.confidence)
-                if transformer is not None:
-                    ball_snap = TrackSnapshot(
-                        track_id=_BALL_TRACK_ID,
-                        detection_class=DetectionClass.BALL,
-                        state=TrackState.CONFIRMED,
-                        bbox=best.bbox,
-                        confidence=best.confidence,
-                        frame_idx=frame.index,
-                        timestamp_ms=frame.timestamp_ms,
-                    )
-                    court_pos = transformer.track_to_court(ball_snap)
-                else:
-                    from playreveal.court.models import CourtPoint
-
-                    court_pos = CourtPoint(x_m=0.0, y_m=0.0)
-                in_court = _compute_is_in_court(court_pos, has_homography=transformer is not None)
-                signal = derivator.update(_BALL_TRACK_ID, frame.index, court_pos)
-                records.append(
-                    EnrichedTrackRecord(
-                        track_id=_BALL_TRACK_ID,
-                        frame_idx=frame.index,
-                        timestamp_ms=frame.timestamp_ms,
-                        bbox=best.bbox,
-                        court_pos=court_pos,
-                        confidence=best.confidence,
-                        track_state=TrackState.CONFIRMED,
-                        detection_class=DetectionClass.BALL,
-                        velocity_ms=signal.velocity_ms,
-                        acceleration_ms2=signal.acceleration_ms2,
-                        heading_deg=signal.heading_deg,
-                        is_stationary=signal.is_stationary,
-                        is_in_court=in_court,
-                    )
-                )
+            ball_record = _ball_record(batch, frame, derivator, transformer)
+            if ball_record is not None:
+                records.append(ball_record)
 
             if transformer is not None:
                 pairs = derivator.proximity_pairs(
@@ -311,6 +327,9 @@ class Phase1Pipeline:
                 frame_pct = frame.index / total_frames
                 # Scale detection phase to 5–80%
                 _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
+
+        if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
+            return Phase1Result(success=False, errors=errors)
 
         _cb(82.0, "Calculando señales")
 
