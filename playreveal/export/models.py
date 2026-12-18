@@ -48,6 +48,8 @@ class EnrichedTrackRecord(BaseModel):
     # Ball only: True when it is not in anyone's hands. Its court_pos is then NOT a position (the
     # floor homography does not hold in the air) and velocity/acceleration are 0 (#36).
     ball_in_flight: bool = False
+    # Ball only: True for a position filled between two detections (a guess, not an observation).
+    interpolated: bool = False
 
 
 class ProximityRecord(BaseModel):
@@ -97,6 +99,7 @@ class GameTimeline(BaseModel):
                     "is_stationary": r.is_stationary,
                     "is_in_court": r.is_in_court,
                     "ball_in_flight": r.ball_in_flight,
+                    "interpolated": r.interpolated,
                     "confidence": r.confidence,
                     "track_state": r.track_state.value,
                     "detection_class": r.detection_class.value,

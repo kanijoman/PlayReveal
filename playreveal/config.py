@@ -97,6 +97,10 @@ class Phase1Config(BaseModel):
     # Fraction of frames whose inference may fail before the analysis is declared failed.
     max_failed_frame_ratio: float = Field(0.1, ge=0.0, le=1.0)
 
+    # Ball gaps between two detections are filled (with a calibration only) up to these limits.
+    ball_interp_max_gap_s: float = Field(2.4, gt=0.0)
+    ball_interp_max_speed_ms: float = Field(20.0, gt=0.0)
+
     # --- Court calibration ---
     homography_points_path: Path | None = None
     min_control_points: int = Field(4, ge=4)

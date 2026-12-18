@@ -20,7 +20,7 @@ from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import CourtPoint
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
 from playreveal.detection.failures import FailureTally
-from playreveal.detection.models import DetectionBatch, DetectionClass
+from playreveal.detection.models import BoundingBox, DetectionBatch, DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
@@ -47,39 +47,27 @@ def interpolate_ball_positions(
     """Return *records* extended with synthetic BALL entries for frames between detections.
 
     For each consecutive pair of real BALL detections the gap is filled with
-    linearly-interpolated court positions, provided:
+    linearly-interpolated court positions and boxes (marked ``interpolated``), provided:
       • the gap is ≤ *max_gap_frames*
       • the implied velocity is ≤ *max_velocity_m_per_s*
+      • neither end is a ball in flight
 
+    Court positions only mean something with a calibration: callers skip uncalibrated videos.
     The function is pure — it never mutates the input list.
     """
     import math
 
-    import pandas as pd
-
-    from playreveal.court.models import CourtPoint
-    from playreveal.detection.models import DetectionClass
-    from playreveal.tracking.models import TrackState
-
     ball_records = sorted(
-        (r for r in records if r.detection_class == DetectionClass.BALL),
+        (r for r in records if r.detection_class == DetectionClass.BALL and not r.interpolated),
         key=lambda r: r.frame_idx,
     )
     if len(ball_records) < 2:
         return records
 
-    all_frame_indices = sorted({r.frame_idx for r in records})
-    existing_ball_frames = {r.frame_idx for r in ball_records}
-
-    x_series = pd.Series({r.frame_idx: r.court_pos.x_m for r in ball_records})
-    y_series = pd.Series({r.frame_idx: r.court_pos.y_m for r in ball_records})
-    x_interp = x_series.reindex(all_frame_indices).interpolate(method="linear")
-    y_interp = y_series.reindex(all_frame_indices).interpolate(method="linear")
-
+    frames_with_records = {r.frame_idx for r in records}
+    existing_ball_frames = {r.frame_idx for r in records if r.detection_class == DetectionClass.BALL}
     synthetic: list[EnrichedTrackRecord] = []
-    for i in range(len(ball_records) - 1):
-        anchor = ball_records[i]
-        next_det = ball_records[i + 1]
+    for anchor, next_det in zip(ball_records, ball_records[1:], strict=False):
         gap = next_det.frame_idx - anchor.frame_idx
         if gap > max_gap_frames or anchor.ball_in_flight or next_det.ball_in_flight:
             continue  # no floor position in the air: nothing to interpolate on the floor plane
@@ -91,31 +79,45 @@ def interpolate_ball_positions(
         if dt_s > 0 and dist_m / dt_s > max_velocity_m_per_s:
             continue
         for fi in range(anchor.frame_idx + 1, next_det.frame_idx):
-            if fi not in all_frame_indices or fi in existing_ball_frames:
+            if fi not in frames_with_records or fi in existing_ball_frames:
                 continue
-            x_val = x_interp.get(fi)
-            y_val = y_interp.get(fi)
-            if x_val is None or y_val is None or pd.isna(x_val) or pd.isna(y_val):
-                continue
-            synthetic.append(
-                EnrichedTrackRecord(
-                    track_id=anchor.track_id,
-                    frame_idx=fi,
-                    timestamp_ms=fi * (1000.0 / fps),
-                    bbox=anchor.bbox,
-                    court_pos=CourtPoint(x_m=float(x_val), y_m=float(y_val)),
-                    confidence=0.5,
-                    track_state=TrackState.CONFIRMED,
-                    detection_class=DetectionClass.BALL,
-                    velocity_ms=dist_m / dt_s if dt_s > 0 else 0.0,
-                    acceleration_ms2=0.0,
-                    heading_deg=0.0,
-                    is_stationary=False,
-                    is_in_court=True,
-                )
-            )
+            synthetic.append(_interpolated_ball(anchor, next_det, fi, fps, speed=dist_m / dt_s if dt_s > 0 else 0.0))
 
     return records + synthetic
+
+
+def _interpolated_ball(
+    anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, frame_idx: int, fps: float, *, speed: float
+) -> EnrichedTrackRecord:
+    """The ball at *frame_idx*, linearly between two detections (court position and box)."""
+    t = (frame_idx - anchor.frame_idx) / (nxt.frame_idx - anchor.frame_idx)
+
+    def lerp(a: float, b: float) -> float:
+        return a + (b - a) * t
+
+    a, b = anchor.bbox, nxt.bbox
+    return EnrichedTrackRecord(
+        track_id=anchor.track_id,
+        frame_idx=frame_idx,
+        timestamp_ms=frame_idx * (1000.0 / fps),
+        bbox=BoundingBox(
+            x_min=lerp(a.x_min, b.x_min), y_min=lerp(a.y_min, b.y_min),
+            x_max=lerp(a.x_max, b.x_max), y_max=lerp(a.y_max, b.y_max),
+        ),
+        court_pos=CourtPoint(
+            x_m=lerp(anchor.court_pos.x_m, nxt.court_pos.x_m),
+            y_m=lerp(anchor.court_pos.y_m, nxt.court_pos.y_m),
+        ),
+        confidence=0.5,
+        track_state=TrackState.CONFIRMED,
+        detection_class=DetectionClass.BALL,
+        velocity_ms=speed,
+        acceleration_ms2=0.0,
+        heading_deg=0.0,
+        is_stationary=False,
+        is_in_court=True,
+        interpolated=True,
+    )
 
 
 def _compute_is_in_court(court_pos: CourtPoint, has_homography: bool) -> bool:
@@ -215,7 +217,11 @@ def clean_records(
     if calibrated:  # ball in hand vs in flight needs court positions (#36)
         records = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact,
                                        stationary_threshold_ms=cfg.stationary_threshold_ms)
-    records = interpolate_ball_positions(records, fps=fps)
+    if calibrated:  # without homography every court_pos is (0, 0): the speed check means nothing
+        records = interpolate_ball_positions(
+            records, fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
+            max_gap_frames=round(cfg.ball_interp_max_gap_s * fps),
+        )
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated
         records = filter_in_play(records, fps=fps, config=cfg.play_filter)

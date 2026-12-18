@@ -131,7 +131,8 @@ class TestPipelineEffectiveFpsRegression:
                 MagicMock(side_effect=phase1.interpolate_ball_positions),
             ) as interpolate,
         ):
-            result = Phase1Pipeline(config=cfg).run(video_path)
+            # Calibrated: the ball is only interpolated with a homography.
+            result = Phase1Pipeline(config=cfg).run(video_path, homography_matrix=np.eye(3))
 
         assert result.success is True, result.errors
         assert byte_track.call_args.kwargs["frame_rate"] == 12.5

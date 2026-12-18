@@ -761,6 +761,7 @@ class TestHomographyInjectedIntoPipeline:
         Phase1Result must be non-(0,0) for at least one record."""
         from unittest.mock import patch as _patch
 
+        from playreveal.detection.failures import FailureTally
         from playreveal.detection.models import (
             BoundingBox,
             Detection,
@@ -828,6 +829,7 @@ class TestHomographyInjectedIntoPipeline:
             MockVR.return_value.frames.return_value = iter([mock_frame])
             MockFP.return_value.process.return_value = MagicMock(source_frame=mock_frame)
             MockDet.return_value.detect.return_value = mock_batch
+            MockDet.return_value.failures = FailureTally()
             MockTrk.return_value.update.return_value = mock_track_frame
 
             mock_exporter = MagicMock()
@@ -1932,12 +1934,12 @@ class TestBallPositionInterpolation:
             "All interpolated records must have detection_class == BALL"
         )
 
-    def test_ball_visibility_reaches_50pct(self) -> None:
-        """After interpolation VideoQualityAnalyzer must report ball_visibility_ratio >= 0.50.
+    def test_ball_visibility_ignores_interpolated_positions(self) -> None:
+        """Interpolated positions are guesses: ball_visibility_ratio counts detected frames only (#104).
 
         Setup: 100 frames, BALL detected at frames 0 and 50 only (2% visibility).
         Gap = 50 frames; velocity = ~11.2 m / 2 s = 5.6 m/s < 20 m/s limit.
-        Interpolation must fill frames 1–49 (49 synthetic records) → 51/100 = 51%.
+        Interpolation fills frames 1–49, but visibility stays 2/100 (it was 51%).
         """
         from playreveal.config import Phase1Config
         from playreveal.metrics.quality import VideoQualityAnalyzer
@@ -1962,10 +1964,7 @@ class TestBallPositionInterpolation:
             proximity_records=[],
         )
         report = VideoQualityAnalyzer().analyze(enriched_timeline, Phase1Config())
-        assert report.ball_visibility_ratio >= 0.50, (
-            f"ball_visibility_ratio={report.ball_visibility_ratio:.2%} is below 0.50 "
-            "after interpolation with 50-frame gap at 5.6 m/s"
-        )
+        assert report.ball_visibility_ratio == pytest.approx(0.02)
 
     def test_fast_ball_gap_is_skipped(self) -> None:
         """A gap where implied velocity exceeds max_velocity_m_per_s must not be interpolated."""

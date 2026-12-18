@@ -23,7 +23,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 
 **Balón** (`playreveal/pipeline/phase1.py`)
 - No pasa por el tracker (`MultiObjectTracker` descarta las detecciones `BALL`): por frame se inyecta la de mayor confianza con `track_id = -1`, un único registro `BALL` por fotograma (#97).
-- `interpolate_ball_positions`: interpolación lineal en coordenadas de cancha entre detecciones si el hueco es ≤ 60 frames y la velocidad implícita ≤ 20 m/s.
+- `interpolate_ball_positions`: **solo con calibración** (sin homografía todas las posiciones son (0, 0) y la comprobación de velocidad no significa nada). Interpolación lineal de la posición en pista **y de la caja** entre detecciones si el hueco es ≤ `ball_interp_max_gap_s` (2,4 s) y la velocidad implícita ≤ `ball_interp_max_speed_ms` (20 m/s). Los registros llevan `interpolated = true`: no cuentan en la visibilidad del balón ni en las predicciones del banco (#104).
 - El modelo de balón anterior (`basketball_ball.pt`, YOLOv8n, 50 épocas, mAP50 = 0,993, visibilidad 89,7 %) no está en esta máquina; su mAP sugiere fuga entre train y val.
 
 **Calibración** (`playreveal/court`)
