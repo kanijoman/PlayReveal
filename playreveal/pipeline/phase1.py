@@ -220,7 +220,7 @@ def clean_records(
     if calibrated:  # without homography every court_pos is (0, 0): the speed check means nothing
         records = interpolate_ball_positions(
             records, fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
-            max_gap_frames=round(cfg.ball_interp_max_gap_s * fps),
+            max_gap_frames=int(cfg.ball_interp_max_gap_s * fps + 1e-9),  # never round the limit up
         )
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated

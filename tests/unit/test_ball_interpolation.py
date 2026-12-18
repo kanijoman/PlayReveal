@@ -58,6 +58,17 @@ class TestInterpolatedBalls:
         assert not any(r.interpolated for r in beyond)
 
 
+    @pytest.mark.parametrize(("anchor_gap_frames", "interpolated"), [(57, True), (58, False)])
+    def test_gap_limit_never_rounds_up_regression(self, anchor_gap_frames: int, interpolated: bool) -> None:
+        """Review of #143: at 24 fps round(2.4 * 24) = 58 frames let a 2.417 s gap through."""
+        fps, run = 24.0, 15
+        frames = [*range(run), *range(run - 1 + anchor_gap_frames, 2 * run - 1 + anchor_gap_frames)]
+        balls = [_ball(f, 120 + (f > run) * 30, 200, court=(3.0, 3.0)) for f in frames]
+        records = _player(range(frames[-1] + 1)) + balls
+        out = _balls(clean_records(records, fps=fps, cfg=CFG, calibrated=True))
+        assert any(r.interpolated for r in out) is interpolated
+
+
 class TestInterpolatedBallsAreNotEvidence:
     @staticmethod
     def _timeline(records: list, total: int) -> GameTimeline:

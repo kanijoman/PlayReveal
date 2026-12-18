@@ -6,10 +6,10 @@ or corrupt weights fail the run with ModelLoadError instead of an empty analysis
 On a per-frame inference failure detect() logs a warning and returns an empty
 batch — the pipeline must continue even with degraded frames.
 
-Class mapping is inferred automatically from the model's `names` dict:
-  Any class name containing "player", "person", or "referee" → PLAYER
-  Any class name containing "ball" or "basketball"            → BALL
-  Everything else                                              → ignored
+Class mapping is inferred from the model's `names` dict with the exact names of
+class_names.CLASS_BY_NAME ("person", "player", "referee" → PLAYER; "ball",
+"sports ball", "basketball" → BALL). Any other name, "baseball bat" included, is
+ignored; a model with no recognised class logs a warning.
 
 Falls back to COCO IDs (0=person, 32=sports ball) for generic models.
 """
@@ -59,7 +59,10 @@ def _valid_box(x1: float, y1: float, x2: float, y2: float, frame: ProcessedFrame
 
 def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
     """Build YOLO class-id → DetectionClass map from model class names (exact names, see class_names)."""
-    return {idx: cls for idx, name in names.items() if (cls := class_for_name(name)) is not None}
+    mapping = {idx: cls for idx, name in names.items() if (cls := class_for_name(name)) is not None}
+    if names and not mapping:
+        logger.warning("Model has no recognised class (names: %s): every detection will be ignored", sorted(names.values()))
+    return mapping
 
 
 class PlayerDetector:
