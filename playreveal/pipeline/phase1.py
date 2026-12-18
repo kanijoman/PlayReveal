@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel
 
-from playreveal.config import Phase1Config
+from playreveal.config import Phase1Config, seconds_to_frames
 from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import CourtPoint
@@ -264,7 +264,7 @@ def clean_records(
     if calibrated:  # without homography every court_pos is (0, 0): the speed check means nothing
         records = interpolate_ball_positions(
             records, fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
-            max_gap_frames=int(cfg.ball_interp_max_gap_s * fps + 1e-9),  # never round the limit up
+            max_gap_frames=seconds_to_frames(cfg.ball_interp_max_gap_s, fps),
         )
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
     if calibrated and cfg.drop_out_of_play:  # court positions only mean something calibrated
@@ -440,10 +440,7 @@ class Phase1Pipeline:
                 frame_rate=reader.effective_fps,
             )
         )
-        derivator = SignalDerivator(
-            fps=reader.effective_fps,
-            stationary_threshold_ms=cfg.stationary_threshold_ms,
-        )
+        derivator = SignalDerivator.from_config(cfg, fps=reader.effective_fps)
         transformer = self._load_transformer(cfg, homography_matrix=homography_matrix)
         game_dir = cfg.game_dir(video_path.parent.name)
         exporter = TrackExporter(output_dir=game_dir)

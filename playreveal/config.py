@@ -10,6 +10,16 @@ from pathlib import Path
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+def seconds_to_frames(seconds: float, fps: float) -> int:
+    """Frames that fit in *seconds* at *fps*, at least one, never rounded up.
+
+    Thresholds are configured in seconds because a count of frames changes meaning with the
+    processed fps (60 frames are 2.4 s at 25 fps and 1.2 s at 50). The epsilon absorbs float
+    products such as 2.4 * 25 = 59.99999999999999.
+    """
+    return max(1, int(seconds * fps + 1e-9))
+
+
 def _auto_device() -> str:
     """Return the best available compute device: 'cuda' > 'mps' > 'cpu'.
 
@@ -38,6 +48,28 @@ class BallContactConfig(BaseModel):
     # image overlaps it for a few frames only. Shorter gaps (hands hide the ball) do not break it.
     min_contact_s: float = Field(0.3, gt=0.0)
     gap_s: float = Field(0.2, ge=0.0)
+
+
+class JerseyColorConfig(BaseModel):
+    """Pixel selection of the dominant jersey colour (playreveal/identification/color_extractor.py).
+
+    OpenCV HSV: H 0-179, S and V 0-255. The teal court floor sits at S 55-65, so a white jersey
+    is S below 50.
+    """
+
+    model_config = {"frozen": True}
+
+    # White jersey: bright, unsaturated pixels, enough of the crop to be the jersey.
+    white_max_saturation: float = Field(50.0, ge=0.0, le=255.0)
+    white_min_value: float = Field(180.0, ge=0.0, le=255.0)
+    white_min_share: float = Field(0.15, gt=0.0, le=1.0)
+    # Black or dark jersey: dark pixels, enough of the crop.
+    dark_max_value: float = Field(80.0, ge=0.0, le=255.0)
+    dark_min_share: float = Field(0.10, gt=0.0, le=1.0)
+    # Coloured jersey: pixels above this saturation; the most saturated half (at most
+    # chromatic_max_samples of them) gives the colour.
+    chromatic_min_saturation: float = Field(50.0, ge=0.0, le=255.0)
+    chromatic_max_samples: int = Field(200, gt=0)
 
 
 class PlayFilterConfig(BaseModel):
@@ -94,7 +126,6 @@ class Phase1Config(BaseModel):
     # Maximum ByteTrack association cost 1 - IoU * confidence (not an IoU): see TrackerConfig.
     tracker_matching_threshold: float = Field(0.8, gt=0.0, le=1.0)
     track_activation_threshold: float = Field(0.45, ge=0.0, le=1.0)
-    max_lost_frames: int = Field(30, gt=0)
 
     # Fraction of frames whose inference may fail before the analysis is declared failed.
     max_failed_frame_ratio: float = Field(0.1, ge=0.0, le=1.0)
@@ -115,16 +146,15 @@ class Phase1Config(BaseModel):
 
     # --- Court calibration ---
     homography_points_path: Path | None = None
-    min_control_points: int = Field(4, ge=4)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)
-    max_processing_time_factor: float = Field(5.0, gt=0.0)
 
     # --- Signal derivation ---
     stationary_threshold_ms: float = Field(0.3, ge=0.0)
+    # A track unseen for longer than this restarts its speed (an occlusion, not a sprint).
+    signal_max_gap_s: float = Field(0.4, gt=0.0)
     proximity_max_distance_m: float = Field(4.0, gt=0.0)
-    min_stationary_frames: int = Field(8, gt=0)
 
     # --- Tracking quality ---
     min_track_frames: int = Field(10, gt=0)
@@ -139,6 +169,7 @@ class Phase1Config(BaseModel):
     jersey_region_ratio: float = Field(0.6, gt=0.0, le=1.0)
     n_team_clusters: int = Field(3, ge=2)
     min_jersey_region_px: int = Field(200, gt=0)
+    jersey_color: JerseyColorConfig = Field(default_factory=JerseyColorConfig)
 
     # --- Storage ---
     output_dir: Path = Path("outputs")
@@ -148,10 +179,7 @@ class Phase1Config(BaseModel):
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git
     bench_manifest_path: Path = Path("bench/manifest.json")  # versioned in git
 
-    # --- Storage: thumbnail ---
-    thumbnail_size: tuple[int, int] = (80, 120)
-
-    @field_validator("target_frame_size", "thumbnail_size", mode="before")
+    @field_validator("target_frame_size", mode="before")
     @classmethod
     def _validate_two_positive_ints(cls, v: object) -> object:
         if isinstance(v, list | tuple) and len(v) == 2:

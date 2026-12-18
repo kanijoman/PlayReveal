@@ -35,7 +35,7 @@ class TestEnforceOffline:
         assert os.environ["YOLO_OFFLINE"] == "1"
 
     def test_loading_the_detector_fixes_the_environment_and_silences_ultralytics_regression(
-        self, monkeypatch: pytest.MonkeyPatch, mocker: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, mocker: pytest.MonkeyPatch, weights_file: Path
     ) -> None:
         """Symptom: every analysis posted usage events to a third party (sync was on)."""
         for var in _OFFLINE_VARS:
@@ -46,9 +46,15 @@ class TestEnforceOffline:
         model = mocker.MagicMock()
         model.names = {0: "person", 32: "sports ball"}
         mocker.patch("ultralytics.YOLO", return_value=model)
-        PlayerDetector(model_path=Path("yolov8n.pt"), device="cpu").load()
+        PlayerDetector(model_path=weights_file, device="cpu").load()
         assert os.environ["YOLO_OFFLINE"] == "1"
         assert events.enabled is False
+
+
+def _transformers():  # noqa: ANN202
+    import transformers
+
+    return transformers
 
 
 class _Loads:
@@ -79,8 +85,8 @@ def fake_clip(monkeypatch: pytest.MonkeyPatch) -> _Loads:
         loads.kwargs = kwargs
         return lambda **_inputs: {}
 
-    monkeypatch.setattr(tc.CLIPModel, "from_pretrained", load_model, raising=False)
-    monkeypatch.setattr(tc.CLIPProcessor, "from_pretrained", load_processor, raising=False)
+    monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", load_model, raising=False)
+    monkeypatch.setattr(_transformers().CLIPProcessor, "from_pretrained", load_processor, raising=False)
     tc.reset_clip_cache()
     return loads
 
@@ -94,13 +100,13 @@ class TestClipIsLoadedOnce:
         import threading
         import time
 
-        original = tc.CLIPModel.from_pretrained
+        original = _transformers().CLIPModel.from_pretrained
 
         def slow_model(model_id: str, **kwargs: object):  # noqa: ANN202
             time.sleep(0.05)  # widen the race window
             return original(model_id, **kwargs)
 
-        monkeypatch.setattr(tc.CLIPModel, "from_pretrained", slow_model, raising=False)
+        monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", slow_model, raising=False)
         threads = [threading.Thread(target=tc._load_clip, daemon=True) for _ in range(6)]
         for t in threads:
             t.start()
@@ -126,8 +132,8 @@ class TestClipIsLoadedOnce:
             calls["n"] += 1
             raise OSError("not in the local cache")
 
-        monkeypatch.setattr(tc.CLIPModel, "from_pretrained", boom, raising=False)
-        monkeypatch.setattr(tc.CLIPProcessor, "from_pretrained", boom, raising=False)
+        monkeypatch.setattr(_transformers().CLIPModel, "from_pretrained", boom, raising=False)
+        monkeypatch.setattr(_transformers().CLIPProcessor, "from_pretrained", boom, raising=False)
         tc.reset_clip_cache()
         with caplog.at_level(logging.WARNING, logger="playreveal.identification.team_clusterer"):
             results = [tc.suggest_label_safe(_COLOR) for _ in range(3)]
@@ -168,3 +174,39 @@ class TestSuggestionReachesTheResponse:
         assert len(clusters) == 3
         assert {c["suggested_label"] for c in clusters} == {"TEAM_A"}
         assert {c["suggestion_confidence"] for c in clusters} == {0.9}
+
+
+class TestWeightsMustExistLocally:
+    """#147: YOLO_OFFLINE does not stop Ultralytics fetching a release name ("yolov8s.pt") that is
+    not on disk, so a run could still download 20+ MB from GitHub. The detector checks first."""
+
+    @pytest.mark.parametrize("which", ["model", "ball"])
+    def test_missing_weights_fail_before_ultralytics_can_download_regression(
+        self, tmp_path: Path, which: str
+    ) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from playreveal.detection.detector import ModelLoadError
+
+        present = tmp_path / "present.pt"
+        present.write_bytes(b"weights")
+        absent = tmp_path / "yolov8s.pt"  # a release name Ultralytics would fetch
+        detector = PlayerDetector(
+            model_path=absent if which == "model" else present,
+            ball_model_path=absent if which == "ball" else present,
+        )
+        with patch("ultralytics.YOLO", return_value=MagicMock()) as yolo:
+            with pytest.raises(ModelLoadError, match="yolov8s.pt") as err:
+                detector.load()
+        assert "download_models" in str(err.value.__cause__)  # the message says how to get them
+        loaded = [call.args[0] for call in yolo.call_args_list]
+        assert str(absent) not in loaded
+
+    def test_existing_weights_load_normally(self, tmp_path: Path) -> None:
+        from unittest.mock import MagicMock, patch
+
+        weights = tmp_path / "basketball.pt"
+        weights.write_bytes(b"weights")
+        with patch("ultralytics.YOLO", return_value=MagicMock()) as yolo:
+            PlayerDetector(model_path=weights).load()
+        assert yolo.call_args.args[0] == str(weights)

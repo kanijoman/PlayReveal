@@ -54,14 +54,14 @@ def _empty_yolo() -> MagicMock:
     return model
 
 
-def test_writes_one_prediction_per_clip(tmp_path: Path) -> None:
+def test_writes_one_prediction_per_clip(tmp_path: Path, weights_file: Path) -> None:
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
 
     with patch("ultralytics.YOLO", return_value=_empty_yolo()):
         code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
-                            "--out", str(out), "--model", "yolov8n.pt", "--device", "cpu"])
+                            "--out", str(out), "--model", str(weights_file), "--device", "cpu"])
 
     assert code == 0
     prediction = load_prediction(out / "c1", clip_id="c1")
@@ -83,14 +83,16 @@ def test_failed_clip_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert not (tmp_path / "preds" / "c1").exists()
 
 
-def test_reports_progress_per_clip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_reports_progress_per_clip(
+    tmp_path: Path, weights_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Long runs show progress (clip id and percentage) on stderr, not only a final line."""
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
 
     with patch("ultralytics.YOLO", return_value=_empty_yolo()):
         script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
-                     "--out", str(tmp_path / "preds"), "--model", "yolov8n.pt", "--device", "cpu"])
+                     "--out", str(tmp_path / "preds"), "--model", str(weights_file), "--device", "cpu"])
 
     err = capsys.readouterr().err
     assert "c1" in err and "100%" in err

@@ -36,7 +36,7 @@ class TestSkippedFramesAreNotDecoded:
         video = tmp_path / "v.mp4"
         video.write_bytes(b"x")
         cap = _cap(n_frames=60, fps=30.0)
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap):
+        with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=5.0)  # step 6
             delivered = list(reader.frames())
         assert len(delivered) == 10
@@ -49,7 +49,7 @@ class TestSkippedFramesAreNotDecoded:
         video.write_bytes(b"x")
         cap = _cap(n_frames=10, fps=25.0)
         cap.retrieve.side_effect = [(True, np.zeros((720, 1280, 3), dtype=np.uint8))] * 4 + [(False, None)]
-        with patch("playreveal.ingestion.video_reader.cv2.VideoCapture", return_value=cap):
+        with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=25.0)
             assert len(list(reader.frames())) == 4
         assert reader.missing_source_frames == 6
@@ -63,7 +63,7 @@ def _frame(width: int, height: int, scale: float = 1.0) -> ProcessedFrame:
 class TestPreprocessorResizesOnDemand:
     def test_process_does_not_resize_until_the_resized_frame_is_asked_for(self) -> None:
         source = VideoFrame(index=0, timestamp_ms=0.0, bgr=np.zeros((944, 1794, 3), dtype=np.uint8))
-        with patch("playreveal.ingestion.preprocessor.cv2.resize", wraps=cv2.resize) as resize:
+        with patch("cv2.resize", wraps=cv2.resize) as resize:
             processed = FramePreprocessor().process(source)
             assert resize.call_count == 0
             assert processed.bgr_resized.shape == (720, 1280, 3)
@@ -86,12 +86,14 @@ class TestLocalDetectorSeesTheOriginalFrame:
         model.names = {0: "person"}
         return model
 
-    def test_predict_gets_the_unsquashed_frame_and_boxes_are_not_rescaled_regression(self) -> None:
+    def test_predict_gets_the_unsquashed_frame_and_boxes_are_not_rescaled_regression(
+        self, weights_file: Path
+    ) -> None:
         """Symptom: a 400x800 video was squashed to 1280x720 and the boxes scaled back."""
         frame = _frame(400, 800, scale=3.2)  # the old pipeline resized by these factors
         model = self._model([10.0, 20.0, 50.0, 90.0])
         with patch("ultralytics.YOLO", return_value=model):
-            batch = PlayerDetector(Path("yolov8n.pt"), device="cpu", imgsz=640).detect(frame)
+            batch = PlayerDetector(weights_file, device="cpu", imgsz=640).detect(frame)
         args, kwargs = model.predict.call_args
         assert args[0] is frame.source_frame.bgr and args[0].shape == (800, 400, 3)
         assert kwargs["imgsz"] == 640

@@ -82,6 +82,13 @@ class TestPlayerDetector:
             assert len(call_log) == 1
 
 
+@pytest.fixture()
+def ball_weights(tmp_path: Path) -> Path:
+    path = tmp_path / "basketball_ball.pt"
+    path.write_bytes(b"not real weights")
+    return path
+
+
 class TestDualModelDetector:
     """MODEL-01: PlayerDetector must merge BALL detections from a secondary ball model.
 
@@ -102,7 +109,7 @@ class TestDualModelDetector:
         return box
 
     def test_ball_detections_from_secondary_model_are_merged(
-        self, sample_config
+        self, sample_config, ball_weights
     ) -> None:
         """When ball_model_path is set, BALL detections from it appear in the batch."""
         from playreveal.detection.models import DetectionClass
@@ -137,7 +144,7 @@ class TestDualModelDetector:
                 model_path=sample_config.model_path,
                 confidence_threshold=0.3,
                 device="cpu",
-                ball_model_path=Path("models/basketball_ball.pt"),
+                ball_model_path=ball_weights,
             )
             batch = detector.detect(_make_processed_frame())
 
@@ -159,7 +166,7 @@ class TestDualModelDetector:
         assert yolo_mock.predict.call_count == 1
 
     def test_secondary_model_non_ball_detections_are_discarded(
-        self, sample_config
+        self, sample_config, ball_weights
     ) -> None:
         """If the ball model happens to detect a non-ball class, it must be ignored."""
         import torch
@@ -185,14 +192,14 @@ class TestDualModelDetector:
         primary_model.names = {0: "person"}
 
         def yolo_factory(path: str) -> MagicMock:
-            return ball_model if "ball" in path else primary_model
+            return ball_model if path.endswith("_ball.pt") else primary_model
 
         with patch("ultralytics.YOLO", side_effect=yolo_factory):
             detector = PlayerDetector(
                 model_path=sample_config.model_path,
                 confidence_threshold=0.3,
                 device="cpu",
-                ball_model_path=Path("models/basketball_ball.pt"),
+                ball_model_path=ball_weights,
             )
             batch = detector.detect(_make_processed_frame())
 
@@ -210,17 +217,21 @@ class TestModelLoadFailsFastRegression:
     """
 
     @pytest.mark.parametrize("error", [FileNotFoundError("missing"), RuntimeError("corrupt")])
-    def test_load_raises_model_load_error_naming_the_path(self, error: Exception) -> None:
+    def test_load_raises_model_load_error_naming_the_path(
+        self, error: Exception, weights_file: Path
+    ) -> None:
+        """The weights exist (a missing file is test_offline.py's case): the constructor fails."""
         from playreveal.detection.detector import ModelLoadError
 
-        detector = PlayerDetector(model_path=Path("models/absent.pt"))
+        detector = PlayerDetector(model_path=weights_file)
         with (
             patch("ultralytics.YOLO", side_effect=error),
-            pytest.raises(ModelLoadError, match="absent.pt"),
+            pytest.raises(ModelLoadError, match="yolov8n.pt") as raised,
         ):
             detector.load()
+        assert raised.value.__cause__ is error
 
-    def test_load_raises_when_only_the_ball_model_fails(self) -> None:
+    def test_load_raises_when_only_the_ball_model_fails(self, weights_file, ball_weights) -> None:
         from playreveal.detection.detector import ModelLoadError
 
         good_model = MagicMock()
@@ -231,8 +242,8 @@ class TestModelLoadFailsFastRegression:
             return good_model
 
         detector = PlayerDetector(
-            model_path=Path("models/basketball.pt"),
-            ball_model_path=Path("models/basketball_ball.pt"),
+            model_path=weights_file,
+            ball_model_path=ball_weights,
         )
         with (
             patch("ultralytics.YOLO", side_effect=_yolo),
@@ -240,9 +251,9 @@ class TestModelLoadFailsFastRegression:
         ):
             detector.load()
 
-    def test_load_is_idempotent(self, yolo_mock) -> None:
+    def test_load_is_idempotent(self, yolo_mock, weights_file) -> None:
         with patch("ultralytics.YOLO", return_value=yolo_mock) as yolo:
-            detector = PlayerDetector(model_path=Path("yolov8n.pt"))
+            detector = PlayerDetector(model_path=weights_file)
             detector.load()
             detector.load()
             detector.detect(_make_processed_frame())

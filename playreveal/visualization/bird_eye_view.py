@@ -5,7 +5,6 @@ Single responsibility: create a top-down 2D visualisation of the court.
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from playreveal.court.coordinates import CourtCoordinateTransformer
@@ -40,6 +39,7 @@ class BirdEyeViewRenderer:
         transformer: CourtCoordinateTransformer,
     ) -> np.ndarray:
         """Return a bird's-eye view with all tracked objects plotted."""
+        import cv2  # noqa: PLC0415 (lazy)
         canvas = self.court_template()
         for snap in track_frame.confirmed_players():
             court = transformer.track_to_court(snap)
@@ -68,6 +68,7 @@ class BirdEyeViewRenderer:
 
     def _draw_court_lines(self, img: np.ndarray) -> None:
         """Draw basic FIBA court markings."""
+        import cv2  # noqa: PLC0415 (lazy)
         # Perimeter
         cv2.rectangle(img, (0, 0), (self._w - 1, self._h - 1), _LINE_COLOR, _LINE_THICKNESS)
         # Centre line

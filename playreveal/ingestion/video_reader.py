@@ -11,7 +11,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 
@@ -97,6 +96,8 @@ class VideoReader:
         return math.ceil(self.metadata.total_frames / self._step())
 
     def _read_metadata(self) -> VideoMetadata:
+        import cv2  # noqa: PLC0415 (lazy)
+
         cap = cv2.VideoCapture(str(self._path))
         if not cap.isOpened():
             raise VideoReadError(f"Cannot open video: {self._path}")
@@ -127,6 +128,8 @@ class VideoReader:
 
     def frames(self) -> Iterator[VideoFrame]:
         """Yields VideoFrame objects, downsampled to target_fps."""
+        import cv2  # noqa: PLC0415 (lazy)
+
         cap = cv2.VideoCapture(str(self._path))
         if not cap.isOpened():
             raise VideoReadError(f"Cannot open video: {self._path}")

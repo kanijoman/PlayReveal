@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-import cv2
 import numpy as np
 
 from playreveal.ingestion.video_reader import VideoFrame
@@ -29,6 +28,8 @@ class ProcessedFrame:
     @property
     def bgr_resized(self) -> np.ndarray:
         if self._resized is None:
+            import cv2  # noqa: PLC0415 (lazy)
+
             h, w = self.source_frame.bgr.shape[:2]
             resized = cv2.resize(self.source_frame.bgr, (round(w / self.scale_x), round(h / self.scale_y)))
             object.__setattr__(self, "_resized", resized)  # frozen dataclass: cache past __setattr__

@@ -12,13 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-# Module-level names exposed for monkeypatching in tests.
-try:
-    from transformers import CLIPModel, CLIPProcessor
-except ImportError:  # pragma: no cover
-    CLIPModel = None  # type: ignore[assignment,misc]
-    CLIPProcessor = None  # type: ignore[assignment,misc]
-
 from playreveal.identification.hsv import cluster_hsv, hsv_features
 from playreveal.identification.models import (
     JerseyColor,
@@ -93,7 +86,7 @@ class TeamClusterer:
         All heavy imports (transformers, cv2, PIL, torch) are lazy so the module
         can be imported even when these packages are absent.
 
-        Raises RuntimeError if transformers is not installed.
+        Raises RuntimeError if transformers is not installed or the weights are not in the local cache.
         """
         import cv2  # noqa: PLC0415 (lazy)
         import numpy as np  # noqa: PLC0415 (lazy)
@@ -101,12 +94,6 @@ class TeamClusterer:
         from PIL import Image  # noqa: PLC0415 (lazy)
 
         from playreveal.db.models import TeamLabel  # noqa: PLC0415 (avoid circular at top)
-
-        if CLIPModel is None or CLIPProcessor is None:  # pragma: no cover
-            raise RuntimeError(
-                "transformers is required for suggest_label. "
-                "Install it with: pip install transformers"
-            )
 
         prompts = [
             "basketball player wearing a colorful team jersey",
@@ -168,15 +155,16 @@ def _load_clip_locked() -> tuple[Any, Any]:
         return _clip_cache
     if _clip_error is not None:
         raise RuntimeError(_clip_error)
-    if CLIPModel is None or CLIPProcessor is None:  # pragma: no cover
-        _clip_error = "transformers is required for the team label suggestion (pip install transformers)"
-        raise RuntimeError(_clip_error)
     try:
         enforce_offline()
+        from transformers import CLIPModel, CLIPProcessor  # noqa: PLC0415 (lazy: pulls torch)
         _clip_cache = (
             CLIPProcessor.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
             CLIPModel.from_pretrained(_CLIP_MODEL_ID, local_files_only=True),
         )
+    except ImportError as exc:  # pragma: no cover - transformers is a declared dependency
+        _clip_error = f"transformers is required for the team label suggestion (pip install transformers): {exc}"
+        raise RuntimeError(_clip_error) from exc
     except Exception as exc:  # noqa: BLE001 - any load failure means no suggestion
         _clip_error = f"{type(exc).__name__}: {exc}"
         raise RuntimeError(_clip_error) from exc
