@@ -11,7 +11,7 @@
 `frontend/src/pages/` con React Router 7 (`frontend/src/App.tsx`):
 | Página | Función |
 |---|---|
-| `Dashboard` | lista de partidas con estado; borrar |
+| `Dashboard` | lista de partidas con estado; borrar (con confirmación traducida, `lib/confirmAction.ts`; borrar un perfil en `Calibrate` también la pide y muestra el error) |
 | `NewGame` | subir vídeo, nombre, equipo analizado y nombres de equipo; la subida no tiene timeout y muestra hecho/total, transcurrido y restante (`lib/uploadProgress.ts`) |
 | `GameDetail` | estado de la partida y pasos pendientes; en `FAILED`, «Reintentar análisis» |
 | `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`; sus `REFERENCE_POINTS` deben coincidir con `playreveal/court/landmarks.py`, lo comprueba `tests/unit/test_court_landmarks.py`), vista cenital y error de reproyección; aplicar o guardar perfiles |

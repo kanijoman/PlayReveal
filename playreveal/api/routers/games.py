@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import uuid
 from pathlib import Path
@@ -16,9 +17,12 @@ from playreveal.api.schemas import (
     GameResponse,
     TeamClusterResponse,
 )
+from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import ControlPointSet, GameSession, TeamCluster, TeamScope
 from playreveal.utils.serialization import parse_hsv as _parse_hsv
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -166,9 +170,39 @@ def delete_game(
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> None:
+    """Delete the game, its files and its results.
+
+    The guarded no-op ``claim`` takes SQLite's write lock, so no analysis or extraction can start
+    until this transaction ends. The folder is moved aside before the row goes: if it is in use the
+    game stays whole with a readable error, and a failure removing the moved folder cannot undo the
+    delete (it only leaves a ``.deleting-*`` folder, logged).
+    """
+    claim(session, game_id, Action.DELETE)
     game = _assert_game_exists(game_id, session)
     game_dir = cfg.game_dir(game_id)
-    session.delete(game)
-    session.commit()
-    if game_dir.exists():
-        shutil.rmtree(game_dir)
+    moved = _move_aside(game_dir) if game_dir.exists() else None
+    try:
+        session.delete(game)
+        session.commit()
+    except Exception:
+        if moved is not None:
+            moved.rename(game_dir)
+        raise
+    if moved is not None:
+        try:
+            shutil.rmtree(moved)
+        except OSError:
+            logger.warning("Could not remove %s after deleting game %s", moved, game_id, exc_info=True)
+
+
+def _move_aside(game_dir: Path) -> Path:
+    """Rename the game folder out of the way (atomic, same parent); 409 if its files are in use."""
+    target = game_dir.with_name(f".deleting-{game_dir.name}-{uuid.uuid4().hex[:8]}")
+    try:
+        game_dir.rename(target)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"The game's files are in use and could not be deleted; try again later ({exc})",
+        ) from exc
+    return target
