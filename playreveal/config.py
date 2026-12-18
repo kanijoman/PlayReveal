@@ -89,7 +89,8 @@ class Phase1Config(BaseModel):
     # --- Tracking ---
     tracker_max_age: int = Field(60, gt=0)
     tracker_min_hits: int = Field(3, gt=0)
-    tracker_iou_threshold: float = Field(0.4, ge=0.0, le=1.0)
+    # Maximum ByteTrack association cost 1 - IoU * confidence (not an IoU): see TrackerConfig.
+    tracker_matching_threshold: float = Field(0.8, gt=0.0, le=1.0)
     track_activation_threshold: float = Field(0.45, ge=0.0, le=1.0)
     max_lost_frames: int = Field(30, gt=0)
 

@@ -1737,7 +1737,8 @@ class TestCalibrationProfilesCRUD:
 #   into sv.ByteTrack so every pipeline run uses the tuned values by default.
 #   track_activation_threshold: 0.25 → 0.45
 #   tracker_max_age (lost_track_buffer): 30 → 60
-#   tracker_iou_threshold (minimum_matching_threshold): 0.3 → 0.4
+#   tracker_matching_threshold (minimum_matching_threshold): 0.3 → 0.4; reinterpreted as a
+#   cost 1 - IoU*conf with the library default 0.8 in #96.
 # ---------------------------------------------------------------------------
 
 
@@ -1765,13 +1766,11 @@ class TestByteTrackThresholdTuning:
             f"Expected 60, got {Phase1Config().tracker_max_age}"
         )
 
-    def test_minimum_matching_threshold_default_is_40pct(self) -> None:
-        """tracker_iou_threshold (used as minimum_matching_threshold) must default to 0.4."""
+    def test_minimum_matching_threshold_default_is_a_cost(self) -> None:
+        """tracker_matching_threshold is ByteTrack's max cost 1 - IoU*conf (library default 0.8)."""
         from playreveal.config import Phase1Config
 
-        assert Phase1Config().tracker_iou_threshold == 0.4, (
-            f"Expected 0.4, got {Phase1Config().tracker_iou_threshold}"
-        )
+        assert Phase1Config().tracker_matching_threshold == 0.8
 
     def test_tracker_config_has_activation_threshold_field(self) -> None:
         """TrackerConfig must include track_activation_threshold so the value
@@ -1785,20 +1784,12 @@ class TestByteTrackThresholdTuning:
         assert tc.track_activation_threshold == 0.45
 
     def test_bytetrack_instantiated_with_tuned_activation_threshold(self) -> None:
-        """MultiObjectTracker must create sv.ByteTrack with the configured
-        track_activation_threshold, not the hardcoded 0.25."""
-        from unittest.mock import MagicMock, patch
-
+        """The configured activation threshold is the one that opens a track: ByteTrack adds
+        0.1 internally (det_thresh), so MultiObjectTracker hands it the value minus 0.1 (#96)."""
         from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
-        with patch("playreveal.tracking.tracker.sv.ByteTrack") as mock_bt:
-            mock_bt.return_value = MagicMock()
-            MultiObjectTracker(TrackerConfig(track_activation_threshold=0.45))
-            call_kwargs = mock_bt.call_args.kwargs
-            assert call_kwargs.get("track_activation_threshold") == 0.45, (
-                f"sv.ByteTrack was called with {call_kwargs}, expected "
-                "track_activation_threshold=0.45"
-            )
+        tracker = MultiObjectTracker(TrackerConfig(track_activation_threshold=0.45))
+        assert tracker._tracker.det_thresh == pytest.approx(0.45)
 
 
 # ---------------------------------------------------------------------------

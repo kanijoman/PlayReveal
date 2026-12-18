@@ -382,7 +382,7 @@ class Phase1Pipeline:
             TrackerConfig(
                 max_age=cfg.tracker_max_age,
                 min_hits=cfg.tracker_min_hits,
-                iou_threshold=cfg.tracker_iou_threshold,
+                matching_threshold=cfg.tracker_matching_threshold,
                 track_activation_threshold=cfg.track_activation_threshold,
                 frame_rate=reader.effective_fps,
             )
