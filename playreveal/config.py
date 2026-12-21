@@ -6,6 +6,7 @@ All numeric thresholds are defined here. No magic numbers in domain code.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -116,6 +117,11 @@ class Phase1Config(BaseModel):
     confidence_threshold: float = Field(0.45, ge=0.0, le=1.0)
     # Long side the local detector works at (Ultralytics default 640); frames reach it unresized.
     detector_imgsz: int = Field(640, gt=0)
+    # Local detector family: YOLOv8 (Ultralytics, AGPL: experiments) or RF-DETR (Apache 2.0, #16).
+    detector_backend: Literal["yolo", "rfdetr"] = "yolo"
+    rfdetr_size: Literal["nano", "small", "base", "medium", "large"] = "small"
+    # Where the RF-DETR checkpoints live (RF-DETR's own cache); never downloaded during a run.
+    rfdetr_weights_dir: Path = Path.home() / ".cache" / "roboflow" / "models"
 
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
     # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
@@ -289,6 +295,28 @@ class PreannotationConfig(BaseModel):
 _default_config: Phase1Config | None = None
 
 
+def _section_overrides() -> dict[str, object]:
+    """Sub-configs (`ball_contact`, `calibration`, `play_filter`) built from their PLAYREVEAL_* variables."""
+    import os
+
+    kwargs: dict[str, object] = {}
+    contact = {f: float(v) for f, env in (("min_contact_s", "PLAYREVEAL_BALL_MIN_CONTACT_S"),
+                                          ("gap_s", "PLAYREVEAL_BALL_GAP_S"),
+                                          ("margin_frac", "PLAYREVEAL_BALL_MARGIN_FRAC"))
+               if (v := os.getenv(env))}
+    if contact:
+        kwargs["ball_contact"] = BallContactConfig(**contact)
+    calibration = {f: float(v) for f, env in (("ransac_threshold_m", "PLAYREVEAL_CALIBRATION_RANSAC_M"),
+                                              ("max_leave_one_out_error_m", "PLAYREVEAL_CALIBRATION_MAX_ERROR_M"))
+                   if (v := os.getenv(env))}
+    if calibration:
+        kwargs["calibration"] = CalibrationConfig(**calibration)
+    margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
+    if margin:
+        kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))
+    return kwargs
+
+
 def get_config() -> Phase1Config:
     """Returns the singleton default config, loading .env on first call."""
     global _default_config
@@ -302,34 +330,19 @@ def get_config() -> Phase1Config:
         except ImportError:
             pass  # python-dotenv optional
 
-        roboflow_model_id = os.getenv("ROBOFLOW_MODEL_ID") or None
-        model_path_override = os.getenv("PLAYREVEAL_MODEL_PATH")
-        ball_model_path_override = os.getenv("PLAYREVEAL_BALL_MODEL_PATH")
-        kwargs: dict[str, object] = {"roboflow_model_id": roboflow_model_id}
-        if model_path_override:
-            kwargs["model_path"] = Path(model_path_override)
-        if ball_model_path_override:
-            kwargs["ball_model_path"] = Path(ball_model_path_override)
-        bench_dir_override = os.getenv("PLAYREVEAL_BENCH_DIR")
-        if bench_dir_override:
-            kwargs["bench_dir"] = Path(bench_dir_override)
+        kwargs: dict[str, object] = {"roboflow_model_id": os.getenv("ROBOFLOW_MODEL_ID") or None}
+        for field, env in (("model_path", "PLAYREVEAL_MODEL_PATH"), ("ball_model_path", "PLAYREVEAL_BALL_MODEL_PATH"),
+                           ("bench_dir", "PLAYREVEAL_BENCH_DIR"), ("rfdetr_weights_dir", "PLAYREVEAL_RFDETR_WEIGHTS_DIR")):
+            if value := os.getenv(env):
+                kwargs[field] = Path(value)
+        for field, env in (("detector_backend", "PLAYREVEAL_DETECTOR_BACKEND"),
+                           ("rfdetr_size", "PLAYREVEAL_RFDETR_SIZE")):
+            if value := os.getenv(env):
+                kwargs[field] = value
         drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
         if drop:
             kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
-        contact = {f: float(v) for f, env in (("min_contact_s", "PLAYREVEAL_BALL_MIN_CONTACT_S"),
-                                              ("gap_s", "PLAYREVEAL_BALL_GAP_S"),
-                                              ("margin_frac", "PLAYREVEAL_BALL_MARGIN_FRAC"))
-                   if (v := os.getenv(env))}
-        if contact:
-            kwargs["ball_contact"] = BallContactConfig(**contact)
-        calibration = {f: float(v) for f, env in (("ransac_threshold_m", "PLAYREVEAL_CALIBRATION_RANSAC_M"),
-                                                  ("max_leave_one_out_error_m", "PLAYREVEAL_CALIBRATION_MAX_ERROR_M"))
-                       if (v := os.getenv(env))}
-        if calibration:
-            kwargs["calibration"] = CalibrationConfig(**calibration)
-        margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
-        if margin:
-            kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))
+        kwargs.update(_section_overrides())
         _default_config = Phase1Config(**kwargs)
     return _default_config
 

@@ -786,7 +786,7 @@ class TestHomographyInjectedIntoPipeline:
         with (
             _patch("playreveal.pipeline.phase1.VideoReader") as MockVR,  # noqa: N806
             _patch("playreveal.pipeline.phase1.FramePreprocessor") as MockFP,  # noqa: N806
-            _patch("playreveal.pipeline.phase1.PlayerDetector") as MockDet,  # noqa: N806
+            _patch("playreveal.detection.factory.PlayerDetector") as MockDet,  # noqa: N806
             _patch("playreveal.pipeline.phase1.MultiObjectTracker") as MockTrk,  # noqa: N806
             _patch("playreveal.pipeline.phase1.TrackExporter") as MockExp,  # noqa: N806
             _patch("playreveal.pipeline.phase1.VideoQualityAnalyzer") as MockQA,  # noqa: N806

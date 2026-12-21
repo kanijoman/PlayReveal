@@ -77,6 +77,9 @@ def save_prediction(prediction: ClipPrediction, directory: Path) -> None:
     files |= {directory / f"{name}.json": json.dumps(data[name]) + "\n"
               for name in ("homographies", "events", "run") if data[name] is not None}
     write_files_atomic(files)
+    for name in ("homographies", "events", "run"):  # the directory describes this prediction, not an older one
+        if data[name] is None:
+            (directory / f"{name}.json").unlink(missing_ok=True)
 
 
 def load_prediction(directory: Path, *, clip_id: str, n_frames: int | None = None) -> ClipPrediction:

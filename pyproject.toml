@@ -45,6 +45,10 @@ dev = [
   "types-aiofiles>=23.2",
   "pandas-stubs>=2.0",
 ]
+# RF-DETR detector (Apache 2.0, Phase1Config.detector_backend = "rfdetr", #16)
+rfdetr = [
+  "rfdetr>=1.13,<2",
+]
 # Bench annotation with a local CVAT server (scripts/cvat_bench.py upload/download)
 annotation = [
   "cvat-sdk>=2.85,<3",
@@ -69,7 +73,7 @@ ignore_missing_imports = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "scipy.*", "inference_sdk.*"]
+module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "scipy.*", "inference_sdk.*", "rfdetr.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
