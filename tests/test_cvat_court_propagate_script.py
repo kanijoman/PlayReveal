@@ -86,6 +86,37 @@ def test_the_court_is_closed_where_the_clip_leaves_the_live_play(tmp_path: Path)
     assert nodes[name][4][2] is True and nodes[name][3][2] is False  # closed at frame 5 (0-based 4)
 
 
+def test_frames_inside_a_replay_are_refused_instead_of_drafted_open_again_regression(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review of #162: a keyframe inside a replay reopened the nodes the closing had just hidden."""
+    bench, manifest = _setup(tmp_path, segments=True)
+    task = _CourtTask([_track({"c_bl": (9.0, 9.0)})])
+    assert _run(tmp_path, bench, manifest, task, "--frames", "1", "6") == 1
+    assert "[6]" in capsys.readouterr().out and task.updates == []
+
+
+def test_segments_without_the_boxes_of_the_clip_still_close_the_court(tmp_path: Path) -> None:
+    bench, manifest = _setup(tmp_path, segments=True)
+    (bench / "annotations" / "c1" / "tracks.txt").unlink()
+    task = _CourtTask([_track({"c_bl": (9.0, 9.0)})])
+    assert _run(tmp_path, bench, manifest, task, "--frames", "1", "4") == 0
+    name = next(n for n in _seen(0) if n in _seen(3))
+    assert _nodes(task)[name][4][2] is True
+
+
+def test_segments_that_cannot_be_read_stop_the_command_instead_of_dropping_the_closings_regression(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review of #162: an unreadable segments.json became 'no closings' and CVAT was updated anyway."""
+    bench, manifest = _setup(tmp_path, segments=True)
+    (bench / "annotations" / "c1" / "segments.json").write_text(
+        '[{"start": 1, "end": 5, "kind": "live"}, {"start": 4, "end": 8, "kind": "replay"}]', encoding="utf-8")
+    task = _CourtTask([_track({"c_bl": (9.0, 9.0)})])
+    assert _run(tmp_path, bench, manifest, task, "--frames", "1") == 1
+    assert "segments" in capsys.readouterr().out and task.updates == []
+
+
 def test_a_frame_the_chain_does_not_reach_is_reported_and_not_drafted(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

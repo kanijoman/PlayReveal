@@ -30,5 +30,5 @@ Primera mitad de #20 («primero medir ambos»): el banco que puntúa la homograf
 
 ## Para decidir el modelo de keypoints entrenado
 1. Un criterio de aceptación del error de reproyección (metros medios y p90) que fije el usuario: sin él no hay cifra que cumplir. Con 0,3-1,4 m la propagación sirve para zonas grandes (zona, cuarto de pista) pero no para distancias y velocidades finas.
-2. Un clip de emisión anotado con cinco o más puntos repartidos **medidos** fotograma a fotograma (#160; `scripts/cvat_bench.py court-propagate` deja un borrador propagado en CVAT para corregir con zoom, con las anclas del plano medidas a mano en `data/bench/court-anchors/`), para medir cortes, repeticiones y planos cerrados, donde la propagación no tiene de qué agarrarse.
+2. Un clip de emisión anotado con cinco o más puntos repartidos **medidos** fotograma a fotograma (#160; `scripts/cvat_bench.py court-propagate` deja un borrador propagado en CVAT para corregir con zoom, con las anclas del plano medidas a mano en `<bench_dir>/court-anchors/`), para medir cortes, repeticiones y planos cerrados, donde la propagación no tiene de qué agarrarse.
 3. Si el entrenamiento hace falta, datos: sin ellos el modelo no existe (hoy hay 3 clips con puntos, uno inservible).

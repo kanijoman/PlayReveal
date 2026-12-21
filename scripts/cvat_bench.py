@@ -63,8 +63,10 @@ from playreveal.config import PreannotationConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import (  # noqa: E402
     MANUAL_PARTS,
     ClipAnnotation,
+    SegmentKind,
     TrackClass,
     load_annotation,
+    load_segments,
     read_json_parts,
     save_annotation,
 )
@@ -391,7 +393,13 @@ def _court_propagate(clip: BenchClip, args: argparse.Namespace, client: Any) -> 
         with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
             grays, scale = grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg,
                                        progress_cb=lambda done: bar.update(done - bar.n))
-        drafts = draft_keypoints(grays, anchors, args.frames, scale=scale, cfg=cfg)
+        segments = load_segments(args.bench_dir / ANNOTATIONS_SUBDIR / clip.id, clip_id=clip.id, n_frames=clip.frames)
+        not_live = [s for s in segments if s.kind != SegmentKind.LIVE]
+        inside = sorted(f for f in args.frames if any(s.start <= f <= s.end for s in not_live))
+        if inside:
+            raise ValueError(f"los fotogramas {inside} caen en tramos que segments.json no marca como directo: "
+                             f"la pista se cierra ahí")
+        drafts = draft_keypoints(grays, anchors, args.frames, scale=scale, frame_size=(clip.width, clip.height), cfg=cfg)
     except (OSError, ValueError) as err:
         print(f"FALLO {clip.id}: {err}")
         return 1
@@ -400,11 +408,7 @@ def _court_propagate(clip: BenchClip, args: argparse.Namespace, client: Any) -> 
         print(f"FALLO {clip.id}: fotograma {frame}: la cadena desde las anclas no llega (otro plano o sin movimiento fiable)")
     if missing:
         return 1
-    try:
-        live = load_annotation(args.bench_dir / ANNOTATIONS_SUBDIR / clip.id, clip_id=clip.id, n_frames=clip.frames)
-        close_at = [s.start for s in live.segments if s.kind != "live"]
-    except (OSError, ValueError):
-        close_at = []
+    close_at = [s.start for s in not_live]
     sublabels = {s.id: s.name for s in court.sublabels}
     track = propagated_court_track(tracks[0], sublabels, drafts, close_at=close_at)
     for frame in sorted(drafts):

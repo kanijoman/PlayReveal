@@ -191,7 +191,7 @@ class TestDraftKeypoints:
         return [_frame(canvas, t, players=2) for t in range(n)]
 
     def test_every_landmark_inside_the_image_is_drafted_at_its_true_position(self) -> None:
-        draft = draft_keypoints(self._grays(), {1: _seen(0)}, [1, 6, 11], scale=1.0, cfg=_CFG)
+        draft = draft_keypoints(self._grays(), {1: _seen(0)}, [1, 6, 11], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
         assert sorted(draft) == [1, 6, 11]
         for frame, points in draft.items():
             truth = {k: uv for k, uv in _seen(frame - 1).items() if 5 <= uv[0] < _W - 5 and 5 <= uv[1] < _H - 5}
@@ -203,29 +203,37 @@ class TestDraftKeypoints:
         """A person would 'correct' a wrong skeleton into the wrong place: better no draft."""
         canvas, other = _canvas(11), _canvas(58)
         grays = [_frame(canvas, t) for t in range(5)] + [_frame(other, t) for t in range(5)]
-        assert sorted(draft_keypoints(grays, {1: _seen(0)}, [1, 3, 8], scale=1.0, cfg=_CFG)) == [1, 3]
+        assert sorted(draft_keypoints(grays, {1: _seen(0)}, [1, 3, 8], scale=1.0, frame_size=(_W, _H), cfg=_CFG)) == [1, 3]
 
     def test_each_shot_is_drafted_from_its_own_anchor(self) -> None:
         canvas = _canvas(12)
         dark = np.full((_H, _W), 30, np.uint8)
         grays = [_frame(canvas, t) for t in range(4)] + [dark] * 2 + [_frame(canvas, t) for t in range(4)]
-        draft = draft_keypoints(grays, {1: _seen(0), 7: _seen(0)}, [2, 8], scale=1.0, cfg=_CFG)
+        draft = draft_keypoints(grays, {1: _seen(0), 7: _seen(0)}, [2, 8], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
         assert sorted(draft) == [2, 8]
 
     def test_the_frame_is_drafted_from_the_nearest_anchor_of_its_shot(self) -> None:
         grays = self._grays()
         far = {k: (u + 40.0, v) for k, (u, v) in _seen(0).items()}  # a wrong anchor at frame 1
-        draft = draft_keypoints(grays, {1: far, 12: _seen(11)}, [11], scale=1.0, cfg=_CFG)
+        draft = draft_keypoints(grays, {1: far, 12: _seen(11)}, [11], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
         truth = _seen(10)
         assert max(np.hypot(draft[11][k][0] - u, draft[11][k][1] - v) for k, (u, v) in truth.items()) < 3.0
 
     @pytest.mark.parametrize("anchors", [{1: dict(list(_seen(0).items())[:3])}, {99: _seen(0)}])
     def test_an_anchor_that_does_not_pin_the_court_down_is_refused_with_its_frame(self, anchors: Keypoints) -> None:
         with pytest.raises(ValueError, match=str(next(iter(anchors)))):
-            draft_keypoints(self._grays(), anchors, [1], scale=1.0, cfg=_CFG)
+            draft_keypoints(self._grays(), anchors, [1], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
+
+    def test_the_limits_of_the_image_are_those_of_the_real_video_not_rebuilt_from_the_analysis_size_regression(
+        self,
+    ) -> None:
+        """Review of #162: 1088 px of video analysed at 363 px rebuilt as 1089, letting a node 0.5 px below
+        the picture through."""
+        draft = draft_keypoints(self._grays(), {1: _seen(0)}, [1], scale=1.0, frame_size=(_W, _H // 2), cfg=_CFG)
+        assert draft[1] and all(v < _H // 2 for _, v in draft[1].values())
 
     def test_the_draft_is_given_in_the_pixels_of_the_real_video(self) -> None:
-        draft = draft_keypoints(self._grays(), {1: _seen(0, scale=2.0)}, [6], scale=0.5, cfg=_CFG)
+        draft = draft_keypoints(self._grays(), {1: _seen(0, scale=2.0)}, [6], scale=0.5, frame_size=(2 * _W, 2 * _H), cfg=_CFG)
         truth = _seen(5, scale=2.0)
         assert max(np.hypot(draft[6][k][0] - u, draft[6][k][1] - v) for k, (u, v) in truth.items()) < 6.0
         assert all(0 <= u < 2 * _W and 0 <= v < 2 * _H for u, v in draft[6].values())
@@ -243,7 +251,8 @@ class TestLoadAnchors:
 
     @pytest.mark.parametrize(
         ("text", "message"),
-        [('{"1": {"nope": [1, 2]}}', "nope"), ('{"x": {"c_bl": [1, 2]}}', "x"), ('{"1": {"c_bl": [1]}}', "c_bl"),
+        [('{"1": {"nope": [1, 2]}}', "nope"), ('{"01": {"c_bl": [1, 2]}}', "01"),
+         ('{"1": {"c_bl": [1, 2]}, "1": {"c_br": [3, 4]}}', "twice"), ('{"1": {"c_bl": [true, 2]}}', "c_bl"), ('{"x": {"c_bl": [1, 2]}}', "x"), ('{"1": {"c_bl": [1]}}', "c_bl"),
          ('{"0": {"c_bl": [1, 2]}}', "0"), ('[1]', "frame"), ('{"1": {"c_bl": [1, NaN]}}', "c_bl"), ("{", "JSON")],
     )
     def test_a_file_that_is_not_what_it_says_is_refused_naming_the_culprit(

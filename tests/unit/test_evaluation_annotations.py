@@ -17,6 +17,7 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
     load_annotation,
+    load_segments,
     save_annotation,
 )
 
@@ -239,3 +240,30 @@ class TestTrackName:
         )
         save_annotation(annotation, tmp_path)
         assert load_annotation(tmp_path, clip_id="c1", n_frames=10).tracks == annotation.tracks
+
+
+class TestLoadSegments:
+    """The segments alone, for tools that need them without the boxes of the clip (#162)."""
+
+    def _write(self, tmp_path: Path, text: str | None) -> Path:
+        if text is not None:
+            (tmp_path / "segments.json").write_text(text, encoding="utf-8")
+        return tmp_path
+
+    def test_no_segments_file_means_every_frame_is_live_play(self, tmp_path: Path) -> None:
+        assert load_segments(self._write(tmp_path, None), clip_id="c", n_frames=8) == []
+
+    def test_the_segments_are_read_without_tracks_or_boxes(self, tmp_path: Path) -> None:
+        directory = self._write(tmp_path, '[{"start": 1, "end": 4, "kind": "live"}, {"start": 5, "end": 8, "kind": "replay"}]')
+        assert [(s.start, s.end, s.kind) for s in load_segments(directory, clip_id="c", n_frames=8)] == [
+            (1, 4, SegmentKind.LIVE), (5, 8, SegmentKind.REPLAY)]
+
+    @pytest.mark.parametrize(
+        "text",
+        ['[{"start": 1, "end": 5, "kind": "live"}, {"start": 4, "end": 8, "kind": "replay"}]',
+         '[{"start": 1, "end": 4, "kind": "live"}]', "{"],
+        ids=["overlap", "does not cover the clip", "not JSON"],
+    )
+    def test_segments_that_do_not_hold_are_refused(self, tmp_path: Path, text: str) -> None:
+        with pytest.raises(ValueError, match="segments|overlap|cover"):
+            load_segments(self._write(tmp_path, text), clip_id="c", n_frames=8)

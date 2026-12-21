@@ -198,13 +198,16 @@ def draft_keypoints(
     frames: Sequence[int],
     *,
     scale: float,
+    frame_size: tuple[int, int],
     cfg: CourtTrackingConfig,
 ) -> dict[int, dict[str, tuple[float, float]]]:
     """Every court landmark inside the image at *frames*, carried from the anchors of their shots.
 
     The draft a person corrects (CVAT): *anchors* are landmarks measured by hand at a frame (pixels of
     the real video), enough to pin the court down. A frame the chain from its shot's anchors does not
-    reach is left out: a wrong skeleton would be corrected into a wrong place.
+    reach is left out: a wrong skeleton would be corrected into a wrong place. *frame_size* is the
+    (width, height) of the real video: the limits of the image, which the analysis size cannot give
+    back exactly.
     """
     edges = [1, *find_cuts(grays, cfg), len(grays) + 1]
     reached: dict[int, tuple[int, np.ndarray]] = {}
@@ -214,7 +217,7 @@ def draft_keypoints(
             raise ValueError(f"anchor frame {frame}: the landmarks do not pin down the court "
                              f"(four or more, none three on a line, on a frame of the clip)")
         _walk_from(grays, matrix, frame, _shot_of(frame, edges), cfg, reached)
-    height, width = grays[0].shape[0] / scale, grays[0].shape[1] / scale
+    width, height = frame_size
     to_pixels = np.diag([scale, scale, 1.0])
     draft: dict[int, dict[str, tuple[float, float]]] = {}
     for frame in frames:
@@ -230,22 +233,30 @@ def draft_keypoints(
 def load_anchors(path: Path) -> dict[int, dict[str, tuple[float, float]]]:
     """Landmarks measured by hand: ``{"<frame>": {"<landmark id>": [u, v]}}`` in real-video pixels."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_repeated_keys)
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path}: not valid JSON ({exc})") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected an object keyed by frame number")
     anchors: dict[int, dict[str, tuple[float, float]]] = {}
     for key, points in data.items():
-        if not key.isdigit() or int(key) < 1 or not isinstance(points, dict):
+        if not key.isdigit() or str(int(key)) != key or int(key) < 1 or not isinstance(points, dict):
             raise ValueError(f"{path}: frame {key!r} must be a number from 1 with a landmark object")
         anchors[int(key)] = {lid: _pixel(path, key, lid, uv) for lid, uv in points.items()}
     return anchors
 
 
+def _no_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    keys = [key for key, _ in pairs]
+    repeated = sorted({key for key in keys if keys.count(key) > 1})
+    if repeated:
+        raise ValueError(f"{', '.join(map(repr, repeated))} appears twice: the last would silently win")
+    return dict(pairs)
+
+
 def _pixel(path: Path, frame: str, landmark: str, uv: object) -> tuple[float, float]:
     ok = (isinstance(uv, list) and len(uv) == 2
-          and all(isinstance(v, int | float) and math.isfinite(v) for v in uv))
+          and all(isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) for v in uv))
     if landmark not in LANDMARKS_BY_ID or not ok:
         raise ValueError(f"{path}: frame {frame}, {landmark!r}: a known landmark id and a finite [u, v] are expected")
     return float(uv[0]), float(uv[1])  # type: ignore[index]
