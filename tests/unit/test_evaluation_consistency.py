@@ -161,7 +161,7 @@ class TestDuplicateBoxes:
         from playreveal.evaluation.consistency import duplicate_warnings
 
         boxes = _boxes(7, _P, range(10, 31), 0) + _boxes(9, _R, range(10, 31), 2)
-        (warning,) = duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3)
+        (warning,) = duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3, min_share=0.5)
         assert "tracks 7 y 9" in warning and "CVAT 9-29" in warning
 
     def test_neighbours_and_brief_overlaps_are_not_duplicates(self) -> None:
@@ -169,7 +169,7 @@ class TestDuplicateBoxes:
 
         apart = _boxes(1, _P, range(1, 30), 0) + _boxes(2, _P, range(1, 30), 25)  # IoU well under 0.7
         brief = _boxes(3, _P, range(1, 30), 300) + _boxes(4, _P, range(1, 3), 301)
-        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=apart + brief), iou_threshold=0.7, min_frames=3) == []
+        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=apart + brief), iou_threshold=0.7, min_frames=3, min_share=0.5) == []
 
     def test_players_in_contact_with_contradicting_attributes_are_not_duplicates(self) -> None:
         """Two opponents whose boxes overlap in a contest are different people (team/jersey differ)."""
@@ -178,15 +178,50 @@ class TestDuplicateBoxes:
         boxes = _boxes(1, _P, range(1, 20), 0) + _boxes(2, _P, range(1, 20), 2)
         tracks = {1: TrackAttributes(team="A", jersey="7"), 2: TrackAttributes(team="B", jersey="9")}
         clip = ClipAnnotation(clip_id="c", boxes=boxes, tracks=tracks)
-        assert duplicate_warnings(clip, iou_threshold=0.7, min_frames=3) == []
+        assert duplicate_warnings(clip, iou_threshold=0.7, min_frames=3, min_share=0.5) == []
         same_team_unknown = ClipAnnotation(clip_id="c", boxes=boxes, tracks={1: TrackAttributes(team="A")})
-        assert len(duplicate_warnings(same_team_unknown, iou_threshold=0.7, min_frames=3)) == 1
+        assert len(duplicate_warnings(same_team_unknown, iou_threshold=0.7, min_frames=3, min_share=0.5)) == 1
 
     def test_the_ball_and_hoops_are_not_people(self) -> None:
         from playreveal.evaluation.consistency import duplicate_warnings
 
         boxes = _boxes(1, TrackClass.BALL, range(1, 20)) + _boxes(2, TrackClass.BALL, range(1, 20), 1)
-        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3) == []
+        assert duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes), iou_threshold=0.7, min_frames=3, min_share=0.5) == []
+
+
+class TestOcclusionIsNotADuplicate:
+    """#154: two players who overlap for a few frames in an occlusion and then separate are two
+    people (zamora-domusa-1, bench frames 225-229); a duplicate coincides while both exist."""
+
+    @staticmethod
+    def _walk(track_id: int, frames: range, x_of) -> list[AnnotatedBox]:  # type: ignore[no-untyped-def]
+        return [AnnotatedBox(frame=f, track_id=track_id, x=x_of(f), y=0, w=40, h=100, cls=_P) for f in frames]
+
+    def test_a_brief_overlap_between_two_tracks_that_separate_is_not_reported_regression(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        boxes = (self._walk(5, range(1, 61), lambda f: 0.0)
+                 + self._walk(11, range(1, 61), lambda f: 2.0 if 25 <= f <= 29 else 300.0))
+        clip = ClipAnnotation(clip_id="c", boxes=boxes)
+        assert duplicate_warnings(clip, iou_threshold=0.7, min_frames=3, min_share=0.5) == []
+
+    def test_a_box_that_shadows_a_track_for_all_the_frames_they_share_is_reported(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        # The duplicate only exists in frames 20-40 of a track that lives 1-100: all its frames coincide.
+        boxes = self._walk(5, range(1, 101), lambda f: 0.0) + self._walk(11, range(20, 41), lambda f: 2.0)
+        (warning,) = duplicate_warnings(ClipAnnotation(clip_id="c", boxes=boxes),
+                                        iou_threshold=0.7, min_frames=3, min_share=0.5)
+        assert "tracks 5 y 11" in warning and "CVAT 19-39" in warning
+
+    def test_the_share_decides_at_its_threshold(self) -> None:
+        from playreveal.evaluation.consistency import duplicate_warnings
+
+        boxes = (self._walk(5, range(1, 21), lambda f: 0.0)
+                 + self._walk(11, range(1, 21), lambda f: 2.0 if f <= 10 else 300.0))  # coincide in half
+        clip = ClipAnnotation(clip_id="c", boxes=boxes)
+        assert len(duplicate_warnings(clip, iou_threshold=0.7, min_frames=3, min_share=0.5)) == 1
+        assert duplicate_warnings(clip, iou_threshold=0.7, min_frames=3, min_share=0.6) == []
 
 
 class TestLiveView:

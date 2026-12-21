@@ -181,7 +181,8 @@ def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]
     return [*annotation_warnings(live),
             *keypoint_warnings(annotation.keypoints, deviation_px=pre.court_node_deviation_px),
             *crowd_warnings(live, limits=limits),
-            *duplicate_warnings(live, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames),
+            *duplicate_warnings(live, iou_threshold=pre.duplicate_iou, min_frames=pre.duplicate_min_frames,
+                                min_share=pre.duplicate_min_share),
             *identity_warnings(live)]
 
 

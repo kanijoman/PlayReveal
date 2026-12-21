@@ -38,3 +38,13 @@ export function gameStatusLabel(t: Translations, status: string): string {
   };
   return labels[status] ?? status;
 }
+
+/** Label of a court reference-point group (translations.ts; tests check every id has one); unknown ids as they are. */
+export function courtGroupLabel(t: Translations, group: string): string {
+  return (t.courtGroups as Record<string, string>)[group] ?? group;
+}
+
+/** Label of a court reference point by id; unknown ids as they are. */
+export function courtPointLabel(t: Translations, id: string): string {
+  return (t.courtPoints as Record<string, string>)[id] ?? id;
+}

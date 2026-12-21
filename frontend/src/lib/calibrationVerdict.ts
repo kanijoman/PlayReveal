@@ -56,3 +56,11 @@ export function outlierMarks(
     );
   return same ? indices : [];
 }
+
+/**
+ * The quality report says the homography of the analysis was not verified (#153). Only an explicit
+ * `false` counts: null/absent is a report without calibration or from before the field existed.
+ */
+export function calibrationUnverified(report: Record<string, unknown>): boolean {
+  return report.calibration_validated === false;
+}

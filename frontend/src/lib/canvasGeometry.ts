@@ -48,3 +48,27 @@ export function clientToImagePx(
     y: Math.min(natural.height - 1, Math.floor(v * natural.height)),
   };
 }
+
+/** Size of the loupe canvas (CSS px) and its magnification over the main canvas. */
+export const ZOOM = { width: 200, height: 140, factor: 4 } as const;
+
+/**
+ * The window of the main bitmap the loupe magnifies: centred on the pointer (bitmap px) and kept
+ * inside the bitmap so the loupe never shows what is outside the frame.
+ */
+export function zoomSourceRect(
+  px: number,
+  py: number,
+  natural: Size,
+  loupe: Size = ZOOM,
+  factor: number = ZOOM.factor,
+): { x: number; y: number; width: number; height: number } {
+  const width = loupe.width / factor;
+  const height = loupe.height / factor;
+  return {
+    x: Math.max(0, Math.min(px - width / 2, natural.width - width)),
+    y: Math.max(0, Math.min(py - height / 2, natural.height - height)),
+    width,
+    height,
+  };
+}

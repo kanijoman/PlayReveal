@@ -281,6 +281,9 @@ class PreannotationConfig(BaseModel):
     max_players_on_court: int = Field(default=10, ge=1)
     max_balls_on_court: int = Field(default=1, ge=1)  # the game ball; cart balls are not annotated
     duplicate_min_frames: int = Field(default=3, ge=1)
+    # ...and only if they coincide in at least this share of the frames both tracks exist in: two
+    # players who overlap in an occlusion and then separate are not a duplicate (#154).
+    duplicate_min_share: float = Field(default=0.5, gt=0.0, le=1.0)
 
 
 _default_config: Phase1Config | None = None

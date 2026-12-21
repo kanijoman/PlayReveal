@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getGame, getQualityReport, getTimeline } from '../api/games';
 import { useT } from '../i18n';
 import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
+import { calibrationUnverified } from '../lib/calibrationVerdict';
 import { buildTrackSummaries } from '../lib/trackSummaries';
 
 function MetricCard({ label, value }: { label: string; value: string | number }) {
@@ -90,6 +91,9 @@ export default function Report() {
       {report ? (
         <section>
           <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.qualityMetrics}</h2>
+          {calibrationUnverified(report) && (
+            <p className="text-sm text-yellow-400 bg-yellow-900/30 rounded px-3 py-2 mb-3">{t.calibrationUnverified}</p>
+          )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
             <MetricCard label={t.totalFrames} value={String(report.total_frames ?? '\u2014')} />
             <MetricCard

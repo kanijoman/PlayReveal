@@ -34,7 +34,10 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
 - **CodeRabbit bajo demanda (14/12/2026).** `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta; si topa con el límite, se integra sin revisión.
 - **Progreso visible en todo proceso largo (14/12/2026).** Pre-anotación, inferencia, evaluación, entrenamiento e ingesta informan de hecho/total, tiempo transcurrido y estimado (`tqdm` en scripts, `progress_cb` en pipeline y API): un cuelgue no debe parecer un proceso lento. Pedido por el usuario al ver SAM 3 decenas de minutos sin salida.
 
+- **Una calibración no validada no bloquea el avance; el informe lo avisa (21/12/2026).** Permite calibrar a propósito con 4 puntos. `QualityReport.calibration_validated` (`false` si la homografía usada no pasó la validación) y la web avisa en el informe; bloquear el paso a `TEAM_ASSIGNMENT` (#153, opción a) queda descartado. Excepción: ninguna.
+
 ## Cuestiones abiertas
+- Umbral de los avisos de cajas duplicadas (`PreannotationConfig.duplicate_min_share` 0,5): provisional (#154); comprobado solo con `zamora-domusa-1` y `bfl-zamora-1`; afinarlo con más clips anotados.
 - Ganador de la comparativa A/B/C y, si gana SAM 3.1, la excepción de licencia en producción.
 - Fuente de los datos de BasketLab para el adaptador (exportación local frente a ficheros publicados) en la fase 3.
 - Cuándo abordar la cámara fija (grabaciones de club) tras la emisión.

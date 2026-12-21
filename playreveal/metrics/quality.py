@@ -27,6 +27,10 @@ class QualityReport(BaseModel):
     avg_track_confidence: float
     # Share of the frames inside each player track's life (first to last detection) with no detection.
     lost_track_ratio: float
+    # Whether the court homography of the analysis passed the leave-one-out check (#153). None:
+    # unknown to the pipeline (the API fills it) or no calibration. False: the positions,
+    # distances and speeds rest on a mapping that was not verified.
+    calibration_validated: bool | None = None
 
     def is_acceptable(self, config: Phase1Config) -> bool:
         """Return True if the pipeline output meets the quality thresholds of *config*."""

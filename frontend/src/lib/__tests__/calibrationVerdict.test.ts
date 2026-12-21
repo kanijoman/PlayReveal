@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calibrationVerdict, outlierMarks, type CalibrationResult } from '../calibrationVerdict';
+import { calibrationUnverified, calibrationVerdict, outlierMarks, type CalibrationResult } from '../calibrationVerdict';
 
 const verified: CalibrationResult = { reprojection_error: 0.04, validated: true, outlier_indices: [] };
 
@@ -53,5 +53,16 @@ describe('outlierMarks', () => {
   it('drops them when a point is removed or re-placed (the order changes) regression', () => {
     expect(outlierMarks([sent[0], sent[2]], sent, [2])).toEqual([]);
     expect(outlierMarks([sent[1], sent[2], sent[0]], sent, [2])).toEqual([]);
+  });
+});
+
+describe('calibrationUnverified', () => {
+  it.each([
+    [{ calibration_validated: false }, true],
+    [{ calibration_validated: true }, false],
+    [{ calibration_validated: null }, false],
+    [{}, false],
+  ])('%j → %s', (report, expected) => {
+    expect(calibrationUnverified(report)).toBe(expected);
   });
 });
