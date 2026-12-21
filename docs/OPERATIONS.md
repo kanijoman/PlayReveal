@@ -22,6 +22,7 @@ cd frontend; npm ci
 - Usar siempre `.venv\Scripts\python.exe`, nunca el Python global.
 - **Versiones fijadas**: `constraints.txt` guarda las versiones exactas de un entorno que funciona (sin el sufijo `+cu130`, así que vale también para torch de CPU en el CI). Una actualización se hace a propósito: subir, pasar la suite, `pip freeze --exclude-editable` sin sufijos locales y commitear. Motivo: el 14/12/2026 la suite tenía 15 fallos por deriva (supervision 0.31 sacó ByteTrack al paquete `trackers`; `pyproject.toml` acota `supervision<0.31` hasta migrar en la fase 2).
 - Si `ultralytics` se instala antes que torch, arrastra torch de CPU: reinstalar torch con el índice de CUDA.
+- Entrenar con Ultralytics en Windows: `workers=0` (con `workers` > 0 el cargador de datos se bloquea sin error; medido en #20).
 - Blackwell exige PyTorch ≥ 2.7 con CUDA ≥ 12.8; PyTorch anunció retirar CUDA 12.8 a partir de la 2.12, por eso se usa el índice `cu130`.
 
 ## Pesos de modelos y datos
