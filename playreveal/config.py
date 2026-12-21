@@ -106,6 +106,28 @@ class CalibrationConfig(BaseModel):
     max_leave_one_out_error_m: float = Field(0.5, gt=0.0)
 
 
+class CourtTrackingConfig(BaseModel):
+    """Following the court from frame to frame with image features, between two calibrations (#20)."""
+
+    model_config = {"frozen": True}
+
+    # Frames are analysed at this width (the homography is converted back to full resolution).
+    analysis_width: int = Field(640, gt=0)
+    max_features: int = Field(800, gt=0)
+    min_feature_distance_px: int = Field(8, gt=0)
+    # A feature tracked forward and back must return within this distance (px) to be kept.
+    max_round_trip_px: float = Field(1.0, gt=0.0)
+    ransac_threshold_px: float = Field(3.0, gt=0.0)
+    # The motion is trusted with at least this many agreeing features and this share of those tracked.
+    min_inliers: int = Field(25, gt=0)
+    min_inlier_ratio: float = Field(0.5, gt=0.0, le=1.0)
+    # Correlation of the grey histograms of two consecutive frames below this is a shot cut.
+    cut_min_correlation: float = Field(0.6, ge=-1.0, le=1.0)
+    # Landmarks anchor a frame only if four of them have no three on a line: every triangle they form
+    # on the court spans at least this area (m²). Otherwise the homography is free along a line.
+    anchor_min_triangle_m2: float = Field(1.0, gt=0.0)
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -165,6 +187,7 @@ class Phase1Config(BaseModel):
     # --- Court calibration ---
     homography_points_path: Path | None = None
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
+    court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)

@@ -6,6 +6,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - Límites conocidos de la percepción actual -> lo que no funciona y por qué.
 - Dirección: emisión FEB TV -> etapas objetivo y candidatos de modelo.
 - Comparativa de detección y seguimiento -> candidatos A/B/C y criterio.
+- Calibración por frame: línea base de propagación -> medida de #20.
 - Licencias -> qué se puede usar en el producto y qué solo para experimentar.
 - Hardware -> GPU de desarrollo y presupuesto de memoria.
 - Rendimiento -> palancas, artefactos de inferencia y perfilado.
@@ -72,6 +73,9 @@ Primer issue de la fase 2, medido en el banco de evaluación (fase 1) con: HOTA/
 - **Resultado (21/12/2026, #16):** A supera a la línea base (RF-DETR Small: HOTA medio +0,11) con el mismo ByteTrack sin apariencia (la evaluación de ReID sigue pendiente) y cumple el presupuesto de ≤ 40 min por partido de 40 min en el pipeline medido, sin homografía (el análisis calibrado completo no se ha cronometrado); B (SAM 2.1, ≈ 2 fps) y C (SAM 3 de `transformers`, ≈ 0,5 fps; SAM 3.1 no se evaluó) lo incumplen entre 15 y 60 veces y quedan fuera del producto. C sigue siendo la herramienta de pre-anotación. Detalle y límites en el informe.
 - Además, SAM 3.1 como profesor: auto-etiqueta frames de FEB TV para afinar RF-DETR (destilación), siempre con revisión humana del banco.
 Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluaciones/`.
+
+## Calibración por frame: línea base de propagación (#20)
+`playreveal/court/propagation.py` arrastra una homografía anclada (puntos manuales) por el movimiento de cámara entre fotogramas (esquinas + flujo óptico + RANSAC) y se detiene en cortes de plano o cuando el movimiento no tiene respaldo; `calibration_bench.py` la mide sobre el banco. **Medido** (`docs/evaluaciones/2026-12-21_calibracion-por-frame-propagacion.md`): error medio 0,31 m con una sola ancla en 351 fotogramas de `bfl-zamora-1` y 1,36 m (deriva hasta 2 m) en `zamora-domusa-1`, ≈ 120 fps; sin cifra en emisión porque `domusa-caceres-1` no tiene anclas válidas. No decide todavía si hace falta un modelo de keypoints entrenado.
 
 ## Licencias
 | Componente | Licencia | Uso permitido |
