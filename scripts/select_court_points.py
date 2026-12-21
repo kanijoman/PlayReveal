@@ -3,17 +3,13 @@
 Usage:
     python scripts/select_court_points.py <video_path> <output_json>
 
-Opens a representative frame from the video. Click on 6 reference points
+Opens a representative frame from the video. Click on the 6 reference marks
 in the order shown in the on-screen overlay. Press 'r' to reset, 'q' to quit
 without saving, Enter/Space to confirm and save.
 
-Reference points (basketball court, origin = bottom-left corner, FIBA dimensions):
-  1. Restricted-area left  — bottom baseline  (1.25, 0.0)
-  2. Restricted-area left  — front            (1.25, 5.80)
-  3. Restricted-area right — bottom baseline  (26.75, 0.0)
-  4. Restricted-area right — front            (26.75, 5.80)
-  5. Centre line — left sideline              (14.0, 0.0)
-  6. Centre line — right sideline             (14.0, 15.0)
+The references are FIBA court landmarks (playreveal/court/landmarks.py), so each
+click is a mark painted on the court. The output is the file that
+CourtHomographyEstimator.load reads.
 """
 
 from __future__ import annotations
@@ -25,22 +21,40 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+sys.path.insert(0, str(_ROOT))  # the playreveal package, whatever the working directory
 from console_output import make_output_safe  # noqa: E402
 
-_REFERENCE_POINTS: list[tuple[str, float, float]] = [
-    ("1. Restricted-area left  – baseline",  1.25,  0.00),
-    ("2. Restricted-area left  – front",     1.25,  5.80),
-    ("3. Restricted-area right – baseline", 26.75,  0.00),
-    ("4. Restricted-area right – front",    26.75,  5.80),
-    ("5. Centre line – left sideline",      14.00,  0.00),
-    ("6. Centre line – right sideline",     14.00, 15.00),
-]
+from playreveal.court.landmarks import COURT_LANDMARKS  # noqa: E402
+
+# Corners and midcourt lines: marks painted on every court.
+REFERENCE_IDS: tuple[str, ...] = ("c_bl", "c_br", "c_tr", "c_tl", "m_bl", "m_br")
+_LANDMARKS = {lm.id: lm for lm in COURT_LANDMARKS}
 
 _COLORS = [
     (0, 255, 0), (0, 200, 255), (255, 0, 0),
     (255, 0, 255), (0, 128, 255), (255, 200, 0),
 ]
+
+
+def build_control_points(clicks: list[tuple[int, int]]) -> dict:
+    """The JSON document read by CourtHomographyEstimator.load: pixel and court per point."""
+    return {
+        "control_points": [
+            {
+                "pixel_x": px,
+                "pixel_y": py,
+                "court": {"x_m": _LANDMARKS[lm_id].x_m, "y_m": _LANDMARKS[lm_id].y_m},
+            }
+            for (px, py), lm_id in zip(clicks, REFERENCE_IDS, strict=True)
+        ]
+    }
+
+
+def save_control_points(clicks: list[tuple[int, int]], output_path: Path) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(build_control_points(clicks), indent=2), encoding="utf-8")
 
 
 def _extract_representative_frame(video_path: Path) -> np.ndarray:
@@ -70,10 +84,10 @@ class _PointCollector:
             color = _COLORS[i % len(_COLORS)]
             cv2.circle(self._frame, (px, py), 8, color, -1)
             cv2.circle(self._frame, (px, py), 10, (255, 255, 255), 2)
-            label, cx, cy = _REFERENCE_POINTS[i]
+            lm = _LANDMARKS[REFERENCE_IDS[i]]
             cv2.putText(
                 self._frame,
-                f"{i + 1} ({cx},{cy})",
+                f"{i + 1} ({lm.x_m},{lm.y_m})",
                 (px + 12, py - 8),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
@@ -81,8 +95,8 @@ class _PointCollector:
                 2,
             )
         next_idx = len(self._clicks)
-        if next_idx < len(_REFERENCE_POINTS):
-            label, _, _ = _REFERENCE_POINTS[next_idx]
+        if next_idx < len(REFERENCE_IDS):
+            label = _LANDMARKS[REFERENCE_IDS[next_idx]].id
             cv2.putText(
                 self._frame,
                 f"Click: {label}",
@@ -104,7 +118,7 @@ class _PointCollector:
             )
 
     def on_click(self, event: int, x: int, y: int, _flags: int, _param: object) -> None:
-        if event == cv2.EVENT_LBUTTONDOWN and len(self._clicks) < len(_REFERENCE_POINTS):
+        if event == cv2.EVENT_LBUTTONDOWN and len(self._clicks) < len(REFERENCE_IDS):
             self._clicks.append((x, y))
             self._redraw()
 
@@ -122,7 +136,7 @@ class _PointCollector:
             key = cv2.waitKey(20) & 0xFF
             if key == ord("r"):
                 self.reset()
-            elif key in (13, 32) and len(self._clicks) == len(_REFERENCE_POINTS):
+            elif key in (13, 32) and len(self._clicks) == len(REFERENCE_IDS):
                 cv2.destroyAllWindows()
                 return self._clicks
             elif key == ord("q"):
@@ -140,18 +154,8 @@ def main(video_path: Path, output_path: Path) -> int:
         print("Aborted. No file written.")
         return 1
 
-    points = [
-        {
-            "pixel_x": px,
-            "pixel_y": py,
-            "court_x_m": cx,
-            "court_y_m": cy,
-        }
-        for (px, py), (_, cx, cy) in zip(clicks, _REFERENCE_POINTS)
-    ]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps({"control_points": points}, indent=2), encoding="utf-8")
-    print(f"Saved {len(points)} control points to {output_path}")
+    save_control_points(clicks, output_path)
+    print(f"Saved {len(clicks)} control points to {output_path}")
     return 0
 
 
