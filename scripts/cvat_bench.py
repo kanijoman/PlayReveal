@@ -8,6 +8,7 @@
     python scripts/cvat_bench.py link <clip> <keep>:<other>[:<other>...] [...]
     python scripts/cvat_bench.py update-labels [<clip> ...] [--dry-run]
     python scripts/cvat_bench.py court-draft <clip> [--dry-run]
+    python scripts/cvat_bench.py court-propagate <clip> --frames N [N ...] [--anchors f.json] [--dry-run]
 
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and never rewrites its segments, events, clock readings and identity
@@ -34,6 +35,11 @@ up to date is left alone (no clips = every clip of the manifest that has a task)
 court-draft completes the `court` skeleton of a task: in every keyframe where the person placed
 at least 4 nodes, the others are added at their projected position (court_draft.py) so they
 only drag what is off. Nodes already placed are never moved; boxes are never touched.
+court-propagate replaces the court skeleton's keyframes by a draft carried from landmarks you
+measured by hand (--anchors, default <bench_dir>/court-anchors/<clip>.json: {"<frame>": {"<id>":
+[u, v]}}, frames from 1) with image features until a cut (playreveal/court/propagation.py): the
+nodes of the --frames keyframes inside the image, closed where the segments leave live play. A
+frame the chain does not reach gets no draft (FALLO) and nothing is changed. Boxes are never touched.
 """
 
 from __future__ import annotations
@@ -64,6 +70,7 @@ from playreveal.evaluation.annotations import (  # noqa: E402
 )
 from playreveal.evaluation.atomic import write_text_atomic  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
+from playreveal.evaluation.calibration_bench import draft_keypoints, grey_frames, load_anchors  # noqa: E402
 from playreveal.evaluation.consistency import (  # noqa: E402
     annotation_warnings,
     crowd_warnings,
@@ -80,7 +87,7 @@ from playreveal.evaluation.cvat import (  # noqa: E402
     export_mismatches,
     label_attribute_updates,
 )
-from playreveal.evaluation.cvat_court import draft_court_track  # noqa: E402
+from playreveal.evaluation.cvat_court import draft_court_track, propagated_court_track  # noqa: E402
 from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.links import Links, add_group, apply_links, join_tracks, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
@@ -136,6 +143,12 @@ def _parser() -> argparse.ArgumentParser:
     cdr = sub.add_parser("court-draft")
     cdr.add_argument("clip")
     cdr.add_argument("--dry-run", action="store_true", help="report what would be added, change nothing")
+    cpr = sub.add_parser("court-propagate")
+    cpr.add_argument("clip")
+    cpr.add_argument("--frames", type=int, nargs="+", required=True, metavar="N",
+                     help="frames (from 1) to draft the court on")
+    cpr.add_argument("--anchors", type=Path, help="measured landmarks (default: <bench_dir>/court-anchors/<clip>.json)")
+    cpr.add_argument("--dry-run", action="store_true", help="report what would be drafted, change nothing")
     return parser
 
 
@@ -362,6 +375,47 @@ def _court_draft(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
     return 0
 
 
+def _court_propagate(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
+    path = args.anchors or args.bench_dir / "court-anchors" / f"{clip.id}.json"
+    try:
+        anchors = load_anchors(path)
+        task = _find_task(client, clip.id)
+        if task is None:
+            raise ValueError("no hay ninguna tarea de CVAT con ese nombre")
+        court = next((label for label in task.get_labels() if label.name == COURT_LABEL), None)
+        tracks = [t.to_dict() for t in task.get_annotations().tracks if court and t.label_id == court.id]
+        if len(tracks) != 1:
+            raise ValueError(f"la tarea tiene {len(tracks)} esqueletos court y hace falta exactamente uno "
+                             f"(dibuja uno en cualquier fotograma si no hay ninguno)")
+        cfg = get_config().court_tracking
+        with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
+            grays, scale = grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg,
+                                       progress_cb=lambda done: bar.update(done - bar.n))
+        drafts = draft_keypoints(grays, anchors, args.frames, scale=scale, cfg=cfg)
+    except (OSError, ValueError) as err:
+        print(f"FALLO {clip.id}: {err}")
+        return 1
+    missing = sorted(set(args.frames) - set(drafts))
+    for frame in missing:
+        print(f"FALLO {clip.id}: fotograma {frame}: la cadena desde las anclas no llega (otro plano o sin movimiento fiable)")
+    if missing:
+        return 1
+    try:
+        live = load_annotation(args.bench_dir / ANNOTATIONS_SUBDIR / clip.id, clip_id=clip.id, n_frames=clip.frames)
+        close_at = [s.start for s in live.segments if s.kind != "live"]
+    except (OSError, ValueError):
+        close_at = []
+    sublabels = {s.id: s.name for s in court.sublabels}
+    track = propagated_court_track(tracks[0], sublabels, drafts, close_at=close_at)
+    for frame in sorted(drafts):
+        print(f"{clip.id}: fotograma {frame} (0-based {frame - 1}): {len(drafts[frame])} nodos propuestos")
+    if not args.dry_run:
+        task.update_annotations({"tracks": [track]})
+    print(f"{clip.id}: {'por proponer' if args.dry_run else 'propuestos'} {sum(map(len, drafts.values()))} nodos "
+          f"en {len(drafts)} fotogramas de la tarea {task.id} (los anteriores se sustituyen)")
+    return 0
+
+
 def main(argv: list[str] | None = None, client_factory: ClientFactory | None = None) -> int:
     make_output_safe()
     args = _parser().parse_args(argv)
@@ -377,7 +431,8 @@ def main(argv: list[str] | None = None, client_factory: ClientFactory | None = N
     if args.command in ("export", "import", "link"):
         return {"export": _export, "import": _import, "link": _link}[args.command](clip, args)
     with (client_factory or cvat_client_from_env)() as client:
-        run = {"upload": _upload, "download": _download, "court-draft": _court_draft}[args.command]
+        run = {"upload": _upload, "download": _download, "court-draft": _court_draft,
+               "court-propagate": _court_propagate}[args.command]
         return run(clip, args, client)
 
 

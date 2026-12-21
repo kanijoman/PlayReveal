@@ -12,17 +12,22 @@ Frames are numbered from 1 as in the annotations; ``grays[k - 1]`` is frame *k*,
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import json
+import math
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
+from pathlib import Path
 
 import numpy as np
 
 from playreveal.config import CourtTrackingConfig
-from playreveal.court.landmarks import LANDMARKS_BY_ID
+from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 from playreveal.court.propagation import is_shot_cut, propagate
+from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography
 from playreveal.evaluation.metrics import reprojection_scores
+from playreveal.ingestion.video_reader import VideoReader
 
 Keypoints = Mapping[int, Mapping[str, tuple[float, float]]]
 
@@ -33,6 +38,26 @@ class ClipCalibration:
     anchors: tuple[int, ...]  # frames calibrated by hand (the manual points the method needs)
     cuts: tuple[int, ...]  # first frame of every shot after the first
     uncovered: tuple[int, ...]  # annotated frames with neither an anchor nor a trusted chain
+
+
+def grey_frames(
+    path: Path, clip: BenchClip, cfg: CourtTrackingConfig, progress_cb: Callable[[int], None] | None = None
+) -> tuple[list[np.ndarray], float]:
+    """Every frame of the clip as grey at the analysis width, and that width over the real one.
+
+    *progress_cb* receives the number of frames read so far.
+    """
+    import cv2
+
+    scale = min(1.0, cfg.analysis_width / clip.width)
+    size = (round(clip.width * scale), round(clip.height * scale))
+    grays = []
+    for frame in VideoReader(path, target_fps=clip.fps).frames():
+        grey = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2GRAY)
+        grays.append(grey if scale == 1.0 else cv2.resize(grey, size, interpolation=cv2.INTER_AREA))
+        if progress_cb is not None:
+            progress_cb(len(grays))
+    return grays, scale
 
 
 def _triangle_m2(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
@@ -84,6 +109,21 @@ def _walks(pick: int, start: int, end: int, grays: Sequence[np.ndarray]) -> list
     ]
 
 
+def _walk_from(
+    grays: Sequence[np.ndarray],
+    matrix: np.ndarray,
+    pick: int,
+    shot: tuple[int, int],
+    cfg: CourtTrackingConfig,
+    reached: dict[int, tuple[int, np.ndarray]],
+) -> None:
+    """Carry *matrix* (the court at frame *pick*) over its shot; keep, per frame, the nearest anchor's."""
+    for walk in _walks(pick, shot[0], shot[1], grays):
+        for frame, carried in propagate(matrix, walk, cfg).items():
+            if frame not in reached or abs(frame - pick) < reached[frame][0]:
+                reached[frame] = (abs(frame - pick), carried)
+
+
 def _cover_shot(
     grays: Sequence[np.ndarray],
     anchorable: Mapping[int, np.ndarray],
@@ -99,10 +139,7 @@ def _cover_shot(
     while remaining := [f for f in here if f not in reached]:
         pick = max(remaining, key=lambda f: (sizes[f], -f))  # most landmarks; the earliest on a tie
         anchors.append(pick)
-        for walk in _walks(pick, start, end, grays):
-            for frame, matrix in propagate(here[pick], walk, cfg).items():
-                if frame not in reached or abs(frame - pick) < reached[frame][0]:
-                    reached[frame] = (abs(frame - pick), matrix)
+        _walk_from(grays, here[pick], pick, shot, cfg, reached)
     return anchors, reached
 
 
@@ -147,3 +184,68 @@ def frame_errors(keypoints: Keypoints, result: ClipCalibration) -> list[FrameErr
         distance = min((abs(frame - a) for a in result.anchors), default=None)
         rows.append(FrameError(frame, len(keypoints[frame]), distance, scores.mean_m if scores else None))
     return rows
+
+
+def _shot_of(frame: int, edges: Sequence[int]) -> tuple[int, int]:
+    """First and last frame of the shot that contains *frame* (*edges*: first frames plus the end + 1)."""
+    index = max(i for i, edge in enumerate(edges[:-1]) if edge <= frame)
+    return edges[index], edges[index + 1] - 1
+
+
+def draft_keypoints(
+    grays: Sequence[np.ndarray],
+    anchors: Mapping[int, Mapping[str, tuple[float, float]]],
+    frames: Sequence[int],
+    *,
+    scale: float,
+    cfg: CourtTrackingConfig,
+) -> dict[int, dict[str, tuple[float, float]]]:
+    """Every court landmark inside the image at *frames*, carried from the anchors of their shots.
+
+    The draft a person corrects (CVAT): *anchors* are landmarks measured by hand at a frame (pixels of
+    the real video), enough to pin the court down. A frame the chain from its shot's anchors does not
+    reach is left out: a wrong skeleton would be corrected into a wrong place.
+    """
+    edges = [1, *find_cuts(grays, cfg), len(grays) + 1]
+    reached: dict[int, tuple[int, np.ndarray]] = {}
+    for frame, points in anchors.items():
+        matrix = anchor_matrix(_scaled(points, scale), cfg) if 1 <= frame <= len(grays) else None
+        if matrix is None:
+            raise ValueError(f"anchor frame {frame}: the landmarks do not pin down the court "
+                             f"(four or more, none three on a line, on a frame of the clip)")
+        _walk_from(grays, matrix, frame, _shot_of(frame, edges), cfg, reached)
+    height, width = grays[0].shape[0] / scale, grays[0].shape[1] / scale
+    to_pixels = np.diag([scale, scale, 1.0])
+    draft: dict[int, dict[str, tuple[float, float]]] = {}
+    for frame in frames:
+        if frame not in reached:
+            continue
+        inverse = np.linalg.inv(reached[frame][1] @ to_pixels)
+        pixels = {lm.id: inverse @ np.array([lm.x_m, lm.y_m, 1.0]) for lm in COURT_LANDMARKS}
+        inside = {k: (float(p[0] / p[2]), float(p[1] / p[2])) for k, p in pixels.items() if p[2] != 0}
+        draft[frame] = {k: (u, v) for k, (u, v) in inside.items() if 0 <= u < width and 0 <= v < height}
+    return draft
+
+
+def load_anchors(path: Path) -> dict[int, dict[str, tuple[float, float]]]:
+    """Landmarks measured by hand: ``{"<frame>": {"<landmark id>": [u, v]}}`` in real-video pixels."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: not valid JSON ({exc})") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected an object keyed by frame number")
+    anchors: dict[int, dict[str, tuple[float, float]]] = {}
+    for key, points in data.items():
+        if not key.isdigit() or int(key) < 1 or not isinstance(points, dict):
+            raise ValueError(f"{path}: frame {key!r} must be a number from 1 with a landmark object")
+        anchors[int(key)] = {lid: _pixel(path, key, lid, uv) for lid, uv in points.items()}
+    return anchors
+
+
+def _pixel(path: Path, frame: str, landmark: str, uv: object) -> tuple[float, float]:
+    ok = (isinstance(uv, list) and len(uv) == 2
+          and all(isinstance(v, int | float) and math.isfinite(v) for v in uv))
+    if landmark not in LANDMARKS_BY_ID or not ok:
+        raise ValueError(f"{path}: frame {frame}, {landmark!r}: a known landmark id and a finite [u, v] are expected")
+    return float(uv[0]), float(uv[1])  # type: ignore[index]
