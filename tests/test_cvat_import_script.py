@@ -109,3 +109,13 @@ def test_import_of_a_file_that_is_not_a_cvat_export_is_a_readable_failure(
     broken.write_text("<annotations><track", encoding="utf-8")
     assert script.main([*base, "import", "c1", str(broken)]) == 1
     assert "FALLO c1" in capsys.readouterr().out
+
+
+def test_import_warns_of_two_balls_in_a_frame(tmp_path: Path) -> None:
+    """#131: the ground truth keeps one ball per frame; the cart ball is not annotated."""
+    from playreveal.config import PreannotationConfig
+
+    boxes = [AnnotatedBox(frame=f, track_id=t, x=10 + 100 * t, y=20, w=10, h=10, cls=TrackClass.BALL)
+             for f in (1, 2) for t in (11, 25)]
+    warnings = _load("cvat_bench")._warnings(ClipAnnotation(clip_id="c1", boxes=boxes), PreannotationConfig())
+    assert any("más de 1 balón" in w and "tracks 11, 25" in w for w in warnings)

@@ -146,6 +146,16 @@ class TestCrowd:
         assert "11 a la vez" in warnings[0]
 
 
+    def test_two_balls_in_a_frame_are_reported_with_frames_and_ids(self) -> None:
+        """#131: the ground truth keeps one ball per frame; a second one is the cart ball or a duplicate."""
+        from playreveal.evaluation.consistency import crowd_warnings
+
+        boxes = (_boxes(11, TrackClass.BALL, range(1, 11), 0)
+                 + _boxes(25, TrackClass.BALL, range(4, 7), 300))
+        (warning,) = crowd_warnings(ClipAnnotation(clip_id="c", boxes=boxes), limits={TrackClass.BALL: 1})
+        assert "más de 1 balón" in warning and "CVAT 3-5" in warning and "tracks 11, 25" in warning
+
+
 class TestDuplicateBoxes:
     def test_two_people_with_almost_the_same_box_for_several_frames_are_reported(self) -> None:
         from playreveal.evaluation.consistency import duplicate_warnings

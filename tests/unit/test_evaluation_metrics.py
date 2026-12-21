@@ -124,6 +124,21 @@ class TestBallScores:
     def test_without_ball_ground_truth_returns_none(self) -> None:
         assert ball_scores(_track(1, 0), [], match_factor=1.0) is None
 
+    def test_a_frame_with_two_ground_truth_balls_is_hit_by_either_regression(self) -> None:
+        """#131: only the last ball of a frame was kept, so an exact prediction on the other
+        one (bfl-zamora-1, frames 346-352: game ball 11 and cart ball 25) scored recall 0."""
+        gt = [self._ball(1, 100, track_id=11), self._ball(1, 400, track_id=25)]
+        pred = [self._ball(1, 100, track_id=9)]
+        scores = ball_scores(gt, pred, match_factor=1.0)
+        assert scores is not None
+        assert (scores.recall, scores.precision, scores.gt_frames) == (1.0, 1.0, 1)
+
+    def test_no_predictions_means_no_precision_regression(self) -> None:
+        """#131: «0.000» precision with not a single prediction read as a measured failure."""
+        scores = ball_scores([self._ball(1, 100)], [], match_factor=1.0)
+        assert scores is not None
+        assert scores.precision is None and scores.recall == 0.0
+
 
 class TestReprojectionScores:
     _IDS = ("c_bl", "c_br", "c_tr", "c_tl", "m_c", "ft_l_b")
@@ -179,9 +194,9 @@ class TestEventScores:
     def test_without_ground_truth_events_returns_none(self) -> None:
         assert event_scores([], [self._ev(1)], tolerance_frames=30) is None
 
-    def test_no_predictions_gives_zero_f1(self) -> None:
+    def test_no_predictions_gives_zero_f1_and_no_precision(self) -> None:
         scores = event_scores([self._ev(1)], [], tolerance_frames=30)
-        assert scores is not None and scores.f1 == 0.0
+        assert scores is not None and scores.f1 == 0.0 and scores.precision is None
 
     def test_only_events_in_the_scored_frames_count(self) -> None:
         """#129: a shot and its replay, both predicted, scored precision 0.5 when the replay counted."""

@@ -134,14 +134,19 @@ def _cvat_ranges(frames: Iterable[int]) -> str:
     return ", ".join(str(a - 1) if a == b else f"{a - 1}-{b - 1}" for a, b in runs)
 
 
-_ROLE_PLURAL = {TrackClass.REFEREE: "árbitros", TrackClass.PLAYER: "jugadores"}
+_ROLE_PLURAL = {TrackClass.REFEREE: "árbitros", TrackClass.PLAYER: "jugadores", TrackClass.BALL: "balones"}
+
+
+def _noun(cls: TrackClass, limit: int) -> str:
+    return "balón" if cls == TrackClass.BALL and limit == 1 else _ROLE_PLURAL[cls]
 
 
 def crowd_warnings(annotation: ClipAnnotation, *, limits: Mapping[TrackClass, int]) -> list[str]:
     """Frames with more people of a class on screen than the rules allow on court at once.
 
     More referees or players than the limit means a wrong class or a duplicate box (the count in
-    view changes along a clip, so only the rule limits are checked).
+    view changes along a clip, so only the rule limits are checked). The same for balls: the bench
+    scores one ball per frame, so a second one (a cart ball) is not to be annotated.
     """
     warnings: list[str] = []
     for cls, limit in limits.items():
@@ -153,7 +158,7 @@ def crowd_warnings(annotation: ClipAnnotation, *, limits: Mapping[TrackClass, in
         if over:
             peak = max(len(ids) for ids in over.values())
             warnings.append(
-                f"más de {limit} {_ROLE_PLURAL[cls]} a la vez en los fotogramas CVAT {_cvat_ranges(over)} "
+                f"más de {limit} {_noun(cls, limit)} a la vez en los fotogramas CVAT {_cvat_ranges(over)} "
                 f"({peak} a la vez como máximo): tracks {_ids(sorted(set().union(*over.values())))}")
     return warnings
 
