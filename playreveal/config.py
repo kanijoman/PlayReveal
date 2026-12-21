@@ -147,6 +147,8 @@ class CourtTrackingConfig(BaseModel):
     # (50-77 fps) and a few cm worse, p90 up to 0.35 m instead of 0.23 m (bench, #168).
     feature_detector: Literal["sift", "orb"] = "sift"
     feature_count: int = Field(2000, gt=0)
+    # ORB corner threshold: lower than OpenCV's 20, broadcast floors are smooth.
+    orb_fast_threshold: int = Field(10, gt=0)
     match_ratio: float = Field(0.75, gt=0.0, lt=1.0)  # Lowe's ratio test between the two nearest descriptors
     match_min_inliers: int = Field(40, gt=0)
     match_min_inlier_ratio: float = Field(0.25, gt=0.0, le=1.0)
@@ -347,7 +349,7 @@ _default_config: Phase1Config | None = None
 
 
 def _section_overrides() -> dict[str, object]:
-    """Sub-configs (`ball_contact`, `calibration`, `play_filter`) built from their PLAYREVEAL_* variables."""
+    """Sub-configs (`ball_contact`, `calibration`, `play_filter`, `court_tracking`) built from their PLAYREVEAL_* variables."""
     import os
 
     kwargs: dict[str, object] = {}
@@ -362,6 +364,9 @@ def _section_overrides() -> dict[str, object]:
                    if (v := os.getenv(env))}
     if calibration:
         kwargs["calibration"] = CalibrationConfig(**calibration)
+    court = {f: v for f in CourtTrackingConfig.model_fields if (v := os.getenv(f"PLAYREVEAL_COURT_{f.upper()}"))}
+    if court:
+        kwargs["court_tracking"] = CourtTrackingConfig(**court)  # pydantic coerces the strings
     margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
     if margin:
         kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

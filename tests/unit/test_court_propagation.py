@@ -13,6 +13,7 @@ import pytest
 
 from playreveal.config import CourtTrackingConfig
 from playreveal.court.propagation import (
+    _keep_recent,
     estimate_motion,
     is_shot_cut,
     propagate,
@@ -267,3 +268,20 @@ class TestKeyframeRegistration:
         frames = [(t, _frame(canvas, t)) for t in range(130)]
         result = propagate(_truth(0), frames, _CFG)
         assert sorted(result) == list(range(130)) and _court_error_m(result[129], 129) < 0.1
+
+
+class TestKeepRecent:
+    """The keyframes that can still be matched are the anchor and the latest few: the rest are dropped."""
+
+    @pytest.mark.parametrize(
+        ("count", "window", "kept"),
+        [(1, 4, [0]), (4, 4, [0, 1, 2, 3]), (5, 4, [0, 2, 3, 4]), (30, 4, [0, 27, 28, 29]), (9, 1, [0])],
+    )
+    def test_it_keeps_the_anchor_and_the_latest_window_minus_one(self, count: int, window: int, kept: list[int]) -> None:
+        keyframes = list(range(count))
+        assert _keep_recent(keyframes, window) == kept
+
+    def test_it_does_not_modify_the_input(self) -> None:
+        keyframes = list(range(10))
+        _keep_recent(keyframes, 3)
+        assert keyframes == list(range(10))

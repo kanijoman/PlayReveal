@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TypeVar
 
 import numpy as np
 
@@ -24,6 +25,7 @@ _LK_PYRAMID_LEVELS = 3
 _HISTOGRAM_BINS = 64
 _FEATURE_QUALITY = 0.01
 _MIN_MATCHES = 4  # a homography needs four correspondences
+_T = TypeVar("_T")
 
 __all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate", "static_overlay_mask"]
 
@@ -119,12 +121,17 @@ def _from_keyframes(
     """Court of *cur* from its best match with the anchor or a recent keyframe: (matrix, features, inliers)."""
     features = extract_features(cur, cfg, overlay)
     best: tuple[np.ndarray, int] | None = None
-    for key in [keyframes[0], *keyframes[max(1, len(keyframes) - cfg.keyframe_window + 1) :]]:
+    for key in _keep_recent(keyframes, cfg.keyframe_window):
         motion = match_frames(key.features, features, cfg)
         if motion is not None and (best is None or motion.inliers > best[1]):
             matrix = key.matrix @ np.linalg.inv(motion.matrix)
             best = (matrix / matrix[2, 2], motion.inliers)
     return None if best is None else (best[0], features, best[1])
+
+
+def _keep_recent(keyframes: list[_T], window: int) -> list[_T]:
+    """The anchor and the latest *window* - 1 keyframes: the only ones `_from_keyframes` tries."""
+    return [keyframes[0], *keyframes[max(1, len(keyframes) - window + 1) :]]
 
 
 def propagate(
@@ -154,7 +161,7 @@ def propagate(
         if placed is not None:
             current = placed[0]
             if placed[2] < cfg.keyframe_min_inliers:  # the view has moved on from the keyframes: a new one
-                keyframes.append(_Keyframe(current, placed[1]))
+                keyframes = _keep_recent([*keyframes, _Keyframe(current, placed[1])], cfg.keyframe_window)
         else:
             motion = estimate_motion(prev, cur, cfg, overlay)
             if motion is None:

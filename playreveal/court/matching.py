@@ -17,7 +17,6 @@ import numpy as np
 from playreveal.config import CourtTrackingConfig
 
 _MIN_MATCHES = 4  # a homography needs four correspondences
-_ORB_FAST_THRESHOLD = 10  # lower than OpenCV's 20: broadcast floors are smooth
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ def extract_features(grey: np.ndarray, cfg: CourtTrackingConfig, overlay: np.nda
     detector = (
         cv2.SIFT_create(nfeatures=cfg.feature_count)  # type: ignore[attr-defined]
         if cfg.feature_detector == "sift"
-        else cv2.ORB_create(nfeatures=cfg.feature_count, fastThreshold=_ORB_FAST_THRESHOLD)  # type: ignore[attr-defined]
+        else cv2.ORB_create(nfeatures=cfg.feature_count, fastThreshold=cfg.orb_fast_threshold)  # type: ignore[attr-defined]
     )
     keypoints, descriptors = detector.detectAndCompute(grey, allowed)
     if descriptors is None or not keypoints:

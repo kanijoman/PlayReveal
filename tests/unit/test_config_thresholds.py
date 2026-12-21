@@ -82,3 +82,19 @@ class TestJerseyColorThresholds:
 
     def test_the_pipeline_config_carries_the_jersey_thresholds(self) -> None:
         assert Phase1Config().jersey_color == JerseyColorConfig()
+
+
+def test_court_tracking_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of #168: the new registration settings (detector, keyframes, thresholds) had no PLAYREVEAL_* override."""
+    import playreveal.config as config
+
+    monkeypatch.setattr(config, "_default_config", None)
+    monkeypatch.setenv("PLAYREVEAL_COURT_FEATURE_DETECTOR", "orb")
+    monkeypatch.setenv("PLAYREVEAL_COURT_USE_KEYFRAMES", "false")
+    monkeypatch.setenv("PLAYREVEAL_COURT_ORB_FAST_THRESHOLD", "7")
+    try:
+        tracking = config.get_config().court_tracking
+        assert (tracking.feature_detector, tracking.use_keyframes, tracking.orb_fast_threshold) == ("orb", False, 7)
+        assert tracking.feature_count == 2000  # the rest keeps its default
+    finally:
+        config._default_config = None
