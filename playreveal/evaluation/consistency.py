@@ -170,12 +170,21 @@ def _iou(a: AnnotatedBox, b: AnnotatedBox) -> float:
     return inter / (a.w * a.h + b.w * b.h - inter)
 
 
-def duplicate_warnings(annotation: ClipAnnotation, *, iou_threshold: float, min_frames: int) -> list[str]:
-    """Pairs of people whose boxes are almost the same on at least *min_frames* frames."""
+def duplicate_warnings(
+    annotation: ClipAnnotation, *, iou_threshold: float, min_frames: int, min_share: float
+) -> list[str]:
+    """Pairs of people whose boxes are almost the same on at least *min_frames* frames.
+
+    A duplicate coincides in (nearly) all the frames the two tracks share; two people who overlap
+    in an occlusion separate again. So the coinciding frames must also be at least *min_share* of
+    the frames both tracks exist in (#154).
+    """
     by_frame: dict[int, list[AnnotatedBox]] = defaultdict(list)
+    track_frames: dict[int, set[int]] = defaultdict(set)
     for box in annotation.boxes:
         if box.cls in _PEOPLE:
             by_frame[box.frame].append(box)
+            track_frames[box.track_id].add(box.frame)
     shared: dict[tuple[int, int], list[int]] = defaultdict(list)
     empty = TrackAttributes()
     for frame, boxes in by_frame.items():
@@ -186,7 +195,8 @@ def duplicate_warnings(annotation: ClipAnnotation, *, iou_threshold: float, min_
                     shared[tuple(sorted((a.track_id, b.track_id)))].append(frame)  # type: ignore[index]
     return [f"tracks {a} y {b} con cajas casi idénticas (IoU de al menos {iou_threshold:g}) en los fotogramas CVAT "
             f"{_cvat_ranges(frames)}: ¿caja duplicada? borra o reclasifica una de las dos"
-            for (a, b), frames in sorted(shared.items()) if len(frames) >= min_frames]
+            for (a, b), frames in sorted(shared.items())
+            if len(frames) >= min_frames and len(frames) >= min_share * len(track_frames[a] & track_frames[b])]
 
 
 def _listing(ids: list[int]) -> str:
