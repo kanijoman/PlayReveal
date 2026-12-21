@@ -165,3 +165,17 @@ class TestAProfileKeepsTheResolutionOfItsCalibration:
         with api_client.session_factory() as session:
             profile = session.get(CalibrationProfile, resp.json()["id"])
             assert (profile.frame_width, profile.frame_height) == (1280, 720)
+
+
+class TestCandidateFramesFailReadably:
+    def test_no_readable_frame_is_a_422_not_an_empty_list_regression(self, api) -> None:
+        """Symptom: a video that could not be read answered 200 with [], and the picker showed a
+        blank page with no message."""
+        from fastapi import HTTPException
+
+        game_id = api.make_game("UPLOADED")
+        unreadable = HTTPException(status_code=422, detail="Cannot extract frame from video")
+        with patch("playreveal.api.routers.calibration._extract_frame", side_effect=unreadable):
+            resp = api.request("GET", f"/games/{game_id}/calibration/frames")
+        assert resp.status_code == 422
+        assert "Cannot extract" in resp.json()["detail"]

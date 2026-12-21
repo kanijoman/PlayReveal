@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react';
-import { useLang } from '../i18n';
+import { useLang, useT } from '../i18n';
+import { clientToImagePx } from '../lib/canvasGeometry';
 
 /**
  * FIBA standard court: 28 m × 15 m.
@@ -161,6 +162,8 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
     const [activeId, setActiveId] = useState<string>(REFERENCE_POINTS[0].id);
     const [placed, setPlaced] = useState<PlacedPoint[]>([]);
     const [isHovering, setIsHovering] = useState(false);
+    const [frameFailed, setFrameFailed] = useState(false);
+    const t = useT();
 
     /** Translate a group name */
     function groupLabel(g: string) {
@@ -190,11 +193,21 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
     }));
 
     useEffect(() => {
+      // A load that finishes after the frame changed must not paint the old frame (#117).
+      let stale = false;
       const img = new Image();
-      img.src = frameUrl;
+      setFrameFailed(false);
       img.onload = () => {
+        if (stale) return;
         imgRef.current = img;
         redraw(placed, img);
+      };
+      img.onerror = () => {
+        if (!stale) setFrameFailed(true);
+      };
+      img.src = frameUrl;
+      return () => {
+        stale = true;
       };
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [frameUrl]);
@@ -250,30 +263,32 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
       ctx.stroke();
     }
 
-    function handleMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
+    /** Bitmap pixel under the pointer, or null when it is in a letterbox band (#117). */
+    function pixelUnderPointer(e: React.MouseEvent<HTMLCanvasElement>): { x: number; y: number } | null {
       const canvas = canvasRef.current;
-      if (!canvas || !imgRef.current) return;
-      const rect = canvas.getBoundingClientRect();
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
-      const px = (e.clientX - rect.left) * scaleX;
-      const py = (e.clientY - rect.top) * scaleY;
-      drawZoom(px, py);
+      if (!canvas || !imgRef.current) return null;
+      return clientToImagePx(
+        e.clientX,
+        e.clientY,
+        canvas.getBoundingClientRect(),
+        { width: canvas.width, height: canvas.height },
+      );
+    }
+
+    function handleMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
+      const pt = pixelUnderPointer(e);
+      if (pt) drawZoom(pt.x, pt.y);
     }
 
     function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
-      const canvas = canvasRef.current;
-      if (!canvas || !imgRef.current) return;
-      const rect = canvas.getBoundingClientRect();
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
-      const px = Math.round((e.clientX - rect.left) * scaleX);
-      const py = Math.round((e.clientY - rect.top) * scaleY);
+      const pt = pixelUnderPointer(e);
+      if (!pt) return;
+      const { x: px, y: py } = pt;
 
       const updated = placed.filter((p) => p.refId !== activeId);
       const newPlaced = [...updated, { refId: activeId, pixel_x: px, pixel_y: py }];
       setPlaced(newPlaced);
-      redraw(newPlaced, imgRef.current);
+      if (imgRef.current) redraw(newPlaced, imgRef.current);
       // Redraw zoom after placing so the dot appears in it too
       setTimeout(() => drawZoom(px, py), 0);
 
@@ -381,6 +396,9 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
 
         {/* ── Canvas ── */}
         <div className="relative flex-1">
+          {frameFailed && (
+            <p role="alert" className="mb-2 text-sm text-red-400">{t.frameLoadError}</p>
+          )}
           <canvas
             ref={canvasRef}
             onClick={handleCanvasClick}

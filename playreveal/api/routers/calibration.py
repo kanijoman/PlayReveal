@@ -137,6 +137,12 @@ def list_candidate_frames(
                 thumbnail_base64=base64.b64encode(buf.tobytes()).decode(),
             )
         )
+    if not result:
+        # An empty list would look like a video with no frames: say the video cannot be read (#117).
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Cannot extract frames from video",
+        )
     return result
 
 

@@ -73,7 +73,9 @@ const es = {
   calibrateHint:
     'Selecciona los puntos de referencia visibles en el encuadre (mín. 4). ' +
     'Usa la barra lateral para elegir qué líneas o marcas señalar. Más puntos = mayor precisión.',  framePickerHint: 'Elige el encuadre que muestre más puntos de referencia identificables en la pista.',
-  loadingFrames: 'Cargando encuadres…',  needFourPoints: 'Necesitas al menos 4 puntos de referencia.',
+  loadingFrames: 'Cargando encuadres…',
+  frameLoadError: 'No se pudo cargar el encuadre. Prueba con otro momento del vídeo.',
+  framesLoadError: 'No se pudieron leer los encuadres del vídeo.',  needFourPoints: 'Necesitas al menos 4 puntos de referencia.',
   reprojectionErrorLabel: 'Error de reproyección',
   birdEyePreview: 'Vista cenital:',
   calcHomography: 'Calcular homografía',
@@ -222,6 +224,8 @@ const en: typeof es = {
     'Use the sidebar to choose which lines/marks to click. More points = better accuracy.',
   framePickerHint: 'Choose the frame that shows the most identifiable court reference points.',
   loadingFrames: 'Loading frames…',
+  frameLoadError: 'The frame could not be loaded. Try another moment of the video.',
+  framesLoadError: 'The frames of the video could not be read.',
   needFourPoints: 'Need at least 4 reference points.',
   reprojectionErrorLabel: 'Reprojection error',
   birdEyePreview: "Bird's-eye preview:",

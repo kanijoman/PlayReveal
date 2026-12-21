@@ -30,7 +30,7 @@ export default function Calibrate() {
   const [selectedSecond, setSelectedSecond] = useState<number | null>(null);
 
   // Load candidate frames for the frame selector
-  const { data: candidateFrames, isLoading: loadingFrames } = useQuery({
+  const { data: candidateFrames, isLoading: loadingFrames, isError: framesFailed } = useQuery({
     queryKey: ['calibration-frames', id],
     queryFn: () => listCandidateFrames(id!),
     enabled: !!id,
@@ -113,6 +113,9 @@ export default function Calibrate() {
       {/* ── Frame selector ── */}
       {loadingFrames && (
         <p className="text-xs text-gray-400 mb-4">{t.loadingFrames}</p>
+      )}
+      {framesFailed && (
+        <p role="alert" className="text-sm text-red-400 mb-4">{t.framesLoadError}</p>
       )}
       {candidateFrames && candidateFrames.length > 0 && (
         <FramePicker
