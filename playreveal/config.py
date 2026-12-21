@@ -318,6 +318,11 @@ def get_config() -> Phase1Config:
                    if (v := os.getenv(env))}
         if contact:
             kwargs["ball_contact"] = BallContactConfig(**contact)
+        calibration = {f: float(v) for f, env in (("ransac_threshold_m", "PLAYREVEAL_CALIBRATION_RANSAC_M"),
+                                                  ("max_leave_one_out_error_m", "PLAYREVEAL_CALIBRATION_MAX_ERROR_M"))
+                       if (v := os.getenv(env))}
+        if calibration:
+            kwargs["calibration"] = CalibrationConfig(**calibration)
         margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
         if margin:
             kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

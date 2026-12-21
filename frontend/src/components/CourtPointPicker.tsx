@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react';
 import { useT } from '../i18n';
 import { clientToImagePx } from '../lib/canvasGeometry';
+import { outlierMarks } from '../lib/calibrationVerdict';
 import { GROUP_COLORS, REFERENCE_POINTS } from '../court/referencePoints';
 
 // ── Zoom constants ────────────────────────────────────────────────────────────
@@ -26,6 +27,8 @@ export interface CourtPointPickerHandle {
   clearPoints: () => void;
 }
 
+const NO_OUTLIERS: number[] = [];
+
 interface Props {
   frameUrl: string;
   /** Placed points (in the order of getPoints) that disagree with the rest: drawn in red (#123). */
@@ -33,13 +36,15 @@ interface Props {
 }
 
 const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
-  ({ frameUrl, outlierIndices = [] }, ref) => {
+  ({ frameUrl, outlierIndices = NO_OUTLIERS }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const zoomCanvasRef = useRef<HTMLCanvasElement>(null);
     const imgRef = useRef<HTMLImageElement | null>(null);
     const [activeId, setActiveId] = useState<string>(REFERENCE_POINTS[0].id);
     const [placed, setPlaced] = useState<PlacedPoint[]>([]);
     const [isHovering, setIsHovering] = useState(false);
+    // The points of the last getPoints(): the outlier indices of a verdict refer to them (#123).
+    const sentRef = useRef<PlacedPoint[]>([]);
     const [frameFailed, setFrameFailed] = useState(false);
     const t = useT();
 
@@ -52,8 +57,9 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
     }
 
     useImperativeHandle(ref, () => ({
-      getPoints: () =>
-        placed.map((p) => {
+      getPoints: () => {
+        sentRef.current = placed;
+        return placed.map((p) => {
           const ref_pt = REFERENCE_POINTS.find((r) => r.id === p.refId)!;
           return {
             pixel_x: p.pixel_x,
@@ -61,7 +67,8 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
             court_x_m: ref_pt.x_m,
             court_y_m: ref_pt.y_m,
           };
-        }),
+        });
+      },
       clearPoints: () => {
         if (imgRef.current) redraw([], imgRef.current);
         setPlaced([]);
@@ -70,11 +77,10 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
     }));
 
     // A new verdict re-marks the points that are already on the canvas (#123).
-    const outlierKey = outlierIndices.join(',');
     useEffect(() => {
       if (imgRef.current) redraw(placed, imgRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [outlierKey]);
+    }, [outlierIndices]);
 
     useEffect(() => {
       // A load that finishes after the frame changed must not paint the old frame (#117).
@@ -105,10 +111,12 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
       canvas.height = img.naturalHeight;
       ctx.drawImage(img, 0, 0);
 
+      // Marks only while the points are the ones the verdict was about: an edit invalidates them.
+      const marks = outlierMarks(pts, sentRef.current, outlierIndices);
       pts.forEach((p, i) => {
         const ref_pt = REFERENCE_POINTS.find((r) => r.id === p.refId);
         const color = GROUP_COLORS[ref_pt?.group ?? ''] ?? '#f97316';
-        const outlier = outlierIndices.includes(i);
+        const outlier = marks.includes(i);
         ctx.beginPath();
         ctx.arc(p.pixel_x, p.pixel_y, 9, 0, Math.PI * 2);
         ctx.fillStyle = color;

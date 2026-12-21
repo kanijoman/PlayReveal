@@ -17,6 +17,8 @@ import { useT } from '../i18n';
 import { runIfConfirmed } from '../lib/confirmAction';
 import { calibrationVerdict } from '../lib/calibrationVerdict';
 
+const NO_OUTLIERS: number[] = [];
+
 export default function Calibrate() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
@@ -139,7 +141,7 @@ export default function Calibrate() {
           <CourtPointPicker
             ref={pickerRef}
             frameUrl={calibrationFrameUrl(id, resolvedSecond)}
-            outlierIndices={verdict?.outlierIndices ?? []}
+            outlierIndices={verdict?.outlierIndices ?? NO_OUTLIERS}
           />
 
           {/* Action buttons — below the picker */}

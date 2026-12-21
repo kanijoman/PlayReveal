@@ -179,3 +179,35 @@ class TestCandidateFramesFailReadably:
             resp = api.request("GET", f"/games/{game_id}/calibration/frames")
         assert resp.status_code == 422
         assert "Cannot extract" in resp.json()["detail"]
+
+
+class TestAnUnverifiableSubsetKeepsTheFit:
+    def test_a_left_out_subset_without_homography_is_not_verifiable_regression(self) -> None:
+        """Symptom (review of #152): if a leave-one-out subset has no homography (collinear points),
+        the ValueError left fit() and the endpoint answered 422 although the full fit existed."""
+        import cv2
+
+        real = cv2.findHomography
+        points = _clicks(_SIX)
+
+        def only_the_full_set_fits(src, *args, **kwargs):
+            return real(src, *args, **kwargs) if len(src) == len(points) else (None, None)
+
+        with patch("cv2.findHomography", side_effect=only_the_full_set_fits):
+            fit = CourtHomographyEstimator(points, CalibrationConfig()).fit()
+        assert fit.max_error_m is None and fit.validated is False
+        assert fit.matrix.matrix.shape == (3, 3)
+
+
+class TestCalibrationThresholdsFromTheEnvironment:
+    def test_the_thresholds_can_be_overridden_with_env_vars_regression(self, monkeypatch) -> None:
+        """Symptom (review of #152): CalibrationConfig ignored PLAYREVEAL_* unlike every other
+        threshold, so a deployment could not tune it."""
+        from playreveal import config as config_module
+
+        monkeypatch.setattr(config_module, "_default_config", None)
+        monkeypatch.setenv("PLAYREVEAL_CALIBRATION_RANSAC_M", "0.2")
+        monkeypatch.setenv("PLAYREVEAL_CALIBRATION_MAX_ERROR_M", "0.8")
+        cfg = config_module.get_config()
+        assert cfg.calibration.ransac_threshold_m == 0.2
+        assert cfg.calibration.max_leave_one_out_error_m == 0.8

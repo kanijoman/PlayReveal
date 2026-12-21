@@ -31,6 +31,20 @@ from playreveal.court.landmarks import COURT_LANDMARKS  # noqa: E402
 # Corners and midcourt lines: marks painted on every court.
 REFERENCE_IDS: tuple[str, ...] = ("c_bl", "c_br", "c_tr", "c_tl", "m_bl", "m_br")
 _LANDMARKS = {lm.id: lm for lm in COURT_LANDMARKS}
+_DESCRIPTIONS = {
+    "c_bl": "bottom-left corner",
+    "c_br": "bottom-right corner",
+    "c_tr": "top-right corner",
+    "c_tl": "top-left corner",
+    "m_bl": "midcourt line, bottom sideline",
+    "m_br": "midcourt line, top sideline",
+}
+
+
+def describe_reference(lm_id: str) -> str:
+    """What to click for a reference: its place on the court and its coordinates."""
+    lm = _LANDMARKS[lm_id]
+    return f"{_DESCRIPTIONS.get(lm_id, lm_id)} ({lm.x_m:g}, {lm.y_m:g} m)"
 
 _COLORS = [
     (0, 255, 0), (0, 200, 255), (255, 0, 0),
@@ -96,7 +110,7 @@ class _PointCollector:
             )
         next_idx = len(self._clicks)
         if next_idx < len(REFERENCE_IDS):
-            label = _LANDMARKS[REFERENCE_IDS[next_idx]].id
+            label = describe_reference(REFERENCE_IDS[next_idx])
             cv2.putText(
                 self._frame,
                 f"Click: {label}",

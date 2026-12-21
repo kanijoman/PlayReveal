@@ -32,3 +32,27 @@ export function calibrationVerdict(result: CalibrationResult): CalibrationVerdic
     outlierIndices: result.outlier_indices,
   };
 }
+
+/** A point placed on the frame, as the picker keeps it. */
+export interface PlacedPointLike {
+  refId: string;
+  pixel_x: number;
+  pixel_y: number;
+}
+
+/**
+ * The outlier indices refer to the points that were sent. They only mark the right points while
+ * the current ones are exactly those, in the same order; any edit invalidates the marks.
+ */
+export function outlierMarks(
+  current: PlacedPointLike[],
+  sent: PlacedPointLike[],
+  indices: number[],
+): number[] {
+  const same =
+    current.length === sent.length &&
+    current.every(
+      (p, i) => p.refId === sent[i].refId && p.pixel_x === sent[i].pixel_x && p.pixel_y === sent[i].pixel_y,
+    );
+  return same ? indices : [];
+}

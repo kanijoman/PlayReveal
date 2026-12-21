@@ -63,3 +63,12 @@ class TestTheWrittenFileIsReadableByTheEstimator:
             projected = estimated.apply((cp.pixel_x, cp.pixel_y))
             assert abs(projected.x_m - cp.court.x_m) < 0.05
             assert abs(projected.y_m - cp.court.y_m) < 0.05
+
+
+class TestTheOperatorKnowsWhatToClick:
+    def test_every_reference_has_a_description_regression(self) -> None:
+        """Symptom (review of #152): the window asked 'Click: c_bl', an id nobody can read."""
+        script = _load_script()
+        for lm_id in script.REFERENCE_IDS:
+            description = script.describe_reference(lm_id)
+            assert description != lm_id and "(" in description and "m)" in description

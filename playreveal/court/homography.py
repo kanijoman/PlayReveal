@@ -82,7 +82,12 @@ class CourtHomographyEstimator:
         worst = 0.0
         for i in range(n):
             keep = np.arange(n) != i
-            matrix, _ = _ransac(src[keep], dst[keep], self._calibration.ransac_threshold_m)
+            try:
+                matrix, _ = _ransac(src[keep], dst[keep], self._calibration.ransac_threshold_m)
+            except ValueError:
+                # The subset does not determine a homography (collinear points): not verifiable,
+                # but the fit of all the points stands.
+                return None
             predicted = _project(matrix, src[i])
             worst = max(worst, float(np.linalg.norm(predicted - dst[i])))
         return worst
