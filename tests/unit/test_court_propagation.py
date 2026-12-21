@@ -12,15 +12,23 @@ import numpy as np
 import pytest
 
 from playreveal.config import CourtTrackingConfig
-from playreveal.court.propagation import estimate_motion, is_shot_cut, propagate
+from playreveal.court.propagation import (
+    estimate_motion,
+    is_shot_cut,
+    propagate,
+    static_overlay_mask,
+)
 
 _W, _H = 640, 360
 _M_PER_PX = 0.03  # canvas pixel -> court metre; the frame then sees 19 x 11 m of court
 _CFG = CourtTrackingConfig()
 
 
-def _canvas(seed: int) -> np.ndarray:
-    """A court-sized grey canvas with enough blobs and lines to give corners everywhere."""
+def _canvas(seed: int, *, grain: float = 0.0) -> np.ndarray:
+    """A court-sized grey canvas with enough blobs and lines to give corners everywhere.
+
+    *grain* (grey levels) adds noise: no flat patch is left, as on a real floor or stands.
+    """
     rng = np.random.default_rng(seed)
     canvas = np.full((900, 1600), 128, np.uint8)
     for _ in range(400):
@@ -30,33 +38,46 @@ def _canvas(seed: int) -> np.ndarray:
             cv2.rectangle(canvas, (x, y), (x + int(rng.integers(8, 60)), y + int(rng.integers(8, 60))), shade, -1)
         else:
             cv2.circle(canvas, (x, y), int(rng.integers(5, 30)), shade, -1)
+    if grain:
+        canvas = np.clip(canvas + rng.normal(0, grain, canvas.shape), 0, 255).astype(np.uint8)
     return cv2.GaussianBlur(canvas, (3, 3), 0)
 
 
-def _camera(t: int) -> np.ndarray:
-    """Canvas -> frame pixels at step *t*: a pan of 3 px and 4 px per frame with a slow zoom-in."""
-    zoom = 1.0 + 0.002 * t
-    return np.array([[zoom, 0, 100 - 3.0 * t], [0, zoom, 80 - 4.0 * t], [0, 0, 1]])
+def _camera(t: int, speed: float = 1.0) -> np.ndarray:
+    """Canvas -> frame pixels at step *t*: a pan of 3 px and 4 px per frame (times *speed*) and a slow zoom-in."""
+    zoom = 1.0 + 0.002 * t * speed
+    return np.array([[zoom, 0, 100 - 3.0 * speed * t], [0, zoom, 80 - 4.0 * speed * t], [0, 0, 1]])
 
 
-def _frame(canvas: np.ndarray, t: int, *, players: int = 0) -> np.ndarray:
-    frame = cv2.warpPerspective(canvas, _camera(t), (_W, _H))
+def _frame(canvas: np.ndarray, t: int, *, players: int = 0, speed: float = 1.0) -> np.ndarray:
+    frame = cv2.warpPerspective(canvas, _camera(t, speed), (_W, _H))
     for k in range(players):  # dark blobs that move against the court, like players
-        cv2.rectangle(frame, (60 + 90 * k + 7 * t, 120 + 9 * t % 150), (95 + 90 * k + 7 * t, 200 + 9 * t % 150), 15, -1)
+        px, py = int(7 * t), int(9 * t) % 150
+        cv2.rectangle(frame, (60 + 90 * k + px, 120 + py), (95 + 90 * k + px, 200 + py), 15, -1)
     return frame
 
 
-def _truth(t: int) -> np.ndarray:
+def _truth(t: int, speed: float = 1.0) -> np.ndarray:
     """True image -> court homography of frame *t*."""
     canvas_to_court = np.array([[_M_PER_PX, 0, 3.0], [0, _M_PER_PX, 1.0], [0, 0, 1.0]])  # near the corner
-    return canvas_to_court @ np.linalg.inv(_camera(t))
+    return canvas_to_court @ np.linalg.inv(_camera(t, speed))
 
 
-def _court_error_m(matrix: np.ndarray, t: int) -> float:
+def _broadcast_graphics(frame: np.ndarray) -> np.ndarray:
+    """A score bar and a logo burnt into the picture: dense corners that never move with the camera."""
+    out = frame.copy()
+    for x0, y0, x1, y1, cell in ((0, 300, _W, 350, 4), (20, 15, 100, 45, 5)):
+        for y in range(y0, y1, cell):
+            for x in range(x0, x1, cell):
+                out[y : y + cell, x : x + cell] = 245 if ((x - x0) // cell + (y - y0) // cell) % 2 else 10
+    return out
+
+
+def _court_error_m(matrix: np.ndarray, t: int, speed: float = 1.0) -> float:
     """Worst distance (m) between where two homographies put a grid of pixels."""
     grid = np.array([[u, v] for u in (50, 320, 590) for v in (40, 180, 320)], np.float64)[:, None, :]
     got = cv2.perspectiveTransform(grid, matrix)[:, 0, :]
-    want = cv2.perspectiveTransform(grid, _truth(t))[:, 0, :]
+    want = cv2.perspectiveTransform(grid, _truth(t, speed))[:, 0, :]
     return float(np.linalg.norm(got - want, axis=1).max())
 
 
@@ -138,3 +159,67 @@ class TestPropagate:
         frames = [(t, _frame(canvas, t, players=2)) for t in range(8)]
         first, second = propagate(_truth(0), frames, _CFG), propagate(_truth(0), frames, _CFG)
         assert all(np.array_equal(first[k], second[k]) for k in first)
+
+
+class TestStaticOverlayMask:
+    """Graphics fixed on the screen look like a motionless scene to the feature tracker (#164)."""
+
+    _SLOW = 0.3  # px per frame: under the RANSAC threshold, so the graphics pass as inliers of the court motion
+
+    def _clip(self, n: int = 24, *, speed: float = 1.0) -> list[np.ndarray]:
+        canvas = _canvas(12)
+        return [_broadcast_graphics(_frame(canvas, t, players=2, speed=speed)) for t in range(n)]
+
+    def test_the_graphics_are_masked_and_the_court_is_not(self) -> None:
+        mask = static_overlay_mask(self._clip(), _CFG)
+        assert mask is not None and mask.shape == (_H, _W) and mask.dtype == bool
+        assert mask[305:345, 20:620].mean() > 0.95  # the score bar
+        assert mask[20:40, 25:95].mean() > 0.95  # the logo
+        assert mask[60:290].mean() < 0.35  # the court area (flat patches of the synthetic canvas count as still)
+
+    @pytest.mark.parametrize("name", ["fixed camera", "too few frames"])
+    def test_without_a_moving_camera_nothing_tells_graphics_from_court_regression(self, name: str) -> None:
+        """Every pixel of a fixed camera is static: masking them all would leave no feature to follow."""
+        canvas = _canvas(13)
+        if name == "fixed camera":
+            grays = [_broadcast_graphics(_frame(canvas, 0, players=2)) for _ in range(24)]
+        else:
+            grays = self._clip(3)
+        assert static_overlay_mask(grays, _CFG) is None
+
+    def test_the_mask_is_deterministic_and_leaves_the_frames_alone(self) -> None:
+        grays = self._clip()
+        before = [g.copy() for g in grays]
+        first, second = static_overlay_mask(grays, _CFG), static_overlay_mask(grays, _CFG)
+        assert first is not None and np.array_equal(first, second)
+        assert all(np.array_equal(a, b) for a, b in zip(grays, before, strict=True))
+
+    def test_graphics_do_not_hold_back_the_motion_estimate_regression(self) -> None:
+        """Symptom: on a slow pan the court registration lagged behind (up to 2 m on zamora-domusa-1).
+        The fixed corners of the logo and the score bar vote for no motion and drag the estimate."""
+        grays = self._clip(speed=self._SLOW)
+        mask = static_overlay_mask(self._clip(), _CFG)  # what the whole pan of the clip shows
+        want = _camera(1, self._SLOW) @ np.linalg.inv(_camera(0, self._SLOW))
+        corners = np.array([[[0, 0]], [[_W, 0]], [[_W, _H]], [[0, _H]]], np.float64)
+
+        def error(overlay: np.ndarray | None) -> float:
+            motion = estimate_motion(grays[0], grays[1], _CFG, overlay)
+            assert motion is not None
+            return float(np.abs(cv2.perspectiveTransform(corners, motion.matrix) - cv2.perspectiveTransform(corners, want)).max())
+
+        assert error(None) > 0.1 > error(mask)
+
+    def test_the_court_stays_registered_along_a_slow_pan_with_graphics_regression(self) -> None:
+        grays = self._clip(speed=self._SLOW)
+        mask = static_overlay_mask(self._clip(), _CFG)
+        frames = list(enumerate(grays))
+        drifted = propagate(_truth(0, self._SLOW), frames, _CFG)
+        held = propagate(_truth(0, self._SLOW), frames, _CFG, mask)
+        assert _court_error_m(drifted[23], 23, self._SLOW) > 0.5  # what the graphics did: 1 m
+        assert sorted(held) == list(range(24))
+        assert _court_error_m(held[23], 23, self._SLOW) < 0.15  # the players still add a little
+
+    def test_a_mask_of_another_size_is_refused(self) -> None:
+        canvas = _canvas(14)
+        with pytest.raises(ValueError, match="mask"):
+            estimate_motion(_frame(canvas, 0), _frame(canvas, 1), _CFG, np.zeros((10, 10), bool))

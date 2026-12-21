@@ -23,7 +23,7 @@ import numpy as np
 
 from playreveal.config import CourtTrackingConfig
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
-from playreveal.court.propagation import is_shot_cut, propagate
+from playreveal.court.propagation import is_shot_cut, propagate, static_overlay_mask
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography
 from playreveal.evaluation.metrics import reprojection_scores
@@ -116,10 +116,11 @@ def _walk_from(
     shot: tuple[int, int],
     cfg: CourtTrackingConfig,
     reached: dict[int, tuple[int, np.ndarray]],
+    overlay: np.ndarray | None,
 ) -> None:
     """Carry *matrix* (the court at frame *pick*) over its shot; keep, per frame, the nearest anchor's."""
     for walk in _walks(pick, shot[0], shot[1], grays):
-        for frame, carried in propagate(matrix, walk, cfg).items():
+        for frame, carried in propagate(matrix, walk, cfg, overlay).items():
             if frame not in reached or abs(frame - pick) < reached[frame][0]:
                 reached[frame] = (abs(frame - pick), carried)
 
@@ -130,6 +131,7 @@ def _cover_shot(
     sizes: Mapping[int, int],
     shot: tuple[int, int],
     cfg: CourtTrackingConfig,
+    overlay: np.ndarray | None,
 ) -> tuple[list[int], dict[int, tuple[int, np.ndarray]]]:
     """Anchors needed in a shot and, per frame reached, (distance to its anchor, homography)."""
     start, end = shot
@@ -139,7 +141,7 @@ def _cover_shot(
     while remaining := [f for f in here if f not in reached]:
         pick = max(remaining, key=lambda f: (sizes[f], -f))  # most landmarks; the earliest on a tie
         anchors.append(pick)
-        _walk_from(grays, here[pick], pick, shot, cfg, reached)
+        _walk_from(grays, here[pick], pick, shot, cfg, reached, overlay)
     return anchors, reached
 
 
@@ -154,11 +156,12 @@ def predict_clip(
             anchorable[frame] = matrix
     cuts = find_cuts(grays, cfg)
     edges = [1, *cuts, len(grays) + 1]
+    overlay = static_overlay_mask(grays, cfg)
     anchors: list[int] = []
     reached: dict[int, np.ndarray] = {}
     sizes = {f: len(keypoints[f]) for f in anchorable}
     for start, stop in zip(edges, edges[1:], strict=False):
-        shot_anchors, shot_reached = _cover_shot(grays, anchorable, sizes, (start, stop - 1), cfg)
+        shot_anchors, shot_reached = _cover_shot(grays, anchorable, sizes, (start, stop - 1), cfg, overlay)
         anchors += shot_anchors
         reached |= {f: m for f, (_, m) in shot_reached.items()}
     to_pixels = np.diag([scale, scale, 1.0])
@@ -210,13 +213,14 @@ def draft_keypoints(
     back exactly.
     """
     edges = [1, *find_cuts(grays, cfg), len(grays) + 1]
+    overlay = static_overlay_mask(grays, cfg)
     reached: dict[int, tuple[int, np.ndarray]] = {}
     for frame, points in anchors.items():
         matrix = anchor_matrix(_scaled(points, scale), cfg) if 1 <= frame <= len(grays) else None
         if matrix is None:
             raise ValueError(f"anchor frame {frame}: the landmarks do not pin down the court "
                              f"(four or more, none three on a line, on a frame of the clip)")
-        _walk_from(grays, matrix, frame, _shot_of(frame, edges), cfg, reached)
+        _walk_from(grays, matrix, frame, _shot_of(frame, edges), cfg, reached, overlay)
     width, height = frame_size
     to_pixels = np.diag([scale, scale, 1.0])
     draft: dict[int, dict[str, tuple[float, float]]] = {}

@@ -22,6 +22,19 @@ Primera mitad de #20 («primero medir ambos»): el banco que puntúa la homograf
 - **`domusa-caceres-1`** (el único con planos, cortes y repeticiones): la primera versión de sus puntos no servía (cuatro puntos, tres sobre la misma línea de fondo, desplazados rígidamente y con el ápice del arco mal etiquetado, #160). Se reanotó con un borrador propagado en CVAT que corrigió una persona: 17 fotogramas con 8-9 nodos medidos, de los que movió en media 17 px (p90 30 px, máximo 61 px) respecto al borrador. El método elige dos anclas (fotograma 331 con 9 puntos y 569 con 8): la cadena se detiene en las seis marcas de corte alrededor de la repetición, como debe, y el segundo plano necesita su propia ancla. Error en el primer plano de juego: 0,09 m a 20 fotogramas del ancla, 0,18 m a 50, 0,28 m a 90, 0,37 m a 250 y 0,42 m a 330; en el segundo plano, 0,13-0,19 m a 16-67 fotogramas. La deriva es lineal, de ≈ 1,3 mm por fotograma (≈ 4 cm por segundo).
 - **Tiempo**: decodificar y propagar a 640 px va a 116-118 fps en esta máquina (solo CPU; 136 fps en `domusa-caceres-1`), con margen sobre el presupuesto de 30 fps de extremo a extremo (#16); no incluye detección ni seguimiento.
 
+## Máscara de rótulos fijos (#164, 21/12/2026)
+
+Diagnóstico de `zamora-domusa-1`: el logo y la barra de marcador no se mueven con la cámara y, con movimientos por fotograma menores que el umbral de RANSAC (3 px), pasan por inliers del movimiento de la pista: el ajuste se sesga hacia «sin movimiento» y la cadena se retrasa. `static_overlay_mask` los excluye (desviación típica de gris < 4 sobre 60 fotogramas repartidos por el clip, apertura 5 px y dilatación 9 px; ≈ 6 % del fotograma). Enmascarar con el polígono de la pista proyectado fue **peor** (≈ 210 esquinas útiles frente a ≈ 650).
+
+| Clip | Antes (media / p90, m) | Con máscara |
+|---|---|---|
+| `bfl-zamora-1` | 0,31 / 0,61 | 0,32 / 0,63 (sin cambio: cámara sin rótulos) |
+| `zamora-domusa-1` | 1,36 / 1,96 | **0,63 / 1,04** (0,21 m a 10 fotogramas del ancla, 0,86 a 90, 1,09 a 423) |
+| `domusa-caceres-1` | 0,26 / 0,56 | 0,26 / 0,56 (sin cambio) |
+
+- Sigue por encima de 50 cm a partir de ≈ 50 fotogramas del ancla en `zamora-domusa-1`: faltan los jugadores (ocupan mucha imagen) y el paralaje de las gradas.
+- La verdad de `zamora-domusa-1` en los fotogramas 91-151 no es fiable: dejando un punto fuera y recalculando, los puntos de 91, 101 y 111 se contradicen en hasta 1,2-1,8 m y las figuras de 121-151 son idénticas salvo un desplazamiento rígido (interpoladas, no medidas). Parte de su error es ruido de anotación; los fotogramas 81, 161, 171 y 494 sí son consistentes.
+
 ## Lo que esta medida no dice
 - **Poca emisión**: un solo clip con una repetición (dos planos de juego en directo, ambos de la misma cámara y el mismo lado de la pista); no hay planos cerrados de juego, cambios de cámara entre dos vistas distintas del mismo lado ni zoom fuerte con los jugadores ocupando la imagen.
 - Solo 42 fotogramas puntuados en tres partidos. La deriva de `zamora-domusa-1` (1,4 m) frente a los otros dos (0,3 m) muestra que la cifra depende mucho del clip.
