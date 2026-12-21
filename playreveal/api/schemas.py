@@ -6,12 +6,21 @@ can evolve independently of the processing pipeline.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from playreveal.db.models import GameStatus, TeamLabel, TeamScope
+
+
+def _as_utc(value: datetime) -> datetime:
+    """The database stores UTC without a zone (SQLite CURRENT_TIMESTAMP): say so in the JSON (#121)."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+# Serialized with "+00:00"/"Z": a naive ISO string is read by browsers as local time.
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 # ---------------------------------------------------------------------------
 # Shared sub-schemas
@@ -62,7 +71,7 @@ class GameResponse(BaseModel):
     analyzed_team: TeamScope
     team_a_name: str | None
     team_b_name: str | None
-    created_at: datetime
+    created_at: UtcDatetime
 
     model_config = {"from_attributes": True}
 
@@ -92,7 +101,7 @@ class GameDetailResponse(BaseModel):
     analyzed_team: TeamScope
     team_a_name: str | None
     team_b_name: str | None
-    created_at: datetime
+    created_at: UtcDatetime
     control_point_set: ControlPointSetResponse | None
     team_clusters: list[TeamClusterResponse]
     timeline_path: str | None
@@ -133,7 +142,7 @@ class ExtractionStatusResponse(BaseModel):
 class CalibrationProfileResponse(BaseModel):
     id: int
     name: str
-    created_at: datetime
+    created_at: UtcDatetime
     reprojection_error: float
 
     model_config = {"from_attributes": True}
