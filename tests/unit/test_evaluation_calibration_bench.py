@@ -22,13 +22,13 @@ from playreveal.evaluation.calibration_bench import (
     predict_clip,
 )
 from playreveal.evaluation.metrics import reprojection_scores
-from tests.unit.test_court_propagation import _H, _W, _canvas, _frame, _truth
+from tests.unit.test_court_propagation import _H, _W, _broadcast_graphics, _canvas, _frame, _truth
 
 _CFG = CourtTrackingConfig()
 Keypoints = dict[int, dict[str, tuple[float, float]]]
 
 
-def _seen(t: int, *, scale: float = 1.0) -> dict[str, tuple[float, float]]:
+def _seen(t: float, *, scale: float = 1.0) -> dict[str, tuple[float, float]]:
     """Landmarks that fall inside the frame of camera step *t*, in pixels of a frame *scale* times larger."""
     to_pixels = np.linalg.inv(_truth(t))
     out = {}
@@ -260,3 +260,27 @@ class TestLoadAnchors:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             load_anchors(self._write(tmp_path, text))
+
+
+class TestBroadcastGraphics:
+    """A score bar and a logo fixed on the screen must not hold the court registration back (#164)."""
+
+    # The camera pans fast, then slowly: the whole clip tells graphics from court, the slow part is
+    # where graphics pass as inliers of the court motion.
+    _STEPS = [float(t) for t in range(12)] + [11 + 0.3 * k for k in range(1, 13)]
+
+    def _clip(self) -> list[np.ndarray]:
+        canvas = _canvas(15, grain=15.0)
+        return [_broadcast_graphics(_frame(canvas, t, players=2)) for t in self._STEPS]
+
+    def test_predict_clip_follows_a_slow_pan_under_graphics_regression(self) -> None:
+        """Symptom: ~1 m of error 20 frames from the anchor on a broadcast with a score bar."""
+        keypoints = {13: _seen(self._STEPS[12]), 24: _seen(self._STEPS[23])}
+        result = predict_clip(self._clip(), keypoints, scale=1.0, cfg=_CFG)
+        assert result.anchors == (13,)
+        assert _error(result.homographies, {24: keypoints[24]}) < 0.15
+
+    def test_the_draft_follows_a_slow_pan_under_graphics_regression(self) -> None:
+        draft = draft_keypoints(self._clip(), {13: _seen(self._STEPS[12])}, [24], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
+        truth = {k: uv for k, uv in _seen(self._STEPS[23]).items() if 5 <= uv[0] < _W - 5 and 5 <= uv[1] < _H - 5}
+        assert max(np.hypot(draft[24][k][0] - u, draft[24][k][1] - v) for k, (u, v) in truth.items()) < 6.0

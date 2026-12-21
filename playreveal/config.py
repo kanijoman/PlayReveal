@@ -126,6 +126,18 @@ class CourtTrackingConfig(BaseModel):
     # Landmarks anchor a frame only if four of them have no three on a line: every triangle they form
     # on the court spans at least this area (m²). Otherwise the homography is free along a line.
     anchor_min_triangle_m2: float = Field(1.0, gt=0.0)
+    # Graphics burnt into the picture (score bar, logo) do not move with the camera, so their corners
+    # vote for "no motion" and hold the court registration back (#164). They are the pixels that stay
+    # put while the camera moves: grey std over `overlay_sample_frames` frames spread over the clip
+    # below `overlay_max_std`, cleaned by an opening and grown by a dilation (kernel sides in px).
+    overlay_sample_frames: int = Field(60, gt=1)
+    overlay_min_frames: int = Field(8, gt=1)
+    overlay_max_std: float = Field(4.0, gt=0.0)
+    overlay_open_px: int = Field(5, gt=0)
+    overlay_dilate_px: int = Field(9, gt=0)
+    # More static pixels than this share of the frame means the camera hardly moves: nothing tells
+    # the graphics from the court, and masking them all would leave no feature to follow.
+    overlay_max_fraction: float = Field(0.4, gt=0.0, le=1.0)
 
 
 class Phase1Config(BaseModel):

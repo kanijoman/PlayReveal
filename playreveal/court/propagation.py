@@ -34,13 +34,38 @@ class FrameMotion:
     inlier_ratio: float
 
 
-def _track_features(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> tuple[np.ndarray, np.ndarray]:
+def static_overlay_mask(grays: Sequence[np.ndarray], cfg: CourtTrackingConfig) -> np.ndarray | None:
+    """Pixels of burnt-in graphics (score bar, logo): the ones that do not change while the camera moves.
+
+    True where a feature must not be taken. None when the clip cannot tell graphics from court: too
+    few frames, or a camera that hardly moves (most of the picture is static).
+    """
+    import cv2
+
+    if len(grays) < cfg.overlay_min_frames:
+        return None
+    picks = np.unique(np.linspace(0, len(grays) - 1, min(len(grays), cfg.overlay_sample_frames)).astype(int))
+    spread = np.stack([grays[i] for i in picks]).astype(np.float32).std(axis=0)
+    still = (spread < cfg.overlay_max_std).astype(np.uint8)
+    if still.mean() > cfg.overlay_max_fraction:
+        return None
+    still = cv2.morphologyEx(still, cv2.MORPH_OPEN, np.ones((cfg.overlay_open_px,) * 2, np.uint8))
+    still = cv2.dilate(still, np.ones((cfg.overlay_dilate_px,) * 2, np.uint8))
+    return still.astype(bool)
+
+
+def _track_features(
+    prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig, overlay: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
     """Features of *prev* with where they are in *cur*, keeping those that track forward and back."""
     import cv2
 
+    if overlay is not None and overlay.shape != prev.shape:
+        raise ValueError(f"overlay mask is {overlay.shape} but the frames are {prev.shape}")
     empty = np.empty((0, 2), np.float32)
+    allowed = None if overlay is None else (~overlay).astype(np.uint8) * 255
     start = cv2.goodFeaturesToTrack(
-        prev, cfg.max_features, _FEATURE_QUALITY, cfg.min_feature_distance_px
+        prev, cfg.max_features, _FEATURE_QUALITY, cfg.min_feature_distance_px, mask=allowed
     )
     if start is None:
         return empty, empty
@@ -55,11 +80,16 @@ def _track_features(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig)
     return start.reshape(-1, 2)[keep], moved.reshape(-1, 2)[keep]
 
 
-def estimate_motion(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> FrameMotion | None:
-    """Homography from *prev* to *cur* (grey frames), or None when it cannot be trusted."""
+def estimate_motion(
+    prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig, overlay: np.ndarray | None = None
+) -> FrameMotion | None:
+    """Homography from *prev* to *cur* (grey frames), or None when it cannot be trusted.
+
+    *overlay* (see `static_overlay_mask`) marks pixels that must not give features.
+    """
     import cv2
 
-    src, dst = _track_features(prev, cur, cfg)
+    src, dst = _track_features(prev, cur, cfg, overlay)
     if len(src) < max(_MIN_MATCHES, cfg.min_inliers):
         return None
     matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_threshold_px)
@@ -82,19 +112,23 @@ def is_shot_cut(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> 
 
 
 def propagate(
-    anchor: np.ndarray, frames: Sequence[tuple[int, np.ndarray]], cfg: CourtTrackingConfig
+    anchor: np.ndarray,
+    frames: Sequence[tuple[int, np.ndarray]],
+    cfg: CourtTrackingConfig,
+    overlay: np.ndarray | None = None,
 ) -> dict[int, np.ndarray]:
     """Homography of each frame reached from the anchor, which is the first of *frames*.
 
     *frames* are (index, grey image) in the order to walk: ascending to go forward in time,
-    descending to go back. The walk stops at the first cut or untrusted motion.
+    descending to go back. The walk stops at the first cut or untrusted motion. *overlay* is the
+    static graphics mask of the clip.
     """
     if not frames:
         return {}
     result: dict[int, np.ndarray] = {frames[0][0]: np.array(anchor, dtype=np.float64)}
     current = result[frames[0][0]]
     for (_, prev), (index, cur) in zip(frames, frames[1:], strict=False):
-        motion = None if is_shot_cut(prev, cur, cfg) else estimate_motion(prev, cur, cfg)
+        motion = None if is_shot_cut(prev, cur, cfg) else estimate_motion(prev, cur, cfg, overlay)
         if motion is None:
             break
         current = current @ np.linalg.inv(motion.matrix)
