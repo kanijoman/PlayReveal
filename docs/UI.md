@@ -31,7 +31,7 @@
 - Claves en camelCase descriptivas (`extractColors`, `reExtractColors`). Nunca mostrar un enum crudo (`TEAM_A`): mapear a una etiqueta traducida.
 
 ## Convenciones de componentes
-- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 339 líneas).
+- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen. `CourtPointPicker` es el ejemplo: reparte su trabajo en `PointSidebar`, `ZoomLoupe`, `PlacedPointsLegend` y los hooks `useFrameCanvas` y `useZoomLoupe`.
 - El clic sobre un canvas con `object-fit: contain` se mapea con `lib/canvasGeometry.ts` (descuenta las bandas); nunca con la caja entera.
 - Todo `useMutation` con `onError` que guarda el mensaje en estado local y lo muestra junto al control que lo lanzó.
 - Una acción que puede dejar datos obsoletos (reextraer colores) reinicia antes el estado previo (asignaciones, errores).

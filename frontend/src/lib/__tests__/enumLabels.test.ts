@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { TRANSLATIONS } from '../../i18n/translations';
-import { analysisStepLabel, detectionClassLabel, gameStatusLabel, teamScopeLabel } from '../enumLabels';
+import {
+  analysisStepLabel,
+  courtGroupLabel,
+  courtPointLabel,
+  detectionClassLabel,
+  gameStatusLabel,
+  teamScopeLabel,
+} from '../enumLabels';
 
 describe('enum labels', () => {
   // Regression (#124): the dashboard showed "TEAM_A" and the report "player" as they come
@@ -47,5 +54,15 @@ describe('analysis step and game status labels', () => {
 
   it('shows an unknown step as it comes', () => {
     expect(analysisStepLabel(TRANSLATIONS.en, 'Cargando vídeo')).toBe('Cargando vídeo');
+  });
+});
+
+describe('court labels', () => {
+  it('translate a known group and point and fall back to the id for an unknown one', () => {
+    const t = TRANSLATIONS.es;
+    expect(courtGroupLabel(t, 'corners')).toBe(t.courtGroups.corners);
+    expect(courtPointLabel(t, 'c_bl')).toBe(t.courtPoints.c_bl);
+    expect(courtGroupLabel(t, 'nope')).toBe('nope');
+    expect(courtPointLabel(t, 'nope')).toBe('nope');
   });
 });

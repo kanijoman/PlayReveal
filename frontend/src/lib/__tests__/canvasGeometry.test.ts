@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientToImagePx, containRect } from '../canvasGeometry';
+import { clientToImagePx, containRect, zoomSourceRect } from '../canvasGeometry';
 
 // A canvas whose bitmap is 1920×1080 drawn with object-fit: contain in an 1000×800 box.
 const NATURAL = { width: 1920, height: 1080 };
@@ -55,5 +55,19 @@ describe('clientToImagePx', () => {
   it('never returns the pixel past the last column or row', () => {
     const box = { left: 0, top: 0, width: 960, height: 540 };
     expect(clientToImagePx(960, 540, box, NATURAL)).toEqual({ x: 1919, y: 1079 });
+  });
+});
+
+describe('zoomSourceRect (the loupe window over the main canvas)', () => {
+  const loupe = { width: 200, height: 140 };
+
+  it('centres the window on the pointer, ×4', () => {
+    expect(zoomSourceRect(500, 300, { width: 1000, height: 600 }, loupe, 4)).toEqual({ x: 475, y: 282.5, width: 50, height: 35 });
+  });
+
+  it('keeps the window inside the bitmap at every edge', () => {
+    const natural = { width: 1000, height: 600 };
+    expect(zoomSourceRect(0, 0, natural, loupe, 4)).toMatchObject({ x: 0, y: 0 });
+    expect(zoomSourceRect(1000, 600, natural, loupe, 4)).toMatchObject({ x: 950, y: 565 });
   });
 });

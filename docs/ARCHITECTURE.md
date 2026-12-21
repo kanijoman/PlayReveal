@@ -64,7 +64,7 @@ Prefijos en cada router (`playreveal/api/routers/`); todos los endpoints son sí
 - Dispositivo automático: `cuda` > `mps` > `cpu`.
 
 ## Frontend
-`frontend/src`: `pages/` (Dashboard, NewGame, GameDetail, Calibrate, TeamAssign, Analyze, Report), `components/` (Layout, FramePicker, CourtPointPicker), `court/` (catálogo de puntos de referencia), `lib/` (lógica pura con test: geometría del canvas, veredicto de calibración, etiquetas de enums), `api/` (cliente Axios con interceptor de `detail`, hooks TanStack Query, tipos), `i18n/` (es/en). Detalle en [UI.md](UI.md).
+`frontend/src`: `pages/` (Dashboard, NewGame, GameDetail, Calibrate, TeamAssign, Analyze, Report), `components/` (Layout, FramePicker, CourtPointPicker y sus piezas: PointSidebar, ZoomLoupe, PlacedPointsLegend, `useFrameCanvas`, `useZoomLoupe`), `court/` (catálogo de puntos de referencia y punto colocado), `lib/` (lógica pura con test: geometría del canvas, veredicto de calibración, etiquetas de enums), `api/` (cliente Axios con interceptor de `detail`, hooks TanStack Query, tipos), `i18n/` (es/en). Detalle en [UI.md](UI.md).
 
 ## Arquitectura objetivo
 Procesamiento por lotes y por etapas reejecutables con artefactos Parquet: ingesta (fichero/URL → MP4 CFR) → planos y repeticiones → detección → calibración por frame → tracking → equipos → dorsales → marcador + alineación con el PBP oficial → métricas → eventos → táctica → paquete de salida versionado. Worker con cola persistente en lugar de `BackgroundTasks`; su interfaz es la frontera de un worker en la nube. Integración con BasketLab por contratos (entrada: plantilla, PBP, SHOTCHART; salida: paquete). Fases y épicas en [ROADMAP.md](ROADMAP.md); contratos en [DATA_FORMATS.md](DATA_FORMATS.md).
