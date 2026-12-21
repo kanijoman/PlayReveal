@@ -92,6 +92,7 @@ class TestAssignTeams:
         game_id = api.make_game("ANALYZING")
         api.add_clusters(game_id, [None, None, None])
         resp = api.request("POST", f"/games/{game_id}/teams/assign", json={
+            "extraction_run_id": None,
             "assignments": [{"cluster_index": i, "label": "TEAM_A"} for i in range(3)]})
         assert resp.status_code == 409
         game = api.game(game_id)
@@ -100,7 +101,7 @@ class TestAssignTeams:
     def test_assigning_every_cluster_makes_the_game_ready(self, api) -> None:
         game_id = api.make_game("TEAM_ASSIGNMENT")
         api.add_clusters(game_id, [None, None, None])
-        resp = api.request("POST", f"/games/{game_id}/teams/assign", json={"assignments": [
+        resp = api.request("POST", f"/games/{game_id}/teams/assign", json={"extraction_run_id": None, "assignments": [
             {"cluster_index": 0, "label": "TEAM_A"}, {"cluster_index": 1, "label": "TEAM_B"},
             {"cluster_index": 2, "label": "REFEREE"}]})
         assert resp.status_code == 200 and api.game(game_id).status == "READY"
@@ -109,6 +110,7 @@ class TestAssignTeams:
         """Symptom: all([]) is True, so an empty assignment on a game with no clusters wrote READY."""
         game_id = api.make_game("TEAM_ASSIGNMENT")
         resp = api.request("POST", f"/games/{game_id}/teams/assign", json={
+            "extraction_run_id": None,
             "assignments": [{"cluster_index": 0, "label": "TEAM_A"}]})
         assert resp.status_code == 422 and api.game(game_id).status == "TEAM_ASSIGNMENT"
 
@@ -116,6 +118,7 @@ class TestAssignTeams:
         game_id = api.make_game("READY", extraction_status="RUNNING")
         api.add_clusters(game_id, ["TEAM_A", "TEAM_B", "REFEREE"])
         resp = api.request("POST", f"/games/{game_id}/teams/assign", json={
+            "extraction_run_id": None,
             "assignments": [{"cluster_index": 0, "label": "TEAM_B"}]})
         assert resp.status_code == 409
 

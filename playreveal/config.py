@@ -279,6 +279,7 @@ class PreannotationConfig(BaseModel):
     # so no per-clip count is stored): at most 3 referees and 5 + 5 players.
     max_referees_on_court: int = Field(default=3, ge=1)
     max_players_on_court: int = Field(default=10, ge=1)
+    max_balls_on_court: int = Field(default=1, ge=1)  # the game ball; cart balls are not annotated
     duplicate_min_frames: int = Field(default=3, ge=1)
 
 

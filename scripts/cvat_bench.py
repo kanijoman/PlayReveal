@@ -175,7 +175,8 @@ def _with_manual_parts(joined: ClipAnnotation, target: Path, clip: BenchClip) ->
 
 def _warnings(annotation: ClipAnnotation, pre: PreannotationConfig) -> list[str]:
     """Every consistency warning of an imported annotation (conventions, court, crowd, duplicates)."""
-    limits = {TrackClass.REFEREE: pre.max_referees_on_court, TrackClass.PLAYER: pre.max_players_on_court}
+    limits = {TrackClass.REFEREE: pre.max_referees_on_court, TrackClass.PLAYER: pre.max_players_on_court,
+              TrackClass.BALL: pre.max_balls_on_court}
     live = live_view(annotation)  # replays and wipes are not annotated: no people warnings there
     return [*annotation_warnings(live),
             *keypoint_warnings(annotation.keypoints, deviation_px=pre.court_node_deviation_px),

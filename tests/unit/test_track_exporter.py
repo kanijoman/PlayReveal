@@ -203,3 +203,26 @@ class TestGameTimelineToCsvRows:
         assert rec.track_id_b == 2
         assert rec.distance_m == pytest.approx(2.5)
         assert rec.timestamp_ms == pytest.approx(200.0)
+
+
+class TestUnknownSpeedExport:
+    """#144: an unmeasured speed is `null` in the JSON and an empty cell in the CSV, never 0."""
+
+    @staticmethod
+    def _unmeasured() -> GameTimeline:
+        record = _make_record().model_copy(
+            update={"velocity_ms": None, "heading_deg": None, "is_stationary": None})
+        return _make_timeline([record])
+
+    def test_json_has_null_and_round_trips(self, tmp_path: Path) -> None:
+        path = TrackExporter(tmp_path).export_json(self._unmeasured())
+        first = json.loads(path.read_text(encoding="utf-8"))["records"][0]
+        assert (first["velocity_ms"], first["heading_deg"], first["is_stationary"]) == (None, None, None)
+        assert GameTimeline.model_validate_json(path.read_text(encoding="utf-8")).records[0].velocity_ms is None
+
+    def test_csv_has_empty_cells_for_the_unknown_values(self, tmp_path: Path) -> None:
+        path = TrackExporter(tmp_path).export_csv(self._unmeasured())
+        with path.open(encoding="utf-8", newline="") as fh:
+            (row,) = list(csv.DictReader(fh))
+        assert (row["velocity_ms"], row["heading_deg"], row["is_stationary"]) == ("", "", "")
+        assert row["acceleration_ms2"] == "0.1"

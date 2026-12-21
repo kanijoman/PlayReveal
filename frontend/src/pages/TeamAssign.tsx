@@ -5,7 +5,7 @@ import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtr
 import type { TeamLabel, TeamClusterResponse, ExtractionStatusResponse } from '../api/types';
 import { useT } from '../i18n';
 import { reextractDiscardsAnalysis } from '../lib/gameFlow';
-import { hsvToHex, initialAssignments } from '../lib/teamColors';
+import { hsvToHex, reconcileAssignments } from '../lib/teamColors';
 
 const LABEL_OPTIONS: TeamLabel[] = ['TEAM_A', 'TEAM_B', 'REFEREE', 'OTHER'];
 
@@ -52,6 +52,7 @@ export default function TeamAssign() {
   const [assignments, setAssignments] = useState<Record<number, TeamLabel>>({});
   const [error, setError] = useState<string | null>(null);
   const wasRunning = useRef(false);
+  const draftRun = useRef<string | null | undefined>(undefined);  // the run the choices were made on
 
   const { data: game } = useQuery({
     queryKey: ['games', id],
@@ -59,7 +60,7 @@ export default function TeamAssign() {
     enabled: !!id,
   });
 
-  const { data: clusters, isLoading } = useQuery({
+  const { data: teams, isLoading, isFetching: reloading } = useQuery({
     queryKey: ['teams', id],
     queryFn: () => getTeams(id!),
     enabled: !!id,
@@ -72,6 +73,7 @@ export default function TeamAssign() {
     enabled: !!id,
     refetchInterval: (query) => (query.state.data?.extraction_status === 'RUNNING' ? 2000 : false),
   });
+  const clusters = teams?.clusters;
   const phase = extractionStatus?.extraction_status;
   const running = phase === 'RUNNING';
 
@@ -90,9 +92,11 @@ export default function TeamAssign() {
 
   // Pre-fill the dropdowns: the saved label first, CLIP's suggestion otherwise.
   useEffect(() => {
-    if (!clusters?.length) return;
-    setAssignments((prev) => ({ ...initialAssignments(clusters), ...prev }));
-  }, [clusters]);
+    if (!teams?.clusters.length) return;
+    const run = draftRun.current;
+    draftRun.current = teams.extraction_run_id;
+    setAssignments((prev) => reconcileAssignments(prev, run, teams));
+  }, [teams]);
 
   const { mutate: extract } = useMutation({
     mutationFn: () => extractTeams(id!),
@@ -130,13 +134,19 @@ export default function TeamAssign() {
         label,
       }));
       if (list.length < (clusters?.length ?? 3)) throw new Error(t.labelAll);
-      return assignTeams(id!, list);
+      return assignTeams(id!, teams?.extraction_run_id ?? null, list);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['games', id] });
       navigate(`/games/${id}/analyze`);
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      setError(err.message);
+      if (err.message === t.labelAll) return;
+      // The server may have refused because the colours were extracted again: reload the clusters.
+      // The choices are dropped only if the run changed (reconcileAssignments), not on a network error.
+      queryClient.invalidateQueries({ queryKey: ['teams', id] });
+    },
   });
 
   if (!id) return null;
@@ -190,6 +200,7 @@ export default function TeamAssign() {
                 )}
               </div>
               <select
+                disabled={reloading}
                 value={assignments[cluster.cluster_index] ?? ''}
                 onChange={(e) =>
                   setAssignments((prev) => ({
@@ -219,7 +230,7 @@ export default function TeamAssign() {
           <div className="flex gap-3 pt-2">
             <button
               onClick={() => assign()}
-              disabled={assigning || running}
+              disabled={assigning || running || reloading}
               className="bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
             >
               {assigning ? t.saving : t.saveAssignments}

@@ -136,13 +136,14 @@ class TestHeldBallSignalsRegression:
         balls = ([_ball(f, 130, 200, court=(0.0, 0.0)) for f in range(5)]
                  + [_ball(f, 430, 200, court=(0.0, 0.0)) for f in range(5, 10)])
         out = _resolved(a + b + balls)
-        assert out[5].velocity_ms == 0.0 and out[5].acceleration_ms2 == 0.0
+        assert out[5].velocity_ms is None and out[5].acceleration_ms2 == 0.0  # unmeasured, not 0 (#144)
+        assert out[5].heading_deg is None and out[5].is_stationary is None
 
     def test_speed_restarts_after_a_long_absence_of_the_ball(self) -> None:
         player = [_rec(1, f, _PLAYER_BOX, (10.0 + f, 5.0)) for f in range(40)]
         balls = [_ball(f, 130, 200, court=(0.0, 0.0)) for f in (*range(6), *range(30, 36))]
         out = _resolved(player + balls)
-        assert out[6].frame_idx == 30 and out[6].velocity_ms == 0.0
+        assert out[6].frame_idx == 30 and out[6].velocity_ms is None
 
     def test_stationary_heading_and_in_court_follow_the_holder(self) -> None:
         player = [_rec(1, f, _PLAYER_BOX, (10.0 + 0.5 * f, 5.0)) for f in range(10)]

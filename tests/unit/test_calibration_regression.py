@@ -469,7 +469,7 @@ class TestReExtractReplacesStaleZeroClusters:
                     if s.json()["extraction_status"] in ("DONE", "ERROR"):
                         break
                     await asyncio.sleep(0.1)
-            clusters1 = (await api_client.get(f"/games/{game_id}/teams")).json()
+            clusters1 = (await api_client.get(f"/games/{game_id}/teams")).json()["clusters"]
             for c in clusters1:
                 assert c["dominant_color_hsv"] == [0.0, 0.0, 0.0]
 
@@ -490,7 +490,7 @@ class TestReExtractReplacesStaleZeroClusters:
                     if s.json()["extraction_status"] in ("DONE", "ERROR"):
                         break
                     await asyncio.sleep(0.1)
-            clusters = (await api_client.get(f"/games/{game_id}/teams")).json()
+            clusters = (await api_client.get(f"/games/{game_id}/teams")).json()["clusters"]
             assert len(clusters) == 3
 
             returned_centers = [c["dominant_color_hsv"] for c in clusters]
@@ -928,9 +928,10 @@ class TestHomographyInjectedIntoPipeline:
                         break
                     await asyncio.sleep(0.1)
 
+                run_id = (await api_client.get(f"/games/{game_id}/teams")).json()["extraction_run_id"]
                 assign_resp = await api_client.post(
                     f"/games/{game_id}/teams/assign",
-                    json={"assignments": [
+                    json={"extraction_run_id": run_id, "assignments": [
                         {"cluster_index": 0, "label": "TEAM_A"},
                         {"cluster_index": 1, "label": "TEAM_B"},
                         {"cluster_index": 2, "label": "REFEREE"},
@@ -1132,9 +1133,10 @@ class TestQualityReportEndpoint:
                         break
                     await asyncio.sleep(0.1)
 
+                run_id = (await api_client.get(f"/games/{game_id}/teams")).json()["extraction_run_id"]
                 await api_client.post(
                     f"/games/{game_id}/teams/assign",
-                    json={"assignments": [
+                    json={"extraction_run_id": run_id, "assignments": [
                         {"cluster_index": 0, "label": "TEAM_A"},
                         {"cluster_index": 1, "label": "TEAM_B"},
                         {"cluster_index": 2, "label": "REFEREE"},

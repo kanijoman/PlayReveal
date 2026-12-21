@@ -56,6 +56,9 @@ class SubmitControlPointsRequest(BaseModel):
 
 
 class AssignTeamsRequest(BaseModel):
+    # The extraction whose clusters were shown (GET /teams): null for a game without one. Required,
+    # so a stale tab cannot label the clusters of a newer extraction (#151).
+    extraction_run_id: str | None
     assignments: list[TeamAssignmentIn] = Field(..., min_length=1)
 
 
@@ -92,6 +95,11 @@ class TeamClusterResponse(BaseModel):
     thumbnail_urls: list[str]
 
     model_config = {"from_attributes": True}
+
+
+class TeamClustersResponse(BaseModel):
+    extraction_run_id: str | None
+    clusters: list[TeamClusterResponse]
 
 
 class GameDetailResponse(BaseModel):

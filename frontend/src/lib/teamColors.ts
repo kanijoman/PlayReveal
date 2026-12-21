@@ -23,3 +23,17 @@ export function initialAssignments(clusters: TeamClusterResponse[]): Record<numb
   }
   return out;
 }
+
+/**
+ * The dropdown choices after the clusters were (re)loaded. The choices belong to the extraction
+ * run they were made on: with another run (or none) they are dropped, never merged into the new
+ * clusters, whose indices repeat (#151).
+ */
+export function reconcileAssignments(
+  previous: Record<number, TeamLabel>,
+  draftRun: string | null | undefined,
+  loaded: { extraction_run_id: string | null; clusters: TeamClusterResponse[] },
+): Record<number, TeamLabel> {
+  const keep = draftRun !== undefined && draftRun === loaded.extraction_run_id;
+  return { ...initialAssignments(loaded.clusters), ...(keep ? previous : {}) };
+}

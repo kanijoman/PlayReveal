@@ -68,16 +68,18 @@ def _held_signals(
     prev: EnrichedTrackRecord | None, rec: EnrichedTrackRecord, stationary_threshold_ms: float
 ) -> dict[str, object]:
     """Velocity, acceleration, heading, stationary and in-court of a ball placed at its holder."""
-    speed, accel, heading = 0.0, 0.0, 0.0
+    speed: float | None = None  # unmeasured at the first record of a contact (#144)
+    accel, heading = 0.0, None
     if prev is not None and rec.timestamp_ms > prev.timestamp_ms:
         dt = (rec.timestamp_ms - prev.timestamp_ms) / 1000.0
         dx, dy = rec.court_pos.x_m - prev.court_pos.x_m, rec.court_pos.y_m - prev.court_pos.y_m
         speed = math.hypot(dx, dy) / dt
-        accel = (speed - prev.velocity_ms) / dt
+        accel = 0.0 if prev.velocity_ms is None else (speed - prev.velocity_ms) / dt
         heading = math.degrees(math.atan2(dy, dx))
     in_court = 0.0 <= rec.court_pos.x_m <= COURT_LENGTH_M and 0.0 <= rec.court_pos.y_m <= COURT_WIDTH_M
     return {"velocity_ms": speed, "acceleration_ms2": accel, "heading_deg": heading,
-            "is_stationary": speed < stationary_threshold_ms, "is_in_court": in_court}
+            "is_stationary": None if speed is None else speed < stationary_threshold_ms,
+            "is_in_court": in_court}
 
 
 def resolve_ball_contact(
@@ -86,8 +88,8 @@ def resolve_ball_contact(
 ) -> list[EnrichedTrackRecord]:
     """Records with the ball placed at its holder or flagged `ball_in_flight` (input order kept).
 
-    Speed is measured inside one continuous contact only: it restarts (as 0) when the holder
-    changes, after a hole longer than `gap_s` or after a flight.
+    Speed is measured inside one continuous contact only: it restarts (unknown, None) when the
+    holder changes, after a hole longer than `gap_s` or after a flight.
     """
     cfg = config or BallContactConfig()
     players: dict[int, list[EnrichedTrackRecord]] = defaultdict(list)

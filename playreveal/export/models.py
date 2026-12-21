@@ -38,10 +38,12 @@ class EnrichedTrackRecord(BaseModel):
     confidence: float
     track_state: TrackState
     detection_class: DetectionClass
-    velocity_ms: float
+    # None = speed not measured (first record of a track or after an occlusion restart): `null`
+    # in the JSON, an empty cell in the CSV. Consumers must skip it, not read it as 0 (#144).
+    velocity_ms: float | None
     acceleration_ms2: float
-    heading_deg: float
-    is_stationary: bool
+    heading_deg: float | None
+    is_stationary: bool | None
     # True when court_pos is within FIBA court bounds (or no homography available).
     # Out-of-court records are kept in the timeline for Ola 3 event detection.
     is_in_court: bool = True

@@ -43,7 +43,7 @@ class TrackingScores:
 @dataclass(frozen=True)
 class DetectionScores:
     recall: float
-    precision: float
+    precision: float | None  # None: no prediction at all, so nothing to be precise about
     gt_frames: int
     pred_frames: int
 
@@ -58,7 +58,7 @@ class ReprojectionScores:
 
 @dataclass(frozen=True)
 class EventScores:
-    precision: float
+    precision: float | None  # None: no prediction at all
     recall: float
     f1: float
     gt_events: int
@@ -134,6 +134,10 @@ def _centre(box: AnnotatedBox) -> tuple[float, float]:
     return box.x + box.w / 2, box.y + box.h / 2
 
 
+def _ball_matches(truth: AnnotatedBox, pred: AnnotatedBox, match_factor: float) -> bool:
+    return math.dist(_centre(truth), _centre(pred)) <= match_factor * max(truth.w, truth.h)
+
+
 def ball_scores(
     gt: list[AnnotatedBox],
     pred: list[AnnotatedBox],
@@ -142,8 +146,12 @@ def ball_scores(
     frames: set[int] | None = None,
 ) -> DetectionScores | None:
     """Per-frame ball recall/precision. A prediction matches when its centre lies
-    within match_factor × the GT ball size (zoom-independent)."""
-    gt_balls = {b.frame: b for b in _in_frames(gt, frames) if b.cls == TrackClass.BALL}
+    within match_factor × the GT ball size (zoom-independent). A frame with several GT balls
+    (the game ball and a cart ball) counts as found when any of them is matched."""
+    gt_balls: dict[int, list[AnnotatedBox]] = {}
+    for b in _in_frames(gt, frames):
+        if b.cls == TrackClass.BALL:
+            gt_balls.setdefault(b.frame, []).append(b)
     if not gt_balls:
         return None
     pred_balls: dict[int, list[AnnotatedBox]] = {}
@@ -151,14 +159,12 @@ def ball_scores(
         if b.cls == TrackClass.BALL:
             pred_balls.setdefault(b.frame, []).append(b)
     hits = 0
-    for frame, truth in gt_balls.items():
-        tx, ty = _centre(truth)
-        radius = match_factor * max(truth.w, truth.h)
-        if any(math.dist((tx, ty), _centre(p)) <= radius for p in pred_balls.get(frame, [])):
+    for frame, truths in gt_balls.items():
+        if any(_ball_matches(t, p, match_factor) for t in truths for p in pred_balls.get(frame, [])):
             hits += 1
     return DetectionScores(
         recall=hits / len(gt_balls),
-        precision=hits / len(pred_balls) if pred_balls else 0.0,
+        precision=hits / len(pred_balls) if pred_balls else None,
         gt_frames=len(gt_balls),
         pred_frames=len(pred_balls),
     )
@@ -223,7 +229,7 @@ def event_scores(
             used_gt.add(gi)
             used_pred.add(pi)
     tp = len(used_gt)
-    precision = tp / len(pred) if pred else 0.0
+    precision = tp / len(pred) if pred else None
     recall = tp / len(gt)
-    f1 = 2 * precision * recall / (precision + recall) if tp else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if tp and precision else 0.0
     return EventScores(precision, recall, f1, len(gt), len(pred))

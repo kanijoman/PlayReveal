@@ -170,7 +170,7 @@ class TestSuggestionReachesTheResponse:
                     if status.json()["extraction_status"] in ("DONE", "ERROR"):
                         break
                     await asyncio.sleep(0.1)
-            return (await api_client.get(f"/games/{game_id}/teams")).json()
+            return (await api_client.get(f"/games/{game_id}/teams")).json()["clusters"]
 
         clusters = asyncio.get_event_loop().run_until_complete(_run())
         assert len(clusters) == 3
