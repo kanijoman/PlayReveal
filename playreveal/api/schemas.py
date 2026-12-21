@@ -113,7 +113,11 @@ class GameDetailResponse(BaseModel):
 
 class HomographyPreviewResponse(BaseModel):
     bird_eye_view_base64: str
-    reprojection_error: float
+    # Worst error (m) predicting a point left out of the fit; None with fewer than five points.
+    reprojection_error: float | None
+    validated: bool
+    # Indices (in the order sent) of the clicks that disagree with the rest (RANSAC outliers).
+    outlier_indices: list[int]
 
 
 class CandidateFrameResponse(BaseModel):

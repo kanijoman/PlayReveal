@@ -12,13 +12,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from playreveal.api.dependencies import db_session
+from playreveal.api.dependencies import config, db_session
 from playreveal.api.schemas import (
     CandidateFrameResponse,
     HomographyPreviewResponse,
     SubmitControlPointsRequest,
 )
 from playreveal.api.transitions import Action, check, claim
+from playreveal.config import Phase1Config
 from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
 from playreveal.db.models import ControlPointSet, GameSession, GameStatus
@@ -58,18 +59,10 @@ def _extract_frame(video_path: str, target_second: int = _FRAME_AT_SECONDS) -> n
     return frame  # cv2.VideoCapture.read returns tuple; ndarray confirmed by ok check above
 
 
-def _compute_reprojection_error(
-    control_points: list[ControlPoint],
-    homography: object,
-) -> float:
-    """Mean reprojection error in metres across the provided control points."""
-    total = 0.0
-    for cp in control_points:
-        projected = homography.apply((cp.pixel_x, cp.pixel_y))  # type: ignore[attr-defined]
-        dx = projected.x_m - cp.court.x_m
-        dy = projected.y_m - cp.court.y_m
-        total += float(np.sqrt(dx**2 + dy**2))
-    return total / len(control_points)
+def _frame_size(frame: np.ndarray) -> tuple[int, int]:
+    """(width, height) in pixels, the resolution the homography is expressed in."""
+    height, width = frame.shape[:2]
+    return width, height
 
 
 def _candidate_seconds(video_path: str, count: int = _CANDIDATE_COUNT) -> list[int]:
@@ -166,6 +159,7 @@ def submit_control_points(
     game_id: str,
     body: SubmitControlPointsRequest,
     session: Session = Depends(db_session),
+    cfg: Phase1Config = Depends(config),  # noqa: B008
 ) -> HomographyPreviewResponse:
     """Compute homography from user-provided control points and persist result."""
     game = _get_game_or_404(game_id, session)
@@ -178,35 +172,44 @@ def submit_control_points(
         )
         for p in body.points
     ]
+    # The frame first: it can fail (unreadable video) and then nothing must have been saved.
+    frame = _extract_frame(game.video_path)
     try:
-        estimator = CourtHomographyEstimator(control_points)
-        homography = estimator.estimate()
-        reprojection_error = _compute_reprojection_error(control_points, homography)
+        fit = CourtHomographyEstimator(control_points, cfg.calibration).fit()
     except InsufficientControlPointsError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
-    except HTTPException:
-        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Homography computation failed: {exc}",
         ) from exc
 
-    # The preview first: it can fail (unreadable video) and then nothing must have been saved.
-    response = _preview_response(game.video_path, homography.matrix, reprojection_error)
+    outliers = [i for i, inlier in enumerate(fit.inliers) if not inlier]
+    response = _preview_response(
+        frame, fit.matrix.matrix, fit.max_error_m, validated=fit.validated, outlier_indices=outliers,
+    )
     _save_calibration(
         session, game,
         points_json=json.dumps([p.model_dump() for p in body.points]),
-        matrix_json=json.dumps(homography.matrix.tolist()),
-        reprojection_error=reprojection_error,
+        matrix_json=json.dumps(fit.matrix.matrix.tolist()),
+        reprojection_error=fit.max_error_m,
+        validated=fit.validated,
+        frame_size=_frame_size(frame),
     )
     return response
 
 
 def _save_calibration(
-    session: Session, game: GameSession, *, points_json: str, matrix_json: str, reprojection_error: float
+    session: Session,
+    game: GameSession,
+    *,
+    points_json: str,
+    matrix_json: str,
+    reprojection_error: float | None,
+    validated: bool,
+    frame_size: tuple[int, int],
 ) -> None:
     """Persist the calibration and move the game on, atomically (409 if the game cannot change it now)."""
     claim(session, game.id, Action.SET_CALIBRATION, GameStatus.TEAM_ASSIGNMENT)
@@ -217,21 +220,29 @@ def _save_calibration(
     cps.points_json = points_json
     cps.homography_matrix_json = matrix_json
     cps.reprojection_error = reprojection_error
-    cps.validated = True
+    cps.validated = validated
+    cps.frame_width, cps.frame_height = frame_size
     session.commit()
 
 
 def _preview_response(
-    video_path: str, homography: np.ndarray, reprojection_error: float
+    frame: np.ndarray,
+    homography: np.ndarray,
+    reprojection_error: float | None,
+    *,
+    validated: bool,
+    outlier_indices: list[int],
 ) -> HomographyPreviewResponse:
     """The bird's-eye preview of the reference frame under *homography*."""
     import cv2  # lazy — heavy import, avoid at module-load time
 
-    preview_bgr = _build_bird_eye_preview(_extract_frame(video_path), homography)
+    preview_bgr = _build_bird_eye_preview(frame, homography)
     _, buf = cv2.imencode(".jpg", preview_bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
     return HomographyPreviewResponse(
         bird_eye_view_base64=base64.b64encode(buf.tobytes()).decode(),
         reprojection_error=reprojection_error,
+        validated=validated,
+        outlier_indices=outlier_indices,
     )
 
 
@@ -281,12 +292,28 @@ def apply_calibration_profile(
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
 
+    frame = _extract_frame(game.video_path)
+    size = _frame_size(frame)
+    if profile.frame_width is not None and profile.frame_height is not None:
+        if (profile.frame_width, profile.frame_height) != size:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"El perfil es de {profile.frame_width}×{profile.frame_height} px y el vídeo "
+                    f"es de {size[0]}×{size[1]} px: la homografía no aplica a esta resolución."
+                ),
+            )
+
     homography = np.array(json.loads(profile.homography_matrix_json), dtype=np.float64)
-    response = _preview_response(game.video_path, homography, profile.reprojection_error)
+    response = _preview_response(
+        frame, homography, profile.reprojection_error, validated=True, outlier_indices=[],
+    )
     _save_calibration(
         session, game,
         points_json=profile.points_json,
         matrix_json=profile.homography_matrix_json,
         reprojection_error=profile.reprojection_error,
+        validated=True,
+        frame_size=size,
     )
     return response

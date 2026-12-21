@@ -456,7 +456,7 @@ class Phase1Pipeline:
         if cfg.homography_points_path is None:
             return None
         try:
-            estimator = CourtHomographyEstimator.load(cfg.homography_points_path)
+            estimator = CourtHomographyEstimator.load(cfg.homography_points_path, cfg.calibration)
             homography = estimator.estimate()
             return CourtCoordinateTransformer(homography)
         except Exception as exc:  # noqa: BLE001

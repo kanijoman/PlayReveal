@@ -17,7 +17,6 @@ from playreveal.api.routers.calibration import (
     _MIN_CANDIDATE_GAP_S,
     _build_bird_eye_preview,
     _candidate_seconds,
-    _compute_reprojection_error,
 )
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import (
@@ -72,41 +71,36 @@ def _make_homography(points: list[ControlPoint]) -> HomographyMatrix:
 class TestReprojectionErrorUsesPrecomputedHomography:
     """Bug 1: _compute_reprojection_error must not call estimate() internally."""
 
-    def test_estimate_called_exactly_once_per_submit(self) -> None:
-        """cv2.findHomography should be invoked once — not twice."""
+    def test_the_full_fit_is_computed_once_per_submit(self) -> None:
+        """The homography of all the points is fitted once; the leave-one-out checks use subsets."""
         points = _make_control_points()
-        call_count = 0
+        full_fits = 0
 
         real_find_homography = __import__("cv2").findHomography
 
-        def counting_find_homography(*args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            return real_find_homography(*args, **kwargs)
+        def counting_find_homography(src, *args, **kwargs):
+            nonlocal full_fits
+            if len(src) == len(points):
+                full_fits += 1
+            return real_find_homography(src, *args, **kwargs)
 
         with patch("cv2.findHomography", side_effect=counting_find_homography):
-            estimator = CourtHomographyEstimator(points)
-            homography = estimator.estimate()          # 1st (and only) call
-            _compute_reprojection_error(points, homography)
+            CourtHomographyEstimator(points).fit()
 
-        assert call_count == 1, (
-            f"cv2.findHomography was called {call_count} times; "
-            "expected exactly 1 (pre-computed homography must be reused)"
-        )
+        assert full_fits == 1, f"the full set was fitted {full_fits} times; expected exactly 1"
 
     def test_reprojection_error_is_finite_and_non_negative(self) -> None:
         points = _make_control_points()
-        homography = _make_homography(points)
-        error = _compute_reprojection_error(points, homography)
+        error = CourtHomographyEstimator(points).fit().max_error_m
+        assert error is not None
         assert np.isfinite(error)
         assert error >= 0.0
 
     def test_reprojection_error_for_perfect_corners_is_small(self) -> None:
         """For a well-conditioned homography the error should be < 0.5 m."""
         points = _make_control_points()
-        homography = _make_homography(points)
-        error = _compute_reprojection_error(points, homography)
-        assert error < 0.5, f"Reprojection error {error:.4f} m is unexpectedly large"
+        error = CourtHomographyEstimator(points).fit().max_error_m
+        assert error is not None and error < 0.5, f"Reprojection error {error} m is unexpectedly large"
 
 
 # ---------------------------------------------------------------------------
