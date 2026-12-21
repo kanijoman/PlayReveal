@@ -15,20 +15,21 @@ Primera mitad de #20 («primero medir ambos»): el banco que puntúa la homograf
 |---|---|---|---|---|
 | `bfl-zamora-1` | fotograma 1 (12) | 16 | **0,31 / 0,61** | 116 fps |
 | `zamora-domusa-1` | fotograma 71 (9) | 11 | **1,36 / 1,96** | 118 fps |
-| `domusa-caceres-1` | ninguna válida | 0 de 20 | — | — |
+| `domusa-caceres-1` | fotogramas 331 (9) y 569 (8) | 15 de 17 | **0,26 / 0,56** | 136 fps |
 
 - **`bfl-zamora-1`**: una sola ancla calibra los 351 fotogramas (cámara que gira y hace zoom, sin cortes); el error crece despacio con la distancia (0,13 m a 76 fotogramas, 0,3-0,5 m a 150-336), con puntos sueltos peores (0,63 m a 186 fotogramas con solo 2 puntos medidos).
 - **`zamora-domusa-1`**: la deriva es visible: 0,40 m a 10 fotogramas del ancla, 1,1 m a 30-40, 1,7-1,8 m a 80-100 y 2,0 m a 423. Los jugadores ocupan más imagen que en el otro clip y no se enmascaran.
-- **`domusa-caceres-1`** (el único con planos, cortes y repeticiones): sin resultado. Sus 20 fotogramas anotados tienen cuatro puntos, tres de ellos sobre la misma línea de fondo, así que ninguno es ancla; y sus coordenadas son la misma figura desplazada rígidamente de un fotograma a otro (los cuatro puntos se mueven exactamente igual), es decir, interpolada y no medida en cada fotograma. La primera ejecución, antes de exigir cuatro puntos bien repartidos, dio 5-11 m de error: el ajuste degenerado, no la propagación.
-- **Tiempo**: decodificar y propagar a 640 px va a 116-118 fps en esta máquina (solo CPU), con margen sobre el presupuesto de 30 fps de extremo a extremo (#16); no incluye detección ni seguimiento.
+- **`domusa-caceres-1`** (el único con planos, cortes y repeticiones): la primera versión de sus puntos no servía (cuatro puntos, tres sobre la misma línea de fondo, desplazados rígidamente y con el ápice del arco mal etiquetado, #160). Se reanotó con un borrador propagado en CVAT que corrigió una persona: 17 fotogramas con 8-9 nodos medidos, de los que movió en media 17 px (p90 30 px, máximo 61 px) respecto al borrador. El método elige dos anclas (fotograma 331 con 9 puntos y 569 con 8): la cadena se detiene en las seis marcas de corte alrededor de la repetición, como debe, y el segundo plano necesita su propia ancla. Error en el primer plano de juego: 0,09 m a 20 fotogramas del ancla, 0,18 m a 50, 0,28 m a 90, 0,37 m a 250 y 0,42 m a 330; en el segundo plano, 0,13-0,19 m a 16-67 fotogramas. La deriva es lineal, de ≈ 1,3 mm por fotograma (≈ 4 cm por segundo).
+- **Tiempo**: decodificar y propagar a 640 px va a 116-118 fps en esta máquina (solo CPU; 136 fps en `domusa-caceres-1`), con margen sobre el presupuesto de 30 fps de extremo a extremo (#16); no incluye detección ni seguimiento.
 
 ## Lo que esta medida no dice
-- **Nada sobre emisión.** Los dos clips medidos son de una cámara continua; la propagación solo se ha probado con cortes sintéticos (tests). No hay un clip con planos, cortes y repeticiones que tenga anclas válidas.
-- Solo 27 fotogramas puntuados en dos partidos. La deriva de `zamora-domusa-1` frente a `bfl-zamora-1` muestra que la cifra depende mucho del clip.
+- **Poca emisión**: un solo clip con una repetición (dos planos de juego en directo, ambos de la misma cámara y el mismo lado de la pista); no hay planos cerrados de juego, cambios de cámara entre dos vistas distintas del mismo lado ni zoom fuerte con los jugadores ocupando la imagen.
+- Solo 42 fotogramas puntuados en tres partidos. La deriva de `zamora-domusa-1` (1,4 m) frente a los otros dos (0,3 m) muestra que la cifra depende mucho del clip.
+- La verdad de `domusa-caceres-1` parte de un borrador del propio método. La persona movió los nodos 17 px de media (hasta 61), y el borrador anclado en el fotograma 1 se había desviado hasta 30 px hacia el final del primer plano, así que la corrección fue real; aun así, un nodo aceptado sin mirar favorecería al método y el error de 0,26 m podría estar algo subestimado. Para descartarlo haría falta reanotar a ciegas algún fotograma.
 - Las anclas salen de la propia anotación del banco. En el producto saldrían de puntos manuales (con su error de clic) o de un modelo de keypoints, que es justo lo que queda por comparar.
 - La cadena puede derivar sin avisarlo: el criterio de parada es de acuerdo entre características, no de error medido en pista.
 
 ## Para decidir el modelo de keypoints entrenado
-1. Un criterio de aceptación del error de reproyección (metros medios y p90) que fije el usuario: sin él no hay cifra que cumplir. Con 0,3-1,4 m la propagación sirve para zonas grandes (zona, cuarto de pista) pero no para distancias y velocidades finas.
-2. Un clip de emisión anotado con cinco o más puntos repartidos **medidos** fotograma a fotograma (#160; `scripts/cvat_bench.py court-propagate` deja un borrador propagado en CVAT para corregir con zoom, con las anclas del plano medidas a mano en `<bench_dir>/court-anchors/`), para medir cortes, repeticiones y planos cerrados, donde la propagación no tiene de qué agarrarse.
-3. Si el entrenamiento hace falta, datos: sin ellos el modelo no existe (hoy hay 3 clips con puntos, uno inservible).
+1. Un criterio de aceptación del error de reproyección (metros medios y p90) que fije el usuario: sin él no hay cifra que cumplir. Con 0,3-0,4 m a unos 10 s de la última ancla (dos clips) la propagación sirve para zonas y para distancias a escala de metros; la deriva de 1,4 m de `zamora-domusa-1` no.
+2. Más clips de emisión con puntos medidos (`scripts/cvat_bench.py court-propagate` deja un borrador propagado en CVAT; las anclas del plano se miden a mano en `<bench_dir>/court-anchors/`), sobre todo planos cerrados y zoom, donde la propagación no tiene de qué agarrarse.
+3. Si el entrenamiento hace falta, datos: hoy hay 3 clips con puntos y 42 fotogramas puntuados, pocos para entrenar o validar un modelo de keypoints.
