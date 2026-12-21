@@ -96,3 +96,38 @@ def test_reports_progress_per_clip(
 
     err = capsys.readouterr().err
     assert "c1" in err and "100%" in err
+
+
+def test_backend_option_runs_the_clips_with_rfdetr(tmp_path: Path) -> None:
+    """#16: the comparison runs the same pipeline with another detector family."""
+    import supervision as sv
+
+    script = _load_script()
+    bench_dir, manifest = _bench(tmp_path)
+    out = tmp_path / "preds"
+    model = MagicMock()
+    model.predict.return_value = sv.Detections(
+        xyxy=np.array([[10.0, 20.0, 60.0, 120.0]]), confidence=np.array([0.9]), class_id=np.array([1]))
+    fake_rfdetr = MagicMock(RFDETRNano=MagicMock(return_value=model))
+    weights = tmp_path / "weights"
+    weights.mkdir()
+    (weights / "rf-detr-nano.pth").write_bytes(b"w")
+
+    with patch.dict(sys.modules, {"rfdetr": fake_rfdetr}):
+        code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(out),
+                            "--device", "cpu", "--backend", "rfdetr", "--rfdetr-size", "nano",
+                            "--rfdetr-weights-dir", str(weights)])
+
+    assert code == 0
+    fake_rfdetr.RFDETRNano.assert_called_once()
+    assert model.predict.call_count == 8  # one inference per frame of the clip
+
+
+def test_clips_option_runs_only_the_named_clips(tmp_path: Path, weights_file: Path) -> None:
+    script = _load_script()
+    bench_dir, manifest = _bench(tmp_path)
+    out = tmp_path / "preds"
+    with patch("ultralytics.YOLO", return_value=_empty_yolo()):
+        code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(out),
+                            "--model", str(weights_file), "--device", "cpu", "--clips", "absent"])
+    assert code == 0 and not (out / "c1").exists()

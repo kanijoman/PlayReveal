@@ -19,8 +19,10 @@ from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import CourtPoint
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.factory import build_detector
 from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import BoundingBox, DetectionBatch, DetectionClass
+from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
@@ -400,7 +402,7 @@ class Phase1Pipeline:
     ) -> tuple[
         VideoReader,
         FramePreprocessor,
-        PlayerDetector | RoboflowPlayerDetector,
+        PlayerDetector | RoboflowPlayerDetector | RfDetrPlayerDetector,
         MultiObjectTracker,
         SignalDerivator,
         CourtCoordinateTransformer | None,
@@ -409,28 +411,7 @@ class Phase1Pipeline:
         cfg = self._config
         reader = VideoReader(video_path, target_fps=cfg.target_fps)
         preprocessor = FramePreprocessor(target_size=cfg.target_frame_size)
-        detector: PlayerDetector | RoboflowPlayerDetector
-        if cfg.roboflow_model_id:
-            import os
-
-            api_key = os.getenv("ROBOFLOW_API_KEY", "")
-            if not api_key:
-                raise RuntimeError(
-                    "roboflow_model_id is set but ROBOFLOW_API_KEY env var is missing"
-                )
-            detector = RoboflowPlayerDetector(
-                model_id=cfg.roboflow_model_id,
-                api_key=api_key,
-                confidence_threshold=cfg.confidence_threshold,
-            )
-        else:
-            detector = PlayerDetector(
-                model_path=cfg.model_path,
-                confidence_threshold=cfg.confidence_threshold,
-                device=cfg.device,
-                ball_model_path=cfg.ball_model_path,
-                imgsz=cfg.detector_imgsz,
-            )
+        detector = build_detector(cfg)
         detector.load()  # fail fast on missing weights, before reading any frame
         tracker = MultiObjectTracker(
             TrackerConfig(

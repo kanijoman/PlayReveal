@@ -36,6 +36,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", type=Path, default=cfg.model_path)
     parser.add_argument("--device", default=cfg.device)
+    parser.add_argument("--backend", choices=["yolo", "rfdetr"], default=cfg.detector_backend,
+                        help="detector family (rfdetr: Apache 2.0, size with --rfdetr-size)")
+    parser.add_argument("--rfdetr-size", choices=["nano", "small", "base", "medium", "large"],
+                        default=cfg.rfdetr_size)
+    parser.add_argument("--rfdetr-weights-dir", type=Path, default=cfg.rfdetr_weights_dir)
+    parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every clip of the manifest)")
     return parser
 
 
@@ -52,6 +58,8 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     """Process one clip; return an error message or None on success."""
     cfg: Phase1Config = get_config().model_copy(update={
         "target_fps": clip.fps, "model_path": args.model, "device": args.device,
+        "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size,
+        "rfdetr_weights_dir": args.rfdetr_weights_dir,
         "output_dir": args.out / "_pipeline" / clip.id,
     })
     track_vram = _vram_tracking(args.device)
@@ -83,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     failures = 0
     for clip in load_manifest(args.manifest).clips:
+        if args.clips and clip.id not in args.clips:
+            continue
         error = _run_clip(clip, args)
         if error:
             failures += 1

@@ -1,0 +1,140 @@
+"""RF-DETR detector (Apache 2.0): same contract as the YOLO detector, selectable by config (#16).
+
+The model is faked at the boundary (it is an optional dependency and weighs hundreds of MB): what is
+tested is the mapping of COCO classes, the fail-safe behaviour and the factory.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pytest
+import supervision as sv
+
+from playreveal.config import Phase1Config
+from playreveal.detection.detector import ModelLoadError, PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.factory import build_detector
+from playreveal.detection.models import DetectionClass
+from playreveal.detection.rfdetr_detector import RFDETR_WEIGHTS, RfDetrPlayerDetector
+from playreveal.ingestion.preprocessor import ProcessedFrame
+from playreveal.ingestion.video_reader import VideoFrame
+
+pytestmark = pytest.mark.unit
+
+_PERSON, _BALL, _CHAIR = 1, 37, 62  # COCO category ids, as RF-DETR returns them
+
+
+def _frame(idx: int = 3) -> ProcessedFrame:
+    video_frame = VideoFrame(index=idx, timestamp_ms=idx * 40.0, bgr=np.zeros((720, 1280, 3), dtype=np.uint8))
+    return ProcessedFrame(source_frame=video_frame, scale_x=1.0, scale_y=1.0)
+
+
+def _result(rows: list[tuple[float, float, float, float, float, int]]) -> sv.Detections:
+    if not rows:
+        return sv.Detections.empty()
+    arr = np.array(rows, dtype=float)
+    return sv.Detections(xyxy=arr[:, :4], confidence=arr[:, 4], class_id=arr[:, 5].astype(int))
+
+
+def _detector(model: MagicMock, tmp_path: Path, size: str = "small") -> RfDetrPlayerDetector:
+    (tmp_path / RFDETR_WEIGHTS[size]).write_bytes(b"weights")
+    module = SimpleNamespace(**{f"RFDETR{size.capitalize()}": MagicMock(return_value=model)})
+    with patch.dict(sys.modules, {"rfdetr": module}):
+        detector = RfDetrPlayerDetector(size=size, confidence_threshold=0.45, device="cpu", weights_dir=tmp_path)
+        detector.load()
+    return detector
+
+
+class TestMapping:
+    def test_person_and_sports_ball_are_kept_and_other_coco_classes_ignored(self, tmp_path: Path) -> None:
+        model = MagicMock()
+        model.predict.return_value = _result([
+            (10, 20, 60, 120, 0.9, _PERSON), (300, 300, 320, 320, 0.6, _BALL), (0, 0, 50, 50, 0.99, _CHAIR),
+        ])
+        batch = _detector(model, tmp_path).detect(_frame())
+        assert [(d.detection_class, d.confidence) for d in batch.detections] == [
+            (DetectionClass.PLAYER, 0.9), (DetectionClass.BALL, 0.6)]
+        assert (batch.frame_idx, batch.timestamp_ms) == (3, 120.0)
+        assert batch.detections[0].bbox.x_min == 10 and batch.detections[0].bbox.y_max == 120
+
+    def test_a_degenerate_box_costs_only_itself(self, tmp_path: Path) -> None:
+        model = MagicMock()
+        model.predict.return_value = _result([(10, 20, 10, 120, 0.9, _PERSON), (10, 20, 60, 120, 0.9, _PERSON)])
+        assert len(_detector(model, tmp_path).detect(_frame()).detections) == 1
+
+    def test_the_confidence_threshold_goes_to_the_model_and_the_frame_is_not_resized(self, tmp_path: Path) -> None:
+        model = MagicMock()
+        model.predict.return_value = _result([])
+        frame = _frame()
+        _detector(model, tmp_path).detect(frame)
+        (image,), kwargs = model.predict.call_args
+        assert image is frame.source_frame.bgr and kwargs["threshold"] == 0.45
+
+
+class TestFailSafe:
+    def test_an_inference_error_gives_an_empty_batch_and_is_counted(self, tmp_path: Path) -> None:
+        model = MagicMock()
+        model.predict.side_effect = RuntimeError("GPU OOM")
+        detector = _detector(model, tmp_path)
+        assert detector.detect(_frame()).detections == []
+        assert (detector.failures.failed, "GPU OOM" in (detector.failures.first_error or "")) == (1, True)
+
+    def test_weights_that_cannot_load_stop_the_run_with_model_load_error(self, tmp_path: Path) -> None:
+        (tmp_path / RFDETR_WEIGHTS["small"]).write_bytes(b"x")
+        module = SimpleNamespace(RFDETRSmall=MagicMock(side_effect=OSError("corrupt weights")))
+        with patch.dict(sys.modules, {"rfdetr": module}), pytest.raises(ModelLoadError, match="corrupt weights"):
+            RfDetrPlayerDetector(size="small", confidence_threshold=0.45, device="cpu", weights_dir=tmp_path).load()
+
+    def test_missing_weights_are_never_downloaded_during_a_run_regression(self, tmp_path: Path) -> None:
+        """#108: RF-DETR fetches its checkpoint on first use; a run must fail instead and say how to get it."""
+        constructor = MagicMock()
+        module = SimpleNamespace(RFDETRSmall=constructor)
+        with patch.dict(sys.modules, {"rfdetr": module}), pytest.raises(ModelLoadError, match="fetch_rfdetr_weights"):
+            RfDetrPlayerDetector(size="small", confidence_threshold=0.45, device="cpu", weights_dir=tmp_path).load()
+        constructor.assert_not_called()
+
+    def test_the_checkpoint_goes_to_the_model_so_it_does_not_look_for_another(self, tmp_path: Path) -> None:
+        constructor = MagicMock()
+        (tmp_path / RFDETR_WEIGHTS["nano"]).write_bytes(b"x")
+        with patch.dict(sys.modules, {"rfdetr": SimpleNamespace(RFDETRNano=constructor)}):
+            RfDetrPlayerDetector(size="nano", confidence_threshold=0.45, device="cpu", weights_dir=tmp_path).load()
+        assert constructor.call_args.kwargs["pretrain_weights"] == str(tmp_path / RFDETR_WEIGHTS["nano"])
+
+
+class TestFactory:
+    def test_default_is_the_yolo_detector(self, sample_config: Phase1Config) -> None:
+        assert isinstance(build_detector(sample_config), PlayerDetector)
+
+    def test_rfdetr_backend_builds_the_rfdetr_detector_of_the_configured_size(self, sample_config: Phase1Config) -> None:
+        cfg = sample_config.model_copy(update={"detector_backend": "rfdetr", "rfdetr_size": "nano"})
+        detector = build_detector(cfg)
+        assert isinstance(detector, RfDetrPlayerDetector) and detector.size == "nano"
+
+    def test_a_roboflow_model_id_still_selects_the_hosted_detector(
+        self, sample_config: Phase1Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ROBOFLOW_API_KEY", "k")
+        cfg = sample_config.model_copy(update={"roboflow_model_id": "proj/1"})
+        assert isinstance(build_detector(cfg), RoboflowPlayerDetector)
+
+    def test_roboflow_without_key_fails_loudly(self, sample_config: Phase1Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ROBOFLOW_API_KEY", raising=False)
+        with pytest.raises(RuntimeError, match="ROBOFLOW_API_KEY"):
+            build_detector(sample_config.model_copy(update={"roboflow_model_id": "proj/1"}))
+
+    @pytest.mark.parametrize("backend", ["yolo", "rfdetr"])
+    def test_env_selects_the_backend(self, backend: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        import playreveal.config as config
+
+        monkeypatch.setattr(config, "_default_config", None)
+        monkeypatch.setenv("PLAYREVEAL_DETECTOR_BACKEND", backend)
+        monkeypatch.setenv("PLAYREVEAL_RFDETR_SIZE", "medium")
+        try:
+            cfg = config.get_config()
+            assert (cfg.detector_backend, cfg.rfdetr_size) == (backend, "medium")
+        finally:
+            config._default_config = None
