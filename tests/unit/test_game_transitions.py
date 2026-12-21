@@ -235,7 +235,8 @@ class TestCalibration:
         assert resp.status_code == 422
         assert game.status == "UPLOADED" and game.control_point_set is None
 
-    def test_a_valid_calibration_moves_the_game_to_team_assignment(self, api) -> None:
+    def test_a_calibration_moves_the_game_to_team_assignment_even_when_not_verifiable(self, api) -> None:
+        """Four points are a valid calibration to continue with, but not a verified one (#123)."""
         game_id = api.make_game("UPLOADED")
         with patch(
             "playreveal.api.routers.calibration._extract_frame",
@@ -244,7 +245,8 @@ class TestCalibration:
             resp = api.request("POST", f"/games/{game_id}/calibration/control-points", json={"points": _POINTS})
         assert resp.status_code == 200
         game = api.game(game_id)
-        assert game.status == "TEAM_ASSIGNMENT" and game.control_point_set.validated
+        assert game.status == "TEAM_ASSIGNMENT"
+        assert game.control_point_set.validated is False
 
 
 class TestRestartReconciliation:

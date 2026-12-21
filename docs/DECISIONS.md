@@ -38,3 +38,4 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
 - Ganador de la comparativa A/B/C y, si gana SAM 3.1, la excepción de licencia en producción.
 - Fuente de los datos de BasketLab para el adaptador (exportación local frente a ficheros publicados) en la fase 3.
 - Cuándo abordar la cámara fija (grabaciones de club) tras la emisión.
+- Umbrales de la calibración manual (`CalibrationConfig`: RANSAC 0,3 m, validación 0,5 m dejando un punto fuera, mínimo 5 puntos): provisionales (#123); afinarlos con los keypoints de pista del banco.

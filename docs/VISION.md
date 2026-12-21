@@ -28,7 +28,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - El modelo de balón anterior (`basketball_ball.pt`, YOLOv8n, 50 épocas, mAP50 = 0,993, visibilidad 89,7 %) no está en esta máquina; su mAP sugiere fuga entre train y val.
 
 **Calibración** (`playreveal/court`)
-- Homografía única por vídeo desde ≥ 4 puntos de control elegidos a mano en un frame (o un perfil guardado por pabellón); error de reproyección informado.
+- Homografía única por vídeo desde ≥ 4 puntos de control elegidos a mano en un frame (o un perfil guardado por pabellón de la misma resolución). RANSAC en metros descarta el clic que no casa y la calibración se valida con el error dejando un punto fuera (≥ 5 puntos; con 4 no es verificable).
 - Posición en cancha = `foot_point` (centro inferior de la caja) proyectado al plano del suelo, sin redondear a píxel y en float64. Una sola proyección vectorizada por fotograma (`CourtCoordinateTransformer.tracks_to_court`) que reutilizan las señales y los pares por proximidad (#111). `is_in_court` marca lo que cae fuera de 28 × 15 m.
 
 **Señales** (`playreveal/signals/derivator.py`)

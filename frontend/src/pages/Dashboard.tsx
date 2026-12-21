@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { listGames, deleteGame } from '../api/games';
 import type { GameResponse } from '../api/types';
-import { useT } from '../i18n';
+import { useLang, useT } from '../i18n';
+import { teamScopeLabel } from '../lib/enumLabels';
 import { runIfConfirmed } from '../lib/confirmAction';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -17,6 +18,7 @@ const STATUS_BADGE: Record<string, string> = {
 
 function GameRow({ game }: { game: GameResponse }) {
   const t = useT();
+  const { lang } = useLang();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const { mutate: remove } = useMutation({
@@ -50,9 +52,9 @@ function GameRow({ game }: { game: GameResponse }) {
           {statusLabel[game.status] ?? game.status}
         </span>
       </td>
-      <td className="py-2 px-3 text-sm text-gray-400">{game.analyzed_team}</td>
+      <td className="py-2 px-3 text-sm text-gray-400">{teamScopeLabel(t, game.analyzed_team)}</td>
       <td className="py-2 px-3 text-sm text-gray-400">
-        {new Date(game.created_at).toLocaleString()}
+        {new Date(game.created_at).toLocaleString(lang === 'es' ? 'es-ES' : 'en-GB')}
       </td>
       <td className="py-2 px-3 text-right">
         <button

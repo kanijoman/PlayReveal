@@ -110,6 +110,9 @@ class ControlPointSet(Base):
     homography_matrix_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     reprojection_error: Mapped[float | None] = mapped_column(nullable=True)
     validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Resolution the clicks were made on: the homography is in these pixels (#123).
+    frame_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    frame_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     game: Mapped[GameSession] = relationship("GameSession", back_populates="control_point_set")
 
@@ -127,3 +130,6 @@ class CalibrationProfile(Base):
     points_json: Mapped[str] = mapped_column(Text, nullable=False)
     homography_matrix_json: Mapped[str] = mapped_column(Text, nullable=False)
     reprojection_error: Mapped[float] = mapped_column(nullable=False)
+    # Resolution of the calibrated video; None for profiles saved before it was recorded.
+    frame_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    frame_height: Mapped[int | None] = mapped_column(Integer, nullable=True)

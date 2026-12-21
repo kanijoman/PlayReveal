@@ -15,6 +15,7 @@ from playreveal.api.schemas import AnalysisStatusResponse
 from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
+from playreveal.pipeline.steps import AnalysisStep
 
 if TYPE_CHECKING:  # heavy import, only for the annotation
     from playreveal.pipeline.phase1 import Phase1Result
@@ -128,7 +129,7 @@ def start_analysis(
     # this request, so a second start (another tab) is a 409 instead of a second pipeline.
     claim(
         session, game_id, Action.START_ANALYSIS, GameStatus.ANALYZING,
-        analysis_progress_pct=0.0, analysis_current_step="Starting pipeline", analysis_errors="[]",
+        analysis_progress_pct=0.0, analysis_current_step=AnalysisStep.STARTING.value, analysis_errors="[]",
     )
     session.commit()
     background_tasks.add_task(_run_pipeline_task, game_id, cfg)

@@ -1,0 +1,19 @@
+"""Steps of an analysis, reported to the API as keys.
+
+The web translates them (frontend: translations.ts, analysisSteps), so the text of a step never
+depends on the language of the server (#124).
+"""
+
+from __future__ import annotations
+
+import enum
+
+
+class AnalysisStep(enum.StrEnum):
+    STARTING = "starting"
+    LOADING_VIDEO = "loading_video"
+    DETECTING = "detecting"
+    SIGNALS = "signals"
+    EXPORTING = "exporting"
+    QUALITY = "quality"
+    DONE = "done"

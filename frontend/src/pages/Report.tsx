@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getGame, getQualityReport, getTimeline } from '../api/games';
 import type { TrackRecord } from '../api/types';
 import { useT } from '../i18n';
+import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
 
 interface TrackSummary {
   track_id: number;
@@ -117,7 +118,7 @@ export default function Report() {
               ↓ {t.exportCsv}
             </a>
           )}
-          <span className="bg-emerald-600 text-white text-xs px-2 py-1 rounded">{t.statusDone}</span>
+          <span className="bg-emerald-600 text-white text-xs px-2 py-1 rounded">{game ? gameStatusLabel(t, game.status) : t.loading}</span>
         </div>
       </div>
 
@@ -199,7 +200,7 @@ export default function Report() {
         {!timelineLoading && !timeline && <p className="text-gray-500 text-sm">{t.noTimeline}</p>}
         {timeline && trackSummaries.length > 0 && (
           <>
-            <p className="text-xs text-gray-500 mb-2">{t.seekHint} · {trackSummaries.length} tracks</p>
+            <p className="text-xs text-gray-500 mb-2">{t.seekHint} · {trackSummaries.length} {t.tracksCount}</p>
             <div className="overflow-y-auto max-h-72 rounded border border-gray-700">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs text-gray-400 uppercase bg-gray-800 sticky top-0">
@@ -223,7 +224,7 @@ export default function Report() {
                       }`}
                     >
                       <td className="px-3 py-2 font-mono">{s.track_id}</td>
-                      <td className="px-3 py-2 capitalize text-xs">{s.detection_class.toLowerCase()}</td>
+                      <td className="px-3 py-2 capitalize text-xs">{detectionClassLabel(t, s.detection_class)}</td>
                       <td className="px-3 py-2">{(s.first_timestamp_ms / 1000).toFixed(2)}</td>
                       <td className="px-3 py-2">{s.frame_count}</td>
                       <td className="px-3 py-2">{s.avg_velocity.toFixed(2)}</td>

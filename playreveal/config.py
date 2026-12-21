@@ -93,6 +93,18 @@ class PlayFilterConfig(BaseModel):
         return self
 
 
+class CalibrationConfig(BaseModel):
+    """Manual court calibration: which clicks disagree, and when the fit is trusted (#123)."""
+
+    model_config = {"frozen": True}
+
+    # A click farther than this (court metres) from the fit of the others is an outlier (RANSAC).
+    ransac_threshold_m: float = Field(0.3, gt=0.0)
+    # Validated when, leaving each point out in turn, the worst error predicted on it is at most this.
+    # Needs at least five points: four always fit exactly.
+    max_leave_one_out_error_m: float = Field(0.5, gt=0.0)
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -146,6 +158,7 @@ class Phase1Config(BaseModel):
 
     # --- Court calibration ---
     homography_points_path: Path | None = None
+    calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)
@@ -305,6 +318,11 @@ def get_config() -> Phase1Config:
                    if (v := os.getenv(env))}
         if contact:
             kwargs["ball_contact"] = BallContactConfig(**contact)
+        calibration = {f: float(v) for f, env in (("ransac_threshold_m", "PLAYREVEAL_CALIBRATION_RANSAC_M"),
+                                                  ("max_leave_one_out_error_m", "PLAYREVEAL_CALIBRATION_MAX_ERROR_M"))
+                       if (v := os.getenv(env))}
+        if calibration:
+            kwargs["calibration"] = CalibrationConfig(**calibration)
         margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
         if margin:
             kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

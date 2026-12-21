@@ -1,4 +1,5 @@
 import type { CandidateFrameResponse } from '../api/types';
+import { useT } from '../i18n';
 
 interface Props {
   frames: CandidateFrameResponse[];
@@ -14,6 +15,7 @@ function formatTime(sec: number): string {
 }
 
 export default function FramePicker({ frames, selectedSecond, onSelect, hint }: Props) {
+  const t = useT();
   return (
     <div className="mb-5">
       <p className="text-xs text-gray-400 mb-2">{hint}</p>
@@ -31,7 +33,7 @@ export default function FramePicker({ frames, selectedSecond, onSelect, hint }: 
             >
               <img
                 src={`data:image/jpeg;base64,${f.thumbnail_base64}`}
-                alt={`Frame ${formatTime(f.second)}`}
+                alt={`${t.frameAlt} ${formatTime(f.second)}`}
                 className="w-full block"
               />
               <span

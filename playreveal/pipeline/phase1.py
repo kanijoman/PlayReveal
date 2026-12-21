@@ -26,6 +26,7 @@ from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
+from playreveal.pipeline.steps import AnalysisStep
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.models import TrackFrame, TrackState
@@ -320,7 +321,7 @@ class Phase1Pipeline:
             errors.append("No homography available — skipping court coordinate transform")
 
         _cb = progress_cb or (lambda _pct, _step: None)
-        _cb(5.0, "Cargando vídeo")
+        _cb(5.0, AnalysisStep.LOADING_VIDEO)
 
         records: list[EnrichedTrackRecord] = []
         proximity_records: list[ProximityRecord] = []
@@ -357,14 +358,14 @@ class Phase1Pipeline:
             if total_frames > 0:
                 frame_pct = frame.index / total_frames
                 # Scale detection phase to 5–80%
-                _cb(5.0 + frame_pct * 75.0, "Detectando y rastreando")
+                _cb(5.0 + frame_pct * 75.0, AnalysisStep.DETECTING)
 
         total_frames = reader.frames_delivered  # what was processed, not what the container announced
         _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
-        _cb(82.0, "Calculando señales")
+        _cb(82.0, AnalysisStep.SIGNALS)
 
         records = clean_records(records, fps=fps, cfg=cfg, calibrated=transformer is not None)
 
@@ -376,17 +377,17 @@ class Phase1Pipeline:
             records=records,
             proximity_records=clean_proximity(proximity_records, records),
         )
-        _cb(88.0, "Exportando resultados")
+        _cb(88.0, AnalysisStep.EXPORTING)
         timeline_path = exporter.export_json(timeline)
         exporter.export_csv(timeline)
 
-        _cb(95.0, "Calculando calidad")
+        _cb(95.0, AnalysisStep.QUALITY)
         analyzer = VideoQualityAnalyzer()
         report = analyzer.analyze(timeline, cfg)
         logger.info("Phase1 complete: %s", report.summary())
         _note_low_quality(report, cfg, errors)
 
-        _cb(100.0, "Completado")
+        _cb(100.0, AnalysisStep.DONE)
         return Phase1Result(
             success=True,
             quality_report=report,
@@ -456,7 +457,7 @@ class Phase1Pipeline:
         if cfg.homography_points_path is None:
             return None
         try:
-            estimator = CourtHomographyEstimator.load(cfg.homography_points_path)
+            estimator = CourtHomographyEstimator.load(cfg.homography_points_path, cfg.calibration)
             homography = estimator.estimate()
             return CourtCoordinateTransformer(homography)
         except Exception as exc:  # noqa: BLE001

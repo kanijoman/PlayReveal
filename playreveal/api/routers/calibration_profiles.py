@@ -51,6 +51,8 @@ def save_profile(
         points_json=cps.points_json,
         homography_matrix_json=cps.homography_matrix_json,
         reprojection_error=cps.reprojection_error or 0.0,
+        frame_width=cps.frame_width,
+        frame_height=cps.frame_height,
     )
     session.add(profile)
     session.commit()

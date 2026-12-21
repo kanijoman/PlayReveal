@@ -33,6 +33,10 @@ def init_db() -> None:
             "ALTER TABLE game_sessions ADD COLUMN team_b_name VARCHAR(255)",
             "ALTER TABLE game_sessions ADD COLUMN extraction_run_id VARCHAR(36)",
             "ALTER TABLE game_sessions ADD COLUMN extraction_error TEXT",
+            "ALTER TABLE control_point_sets ADD COLUMN frame_width INTEGER",
+            "ALTER TABLE control_point_sets ADD COLUMN frame_height INTEGER",
+            "ALTER TABLE calibration_profiles ADD COLUMN frame_width INTEGER",
+            "ALTER TABLE calibration_profiles ADD COLUMN frame_height INTEGER",
         ):
             try:
                 conn.execute(text(stmt))
