@@ -32,7 +32,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 ## Reglas de implementación
 - **Infer > ask**; **busca patrones** antes de crear; **adapta > duplica** (80 % de coincidencia ⇒ extiende); **DRY/SOLID**: el router orquesta, el dominio calcula, la BD persiste; dependencias inyectadas por config/factoría.
 - **Library-first**: librería mantenida antes que código propio (supervision, scikit-learn, pandas/pyarrow, OpenCV). Un fallback propio solo como emergencia y etiquetado.
-- **Licencias**: solo modelos y librerías permisivos (Apache/MIT/BSD) en el producto; AGPL (Ultralytics) y SAM License solo para experimentar, anotar o entrenar, salvo excepción en DECISIONS. Sin APIs externas de LLM; VLM solo local.
+- **Licencias**: no son criterio de elección (21/12/2026: el producto probablemente no se productifique); se anotan en el informe de cada medida y en VISION. Sin APIs externas de LLM; VLM solo local.
 - **Medir antes de cambiar**: un cambio de modelo o algoritmo se justifica con el banco de evaluación (`docs/evaluaciones/`), separado por partido (sin fuga train/val).
 - **Código, docstrings y comentarios en inglés; docs y textos de UI en español** (la UI es bilingüe es/en con `useT()`).
 - **Preguntar solo por**: umbrales de negocio o de calidad, alcance ambiguo, decisiones de producto o de licencia.
@@ -114,7 +114,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 ## Decisiones tomadas (no re-debatir; detalle en [docs/DECISIONS.md](docs/DECISIONS.md))
 - **Repo aparte, producto de la suite BasketLab, integrado por contratos** (14/12/2026); fusión reevaluada cuando BasketLab consuma la salida.
 - **Emisión tipo FEB TV primero** (14/12/2026): calibración por frame, planos y repeticiones; cámara fija después.
-- **Licencias permisivas + VLM local, sin APIs externas de LLM** (14/12/2026).
+- **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
 - **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
 - **Modelo de trabajo de BasketLab/AportIQ, merge commit, CodeRabbit bajo demanda, un PR abierto a la vez** (14/12/2026).

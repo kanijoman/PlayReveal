@@ -13,25 +13,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TypeVar
 
 import numpy as np
 
 from playreveal.config import CourtTrackingConfig
+from playreveal.court.matching import FrameFeatures, FrameMotion, extract_features, match_frames
 
 _LK_WINDOW = (21, 21)
 _LK_PYRAMID_LEVELS = 3
 _HISTOGRAM_BINS = 64
 _FEATURE_QUALITY = 0.01
 _MIN_MATCHES = 4  # a homography needs four correspondences
+_T = TypeVar("_T")
 
-
-@dataclass(frozen=True)
-class FrameMotion:
-    """Homography moving the pixels of the first frame onto the second, and how well it was backed."""
-
-    matrix: np.ndarray
-    inliers: int
-    inlier_ratio: float
+__all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate", "static_overlay_mask"]
 
 
 def static_overlay_mask(grays: Sequence[np.ndarray], cfg: CourtTrackingConfig) -> np.ndarray | None:
@@ -111,6 +107,33 @@ def is_shot_cut(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> 
     return not correlation >= cfg.cut_min_correlation  # a flat histogram gives NaN: also a cut
 
 
+@dataclass(frozen=True)
+class _Keyframe:
+    """A registered frame later frames can be matched against: its court and its features."""
+
+    matrix: np.ndarray
+    features: FrameFeatures
+
+
+def _from_keyframes(
+    cur: np.ndarray, keyframes: list[_Keyframe], cfg: CourtTrackingConfig, overlay: np.ndarray | None
+) -> tuple[np.ndarray, FrameFeatures, int] | None:
+    """Court of *cur* from its best match with the anchor or a recent keyframe: (matrix, features, inliers)."""
+    features = extract_features(cur, cfg, overlay)
+    best: tuple[np.ndarray, int] | None = None
+    for key in _keep_recent(keyframes, cfg.keyframe_window):
+        motion = match_frames(key.features, features, cfg)
+        if motion is not None and (best is None or motion.inliers > best[1]):
+            matrix = key.matrix @ np.linalg.inv(motion.matrix)
+            best = (matrix / matrix[2, 2], motion.inliers)
+    return None if best is None else (best[0], features, best[1])
+
+
+def _keep_recent(keyframes: list[_T], window: int) -> list[_T]:
+    """The anchor and the latest *window* - 1 keyframes: the only ones `_from_keyframes` tries."""
+    return [keyframes[0], *keyframes[max(1, len(keyframes) - window + 1) :]]
+
+
 def propagate(
     anchor: np.ndarray,
     frames: Sequence[tuple[int, np.ndarray]],
@@ -120,18 +143,30 @@ def propagate(
     """Homography of each frame reached from the anchor, which is the first of *frames*.
 
     *frames* are (index, grey image) in the order to walk: ascending to go forward in time,
-    descending to go back. The walk stops at the first cut or untrusted motion. *overlay* is the
-    static graphics mask of the clip.
+    descending to go back. Each frame is matched with local features against the anchor and the
+    latest keyframes (`CourtTrackingConfig.use_keyframes`), so the error does not pile up along the
+    walk; when that fails, with the motion from the previous frame. The walk stops at the first cut
+    or untrusted motion. *overlay* is the static graphics mask of the clip.
     """
     if not frames:
         return {}
-    result: dict[int, np.ndarray] = {frames[0][0]: np.array(anchor, dtype=np.float64)}
-    current = result[frames[0][0]]
+    first = frames[0][0]
+    result: dict[int, np.ndarray] = {first: np.array(anchor, dtype=np.float64)}
+    current = result[first]
+    keyframes = [_Keyframe(current, extract_features(frames[0][1], cfg, overlay))] if cfg.use_keyframes else []
     for (_, prev), (index, cur) in zip(frames, frames[1:], strict=False):
-        motion = None if is_shot_cut(prev, cur, cfg) else estimate_motion(prev, cur, cfg, overlay)
-        if motion is None:
+        if is_shot_cut(prev, cur, cfg):
             break
-        current = current @ np.linalg.inv(motion.matrix)
-        current = current / current[2, 2]
+        placed = _from_keyframes(cur, keyframes, cfg, overlay) if keyframes else None
+        if placed is not None:
+            current = placed[0]
+            if placed[2] < cfg.keyframe_min_inliers:  # the view has moved on from the keyframes: a new one
+                keyframes = _keep_recent([*keyframes, _Keyframe(current, placed[1])], cfg.keyframe_window)
+        else:
+            motion = estimate_motion(prev, cur, cfg, overlay)
+            if motion is None:
+                break
+            current = current @ np.linalg.inv(motion.matrix)
+            current = current / current[2, 2]
         result[index] = current
     return result
