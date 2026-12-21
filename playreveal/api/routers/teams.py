@@ -89,7 +89,11 @@ def get_extraction_status(
 def get_team_clusters(
     game_id: str, session: Session = Depends(db_session)
 ) -> TeamClustersResponse:
-    """The clusters and the extraction run that generated them (to send back when assigning)."""
+    """The clusters and the extraction run that generated them (to send back when assigning).
+
+    While a run is going the game already holds its id but still the clusters of the previous
+    one: no run is vouched for then, so labels read now are refused once the new run publishes.
+    """
     game = _get_game_or_404(game_id, session)
     result = []
     for cluster in sorted(game.clusters, key=lambda c: c.cluster_index):
@@ -116,7 +120,9 @@ def get_team_clusters(
                 thumbnail_urls=urls,
             )
         )
-    return TeamClustersResponse(extraction_run_id=game.extraction_run_id, clusters=result)
+    running = game.extraction_status == EXTRACTION_RUNNING
+    return TeamClustersResponse(
+        extraction_run_id=None if running else game.extraction_run_id, clusters=result)
 
 
 @router.post("/assign", status_code=status.HTTP_200_OK)
