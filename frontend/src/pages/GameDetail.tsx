@@ -5,6 +5,7 @@ import { getGame, startAnalysis } from '../api/games';
 import { canRetryAnalysis } from '../lib/gameFlow';
 import type { GameStatus } from '../api/types';
 import { useT } from '../i18n';
+import { teamScopeLabel } from '../lib/enumLabels';
 
 export default function GameDetail() {
   const t = useT();
@@ -66,7 +67,7 @@ export default function GameDetail() {
     <div className="p-6 max-w-2xl">
       <Link to="/" className="text-blue-400 text-sm hover:underline">{t.backToDashboard}</Link>
       <h1 className="text-2xl font-bold mt-2 mb-1">{game.name}</h1>
-      <p className="text-sm text-gray-400 mb-6">{t.teamLabel}: {game.analyzed_team}</p>
+      <p className="text-sm text-gray-400 mb-6">{t.teamLabel}: {teamScopeLabel(t, game.analyzed_team)}</p>
 
       <div className="bg-gray-800 rounded p-4 space-y-2 text-sm mb-6">
         <div className="flex justify-between gap-4">

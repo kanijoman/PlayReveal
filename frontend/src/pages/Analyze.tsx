@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { getAnalysisStatus, startAnalysis } from '../api/games';
 import { useT } from '../i18n';
+import { analysisStepLabel } from '../lib/enumLabels';
 
 export default function Analyze() {
   const t = useT();
@@ -71,7 +72,7 @@ export default function Analyze() {
             />
           </div>
           {status?.current_step && (
-            <p className="text-xs text-gray-500 mt-2">{status.current_step}</p>
+            <p className="text-xs text-gray-500 mt-2">{analysisStepLabel(t, status.current_step)}</p>
           )}
         </div>
       )}

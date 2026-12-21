@@ -179,7 +179,7 @@ export default function TeamAssign() {
               <div className="flex-1">
                 <p className="text-sm font-medium mb-1">{t.clusterLabel} {cluster.cluster_index + 1}</p>
                 <p className="text-xs text-gray-400">
-                  HSV: {cluster.dominant_color_hsv.map(v => Math.round(v)).join(', ')}
+                  {t.hsvLabel} {cluster.dominant_color_hsv.map(v => Math.round(v)).join(', ')}
                 </p>
                 {cluster.suggested_label && (
                   <p className="text-xs text-purple-400 mt-0.5">

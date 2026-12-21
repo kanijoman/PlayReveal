@@ -62,7 +62,7 @@ class TestWebReferencePointsRegression:
     equal to the Python template (single source of the geometry).
     """
 
-    _TSX = Path(__file__).resolve().parents[2] / "frontend/src/components/CourtPointPicker.tsx"
+    _TSX = Path(__file__).resolve().parents[2] / "frontend/src/court/referencePoints.ts"
     _POINT = re.compile(r"id:\s*'([^']+)'.*?x_m:\s*([\d.]+),\s*y_m:\s*([\d.]+)")
 
     def test_web_points_match_the_python_template(self) -> None:
