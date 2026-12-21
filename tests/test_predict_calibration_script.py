@@ -13,6 +13,7 @@ import pytest
 from playreveal.config import CourtTrackingConfig
 from playreveal.evaluation.annotations import ClipAnnotation, save_annotation
 from playreveal.evaluation.bench import BenchManifest, ClipKind, register_clip, save_manifest
+from playreveal.evaluation.calibration_bench import grey_frames
 from playreveal.evaluation.metrics import reprojection_scores
 from playreveal.evaluation.predictions import load_prediction
 from tests.unit.test_court_propagation import _H, _W, _canvas, _frame
@@ -73,10 +74,9 @@ def test_a_clip_without_court_points_is_skipped_and_only_fails_when_asked_for(tm
 
 
 def test_frames_are_analysed_at_the_configured_width_and_the_scale_is_reported(tmp_path: Path) -> None:
-    script = _load_script()
     bench, manifest = _setup(tmp_path)
     from playreveal.evaluation.bench import load_manifest
 
     clip = load_manifest(manifest).clips[0]
-    grays, scale = script._grey_frames(bench / "clips" / clip.file, clip, CourtTrackingConfig(analysis_width=320))
+    grays, scale = grey_frames(bench / "clips" / clip.file, clip, CourtTrackingConfig(analysis_width=320))
     assert scale == 0.5 and len(grays) == _N and grays[0].shape == (_H // 2, _W // 2)

@@ -15,7 +15,6 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,10 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playreveal.config import CourtTrackingConfig, get_config  # noqa: E402
 from playreveal.evaluation.annotations import load_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
-from playreveal.evaluation.calibration_bench import ClipCalibration, frame_errors, predict_clip  # noqa: E402
+from playreveal.evaluation.calibration_bench import (  # noqa: E402
+    ClipCalibration,
+    frame_errors,
+    grey_frames,
+    predict_clip,
+)
 from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.predictions import ClipPrediction, RunStats, save_prediction  # noqa: E402
-from playreveal.ingestion.video_reader import VideoReader  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 from console_output import make_output_safe  # noqa: E402
@@ -40,21 +43,6 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every annotated clip)")
     return parser
-
-
-def _grey_frames(path: Path, clip: BenchClip, cfg: CourtTrackingConfig) -> tuple[list[np.ndarray], float]:
-    """Every frame of the clip as grey at the analysis width, and that width over the real one."""
-    import cv2
-
-    scale = min(1.0, cfg.analysis_width / clip.width)
-    size = (round(clip.width * scale), round(clip.height * scale))
-    grays = []
-    with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
-        for frame in VideoReader(path, target_fps=clip.fps).frames():
-            grey = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2GRAY)
-            grays.append(grey if scale == 1.0 else cv2.resize(grey, size, interpolation=cv2.INTER_AREA))
-            bar.update(1)
-    return grays, scale
 
 
 def _print_clip(clip: BenchClip, result: ClipCalibration, rows: list) -> None:
@@ -74,7 +62,9 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: CourtTrackingConfi
     if not annotation.keypoints:
         return "sin puntos de pista anotados"
     start = time.perf_counter()
-    grays, scale = _grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg)
+    with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
+        grays, scale = grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg,
+                                   progress_cb=lambda done: bar.update(done - bar.n))
     result = predict_clip(grays, annotation.keypoints, scale=scale, cfg=cfg)
     wall_s = time.perf_counter() - start
     run = RunStats(wall_s=wall_s, processed_fps=len(grays) / wall_s)

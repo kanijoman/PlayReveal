@@ -272,6 +272,19 @@ def read_json_parts(directory: Path, names: Iterable[str] = _JSON_PARTS) -> dict
     return parts
 
 
+def load_segments(directory: Path, *, clip_id: str, n_frames: int) -> list[Segment]:
+    """The clip's segments without needing its boxes; none declared means every frame is live play.
+
+    Raises ValueError for segments that overlap, run past the clip or leave frames unmarked.
+    """
+    parts = read_json_parts(directory, ("segments",))
+    if "segments" not in parts:
+        return []
+    annotation = ClipAnnotation.model_validate({"clip_id": clip_id, **parts})
+    annotation.check_fits_clip(n_frames)
+    return annotation.segments
+
+
 def load_annotation(directory: Path, *, clip_id: str, n_frames: int) -> ClipAnnotation:
     """Load and validate a clip's annotation; frames must lie within 1..n_frames."""
     tracks_path = directory / _TRACKS_FILE
