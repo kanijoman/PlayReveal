@@ -270,7 +270,7 @@ class TestBroadcastGraphics:
     _STEPS = [float(t) for t in range(12)] + [11 + 0.3 * k for k in range(1, 13)]
 
     def _clip(self) -> list[np.ndarray]:
-        canvas = _canvas(15, grain=15.0)
+        canvas = _canvas(15)
         return [_broadcast_graphics(_frame(canvas, t, players=2)) for t in self._STEPS]
 
     def test_predict_clip_follows_a_slow_pan_under_graphics_regression(self) -> None:

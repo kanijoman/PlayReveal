@@ -1,0 +1,78 @@
+"""Registering one frame against another with local features (#168).
+
+A broadcast camera only pans, tilts and zooms, so two frames of a shot are related by a homography of
+their pixels whatever the scene (court, stands and boards alike) and however far apart they are.
+Matching a frame directly with a frame whose court is known gives the court there without chaining
+small motions, which pile up their errors.
+
+Matrices map the pixels of the first frame onto the second. Frames are grey images.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from playreveal.config import CourtTrackingConfig
+
+_MIN_MATCHES = 4  # a homography needs four correspondences
+_ORB_FAST_THRESHOLD = 10  # lower than OpenCV's 20: broadcast floors are smooth
+
+
+@dataclass(frozen=True)
+class FrameMotion:
+    """Homography moving the pixels of the first frame onto the second, and how well it was backed."""
+
+    matrix: np.ndarray
+    inliers: int
+    inlier_ratio: float
+
+
+@dataclass(frozen=True)
+class FrameFeatures:
+    """Keypoints (x, y) of a frame and their descriptors, row by row."""
+
+    points: np.ndarray
+    descriptors: np.ndarray
+
+
+def extract_features(grey: np.ndarray, cfg: CourtTrackingConfig, overlay: np.ndarray | None) -> FrameFeatures:
+    """Local features of *grey*, none on the pixels flagged in *overlay* (burnt-in graphics)."""
+    import cv2
+
+    if overlay is not None and overlay.shape != grey.shape:
+        raise ValueError(f"overlay mask is {overlay.shape} but the frame is {grey.shape}")
+    allowed = None if overlay is None else (~overlay).astype(np.uint8) * 255
+    detector = (
+        cv2.SIFT_create(nfeatures=cfg.feature_count)  # type: ignore[attr-defined]
+        if cfg.feature_detector == "sift"
+        else cv2.ORB_create(nfeatures=cfg.feature_count, fastThreshold=_ORB_FAST_THRESHOLD)  # type: ignore[attr-defined]
+    )
+    keypoints, descriptors = detector.detectAndCompute(grey, allowed)
+    if descriptors is None or not keypoints:
+        return FrameFeatures(np.empty((0, 2), np.float32), np.empty((0, 0), np.float32))
+    return FrameFeatures(np.array([k.pt for k in keypoints], np.float32), descriptors)
+
+
+def match_frames(first: FrameFeatures, second: FrameFeatures, cfg: CourtTrackingConfig) -> FrameMotion | None:
+    """Homography from the frame of *first* to that of *second*, or None when it cannot be trusted."""
+    import cv2
+
+    if len(first.points) < _MIN_MATCHES or len(second.points) < 2:
+        return None
+    norm = cv2.NORM_L2 if cfg.feature_detector == "sift" else cv2.NORM_HAMMING
+    pairs = cv2.BFMatcher(norm).knnMatch(first.descriptors, second.descriptors, k=2)
+    good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < cfg.match_ratio * p[1].distance]
+    if len(good) < max(_MIN_MATCHES, cfg.match_min_inliers):
+        return None
+    src = np.array([first.points[m.queryIdx] for m in good], dtype=np.float32)
+    dst = np.array([second.points[m.trainIdx] for m in good], dtype=np.float32)
+    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_threshold_px)
+    if matrix is None or mask is None:
+        return None
+    inliers = int(mask.sum())
+    ratio = inliers / len(good)
+    if inliers < cfg.match_min_inliers or ratio < cfg.match_min_inlier_ratio:
+        return None
+    return FrameMotion(matrix=np.asarray(matrix, dtype=np.float64), inliers=inliers, inlier_ratio=ratio)

@@ -24,7 +24,7 @@ _M_PER_PX = 0.03  # canvas pixel -> court metre; the frame then sees 19 x 11 m o
 _CFG = CourtTrackingConfig()
 
 
-def _canvas(seed: int, *, grain: float = 0.0) -> np.ndarray:
+def _canvas(seed: int, *, grain: float = 15.0) -> np.ndarray:
     """A court-sized grey canvas with enough blobs and lines to give corners everywhere.
 
     *grain* (grey levels) adds noise: no flat patch is left, as on a real floor or stands.
@@ -167,7 +167,7 @@ class TestStaticOverlayMask:
     _SLOW = 0.3  # px per frame: under the RANSAC threshold, so the graphics pass as inliers of the court motion
 
     def _clip(self, n: int = 24, *, speed: float = 1.0) -> list[np.ndarray]:
-        canvas = _canvas(12)
+        canvas = _canvas(12, grain=0.0)  # flat patches: the graphics are what the tracker sees most of
         return [_broadcast_graphics(_frame(canvas, t, players=2, speed=speed)) for t in range(n)]
 
     def test_the_graphics_are_masked_and_the_court_is_not(self) -> None:
@@ -213,8 +213,9 @@ class TestStaticOverlayMask:
         grays = self._clip(speed=self._SLOW)
         mask = static_overlay_mask(self._clip(), _CFG)
         frames = list(enumerate(grays))
-        drifted = propagate(_truth(0, self._SLOW), frames, _CFG)
-        held = propagate(_truth(0, self._SLOW), frames, _CFG, mask)
+        chained = CourtTrackingConfig(use_keyframes=False)  # the optical-flow chain is what the graphics drag
+        drifted = propagate(_truth(0, self._SLOW), frames, chained)
+        held = propagate(_truth(0, self._SLOW), frames, chained, mask)
         assert _court_error_m(drifted[23], 23, self._SLOW) > 0.5  # what the graphics did: 1 m
         assert sorted(held) == list(range(24))
         assert _court_error_m(held[23], 23, self._SLOW) < 0.15  # the players still add a little
@@ -223,3 +224,46 @@ class TestStaticOverlayMask:
         canvas = _canvas(14)
         with pytest.raises(ValueError, match="mask"):
             estimate_motion(_frame(canvas, 0), _frame(canvas, 1), _CFG, np.zeros((10, 10), bool))
+
+
+class TestKeyframeRegistration:
+    """Each frame is registered against the anchor or a recent keyframe, not chained from its neighbour (#168)."""
+
+    def _long_pan(self, n: int = 90, *, speed: float = 0.5) -> list[tuple[int, np.ndarray]]:
+        canvas = _canvas(20)
+        return [(t, _frame(canvas, t, players=3, speed=speed)) for t in range(n)]
+
+    def test_the_error_does_not_pile_up_with_the_distance_from_the_anchor_regression(self) -> None:
+        """Symptom: ~1 cm of error per frame chained (0.6 m at 55 frames on zamora-domusa-1)."""
+        frames = self._long_pan()
+        result = propagate(_truth(0, 0.5), frames, _CFG)
+        assert sorted(result) == list(range(90))
+        errors = [_court_error_m(result[t], t, 0.5) for t in (10, 30, 60, 89)]
+        assert max(errors) < 0.04  # 1.3 canvas px, at 89 frames as at 10
+
+    def test_chaining_neighbours_is_the_fallback_when_keyframes_are_off(self) -> None:
+        frames = self._long_pan(12)
+        chained = propagate(_truth(0, 0.5), frames, CourtTrackingConfig(use_keyframes=False))
+        assert sorted(chained) == list(range(12)) and _court_error_m(chained[11], 11, 0.5) < 0.08
+
+    def test_a_frame_the_features_cannot_place_is_followed_by_optical_flow(self) -> None:
+        """A smooth gradient with a few crisp squares: too little texture for SIFT matches, enough for flow."""
+        frames = []
+        for t in range(6):
+            base = np.tile(np.linspace(40, 200, _W, dtype=np.uint8), (_H, 1))
+            canvas = np.pad(base, ((0, 400), (0, 700)), mode="edge")
+            for x in range(40, 1000, 110):
+                for y in range(30, 600, 100):
+                    cv2.rectangle(canvas, (x, y), (x + 40, y + 40), 250, -1)
+            frames.append((t, cv2.warpPerspective(canvas, _camera(t, 0.3), (_W, _H))))
+        strict = CourtTrackingConfig(match_min_inliers=10_000)  # features never trusted: flow decides
+        result = propagate(_truth(0, 0.3), frames, strict)
+        assert sorted(result) == list(range(6)) and _court_error_m(result[5], 5, 0.3) < 0.1
+
+    def test_the_new_keyframes_extend_the_reach_when_the_view_moves_on(self) -> None:
+        """The camera ends 390 px right and 520 px down from the anchor view (a frame is 640 x 360): nothing of
+        it is left to match, the latest keyframes carry the court."""
+        canvas = _canvas(21)
+        frames = [(t, _frame(canvas, t)) for t in range(130)]
+        result = propagate(_truth(0), frames, _CFG)
+        assert sorted(result) == list(range(130)) and _court_error_m(result[129], 129) < 0.1
