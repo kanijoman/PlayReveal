@@ -52,7 +52,11 @@ export interface ControlPointIn {
 
 export interface HomographyPreviewResponse {
   bird_eye_view_base64: string;
-  reprojection_error: number;
+  /** Worst error predicting a point left out; null with fewer than five points. */
+  reprojection_error: number | null;
+  validated: boolean;
+  /** Clicks (in the order sent) that disagree with the rest. */
+  outlier_indices: number[];
 }
 
 export interface CandidateFrameResponse {

@@ -12,8 +12,10 @@ import {
   applyCalibrationProfile,
   deleteCalibrationProfile,
 } from '../api/games';
+import type { HomographyPreviewResponse } from '../api/types';
 import { useT } from '../i18n';
 import { runIfConfirmed } from '../lib/confirmAction';
+import { calibrationVerdict } from '../lib/calibrationVerdict';
 
 export default function Calibrate() {
   const t = useT();
@@ -22,8 +24,9 @@ export default function Calibrate() {
   const queryClient = useQueryClient();
   const pickerRef = useRef<CourtPointPickerHandle>(null);
 
-  const [preview, setPreview] = useState<string | null>(null);
-  const [reproj, setReproj] = useState<number | null>(null);
+  // The backend's answer to the last calculation: preview, error, validated and outliers (#123).
+  const [calibration, setCalibration] = useState<HomographyPreviewResponse | null>(null);
+  const verdict = calibration ? calibrationVerdict(calibration) : null;
   const [error, setError] = useState<string | null>(null);
 
   // Frame selector state — null means use the default (first candidate)
@@ -60,8 +63,7 @@ export default function Calibrate() {
       return submitControlPoints(id!, pts);
     },
     onSuccess: (res) => {
-      setPreview(res.bird_eye_view_base64);
-      setReproj(res.reprojection_error);
+      setCalibration(res);
       queryClient.invalidateQueries({ queryKey: ['games', id] });
       setError(null);
     },
@@ -72,8 +74,8 @@ export default function Calibrate() {
   const { mutate: applyProfile, isPending: applyingProfile } = useMutation({
     mutationFn: () => applyCalibrationProfile(id!, selectedProfileId as number),
     onSuccess: (res) => {
-      setPreview(res.bird_eye_view_base64);
-      setReproj(res.reprojection_error);
+      setCalibration(res);
+      queryClient.invalidateQueries({ queryKey: ['games', id] });
       queryClient.invalidateQueries({ queryKey: ['games', id] });
       setError(null);
     },
@@ -123,8 +125,9 @@ export default function Calibrate() {
           selectedSecond={resolvedSecond}
           onSelect={(sec) => {
             setSelectedSecond(sec);
-            // Reset picker points when the frame changes
+            // Reset picker points and the last result when the frame changes
             pickerRef.current?.clearPoints?.();
+            setCalibration(null);
           }}
           hint={t.framePickerHint}
         />
@@ -133,7 +136,11 @@ export default function Calibrate() {
       <div className="flex gap-6 items-start">
         {/* ── Left: point picker + action buttons ── */}
         <div className="flex-1 min-w-0">
-          <CourtPointPicker ref={pickerRef} frameUrl={calibrationFrameUrl(id, resolvedSecond)} />
+          <CourtPointPicker
+            ref={pickerRef}
+            frameUrl={calibrationFrameUrl(id, resolvedSecond)}
+            outlierIndices={verdict?.outlierIndices ?? []}
+          />
 
           {/* Action buttons — below the picker */}
           {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
@@ -145,7 +152,7 @@ export default function Calibrate() {
             >
               {isPending ? t.calculating : t.calcHomography}
             </button>
-            {reproj !== null && reproj < 1.0 && (
+            {verdict?.canContinue && (
               <button
                 onClick={() => navigate(`/games/${id}/teams`)}
                 className="bg-green-600 hover:bg-green-500 text-white px-5 py-2 rounded text-sm"
@@ -201,37 +208,42 @@ export default function Calibrate() {
             </div>
           )}
 
-          {/* Reprojection result */}
-          {reproj !== null && (
+          {/* Verdict of the backend: error, validated or not, mis-clicked points */}
+          {calibration && verdict && (
             <div className="bg-gray-800 rounded p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">
                 {t.reprojectionErrorLabel}
               </p>
-              <p className="text-lg font-semibold text-green-400">{reproj.toFixed(3)} m</p>
-              <p className="text-xs mt-0.5">
-                {reproj < 0.5
-                  ? <span className="text-green-400">{t.qualityExcellent}</span>
-                  : reproj < 1.0
-                    ? <span className="text-yellow-400">{t.qualityAcceptable}</span>
-                    : <span className="text-red-400">{t.qualityTooHigh}</span>}
+              <p className="text-lg font-semibold text-green-400">
+                {calibration.reprojection_error !== null ? `${calibration.reprojection_error.toFixed(3)} m` : '—'}
               </p>
+              <p className="text-xs mt-0.5">
+                {verdict.quality === 'verified' && <span className="text-green-400">{t.qualityExcellent}</span>}
+                {verdict.quality === 'rejected' && <span className="text-red-400">{t.qualityTooHigh}</span>}
+                {verdict.quality === 'notVerifiable' && <span className="text-yellow-400">{t.calibrationNotVerifiable}</span>}
+              </p>
+              {verdict.outlierIndices.length > 0 && (
+                <p className="text-xs text-red-400 mt-1">
+                  {t.calibrationOutliers} {verdict.outlierIndices.map((i) => i + 1).join(', ')}
+                </p>
+              )}
             </div>
           )}
 
           {/* Bird's-eye preview */}
-          {preview && (
+          {calibration && (
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">{t.birdEyePreview}</p>
               <img
-                src={`data:image/jpeg;base64,${preview}`}
-                alt="Homography preview"
+                src={`data:image/jpeg;base64,${calibration.bird_eye_view_base64}`}
+                alt={t.birdEyePreview}
                 className="w-full border border-gray-600 rounded"
               />
             </div>
           )}
 
-          {/* Save as reusable profile */}
-          {reproj !== null && reproj < 1.5 && (
+          {/* Save as reusable profile: only a verified calibration */}
+          {verdict?.canSaveProfile && (
             <div className="border-t border-gray-700 pt-4 space-y-2">
               <p className="text-sm text-gray-300">{t.saveAsProfile}</p>
               <input

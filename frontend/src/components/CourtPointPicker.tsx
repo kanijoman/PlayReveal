@@ -149,10 +149,12 @@ export interface CourtPointPickerHandle {
 
 interface Props {
   frameUrl: string;
+  /** Placed points (in the order of getPoints) that disagree with the rest: drawn in red (#123). */
+  outlierIndices?: number[];
 }
 
 const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
-  ({ frameUrl }, ref) => {
+  ({ frameUrl, outlierIndices = [] }, ref) => {
     const { lang } = useLang();
     const ui = UI_STRINGS[lang];
 
@@ -192,6 +194,13 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
       },
     }));
 
+    // A new verdict re-marks the points that are already on the canvas (#123).
+    const outlierKey = outlierIndices.join(',');
+    useEffect(() => {
+      if (imgRef.current) redraw(placed, imgRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [outlierKey]);
+
     useEffect(() => {
       // A load that finishes after the frame changed must not paint the old frame (#117).
       let stale = false;
@@ -224,12 +233,13 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
       pts.forEach((p, i) => {
         const ref_pt = REFERENCE_POINTS.find((r) => r.id === p.refId);
         const color = GROUP_COLORS[ref_pt?.group ?? ''] ?? '#f97316';
+        const outlier = outlierIndices.includes(i);
         ctx.beginPath();
         ctx.arc(p.pixel_x, p.pixel_y, 9, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = outlier ? '#ef4444' : '#fff';
+        ctx.lineWidth = outlier ? 5 : 2;
         ctx.stroke();
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 13px sans-serif';
