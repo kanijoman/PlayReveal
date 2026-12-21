@@ -100,14 +100,24 @@ def _mark_failed(session: Session, game_id: str, exc: Exception) -> None:
         session.commit()
 
 
+def _calibration_verdict(game: GameSession) -> bool | None:
+    """Whether the homography the analysis used was validated; None when it had none."""
+    cps = game.control_point_set
+    if cps is None or not cps.homography_matrix_json:
+        return None
+    return cps.validated
+
+
 def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg: Phase1Config) -> None:
     """Write the outcome of the pipeline (and its quality report) on the game in one commit."""
     if result.success and result.timeline_path is not None:
         game.status = GameStatus.DONE
         game.timeline_path = str(result.timeline_path)
         if result.quality_report is not None:
+            report = result.quality_report.model_copy(
+                update={"calibration_validated": _calibration_verdict(game)})
             qr_path = cfg.game_dir(game.id) / "quality_report.json"
-            qr_path.write_text(result.quality_report.model_dump_json(indent=2), encoding="utf-8")
+            qr_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
             game.quality_report_path = str(qr_path)
     else:
         game.status = GameStatus.FAILED

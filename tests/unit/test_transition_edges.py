@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 import pytest
 
+from playreveal.metrics.quality import QualityReport
+
 pytestmark = pytest.mark.unit
 
 _CENTERS = [[10.0, 200.0, 180.0], [60.0, 180.0, 200.0]]
@@ -100,7 +102,9 @@ class TestAnalysisReportFailure:
         game_id = api.make_game("READY")
         result = SimpleNamespace(
             success=True, timeline_path="timeline.json", errors=[],
-            quality_report=SimpleNamespace(model_dump_json=lambda **_k: "{}"),
+            quality_report=QualityReport(
+                video_path="v.mp4", total_frames=1, avg_detections_per_frame=0.0, frames_below_min_players=0,
+                track_id_switch_count=0, ball_visibility_ratio=0.0, avg_track_confidence=0.0, lost_track_ratio=0.0),
         )
         with (
             patch("playreveal.pipeline.phase1.Phase1Pipeline.run", return_value=result),
