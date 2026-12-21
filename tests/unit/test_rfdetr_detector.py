@@ -66,13 +66,24 @@ class TestMapping:
         model.predict.return_value = _result([(10, 20, 10, 120, 0.9, _PERSON), (10, 20, 60, 120, 0.9, _PERSON)])
         assert len(_detector(model, tmp_path).detect(_frame()).detections) == 1
 
-    def test_the_confidence_threshold_goes_to_the_model_and_the_frame_is_not_resized(self, tmp_path: Path) -> None:
+    def test_the_frame_reaches_the_model_as_rgb_and_the_original_is_untouched_regression(self, tmp_path: Path) -> None:
+        """Review of #159: OpenCV frames are BGR and RF-DETR.predict wants RGB; with BGR a red shirt
+        was read as blue and every metric of the comparison was measured on swapped channels."""
         model = MagicMock()
         model.predict.return_value = _result([])
         frame = _frame()
+        frame.source_frame.bgr[:, :] = (10, 20, 30)  # B, G, R
         _detector(model, tmp_path).detect(frame)
         (image,), kwargs = model.predict.call_args
-        assert image is frame.source_frame.bgr and kwargs["threshold"] == 0.45
+        assert tuple(image[0, 0]) == (30, 20, 10) and image.shape == frame.source_frame.bgr.shape
+        assert tuple(frame.source_frame.bgr[0, 0]) == (10, 20, 30)
+        assert kwargs["include_source_image"] is False  # the original frame is not copied into the result
+
+    def test_the_confidence_threshold_goes_to_the_model(self, tmp_path: Path) -> None:
+        model = MagicMock()
+        model.predict.return_value = _result([])
+        _detector(model, tmp_path).detect(_frame())
+        assert model.predict.call_args.kwargs["threshold"] == 0.45
 
 
 class TestFailSafe:
@@ -96,6 +107,18 @@ class TestFailSafe:
         with patch.dict(sys.modules, {"rfdetr": module}), pytest.raises(ModelLoadError, match="fetch_rfdetr_weights"):
             RfDetrPlayerDetector(size="small", confidence_threshold=0.45, device="cpu", weights_dir=tmp_path).load()
         constructor.assert_not_called()
+
+    def test_a_relative_weights_dir_is_resolved_before_the_model_sees_it_regression(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review of #159: RF-DETR reads a bare file name as its own cache, where it would download."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / RFDETR_WEIGHTS["nano"]).write_bytes(b"x")
+        constructor = MagicMock()
+        with patch.dict(sys.modules, {"rfdetr": SimpleNamespace(RFDETRNano=constructor)}):
+            RfDetrPlayerDetector(size="nano", confidence_threshold=0.45, device="cpu", weights_dir=Path(".")).load()
+        given = Path(constructor.call_args.kwargs["pretrain_weights"])
+        assert given.is_absolute() and given == (tmp_path / RFDETR_WEIGHTS["nano"]).resolve()
 
     def test_the_checkpoint_goes_to_the_model_so_it_does_not_look_for_another(self, tmp_path: Path) -> None:
         constructor = MagicMock()

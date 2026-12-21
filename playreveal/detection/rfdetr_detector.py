@@ -40,7 +40,8 @@ class RfDetrPlayerDetector:
         self, size: RfDetrSize, weights_dir: Path, confidence_threshold: float = 0.45, device: str = "cpu"
     ) -> None:
         self.size = size
-        self._weights = Path(weights_dir) / RFDETR_WEIGHTS[size]
+        # Absolute: RF-DETR reads a bare file name as its own cache, where it would download.
+        self._weights = Path(weights_dir).expanduser().resolve() / RFDETR_WEIGHTS[size]
         self._confidence_threshold = confidence_threshold
         self._device = device
         self._model: object | None = None
@@ -80,7 +81,10 @@ class RfDetrPlayerDetector:
         if self._model is None:
             self.load()
         assert self._model is not None  # load() raises instead of leaving it unset
-        result = self._model.predict(frame.source_frame.bgr, threshold=self._confidence_threshold)  # type: ignore[attr-defined]
+        rgb = frame.source_frame.bgr[..., ::-1].copy()  # OpenCV frames are BGR, RF-DETR expects RGB
+        result = self._model.predict(  # type: ignore[attr-defined]
+            rgb, threshold=self._confidence_threshold, include_source_image=False
+        )
         detections: list[Detection] = []
         for (x1, y1, x2, y2), conf, cls_id in zip(
             result.xyxy.tolist(), result.confidence.tolist(), result.class_id.tolist(), strict=True

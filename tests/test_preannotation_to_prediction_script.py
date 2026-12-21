@@ -59,6 +59,28 @@ def test_the_sam_boxes_become_a_prediction_with_its_run_time(tmp_path: Path) -> 
     assert prediction.run is not None and prediction.run.wall_s == 12 and prediction.run.processed_fps == 0.5
 
 
+@pytest.mark.parametrize("spec", ["c1=0", "c1=-3", "c1=abc", "c1=nan", "c1", "=5"])
+def test_an_invalid_run_time_is_refused_before_any_clip_is_processed_regression(tmp_path: Path, spec: str) -> None:
+    """Review of #159: c1=0 divided by zero after other clips were already written."""
+    script = _load_script()
+    bench_dir, manifest = _setup(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--source", str(tmp_path / "pre"),
+                     "--out", str(tmp_path / "out"), "--wall-s", spec])
+    assert exit_info.value.code == 2 and not (tmp_path / "out").exists()
+
+
+def test_a_run_time_of_a_previous_conversion_is_not_kept_regression(tmp_path: Path) -> None:
+    """Review of #159: converting again without --wall-s left the old run.json beside the new boxes."""
+    script = _load_script()
+    bench_dir, manifest = _setup(tmp_path)
+    args = ["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--source", str(tmp_path / "pre"),
+            "--out", str(tmp_path / "out")]
+    script.main([*args, "--wall-s", "c1=12"])
+    script.main(args)
+    assert load_prediction(tmp_path / "out" / "c1", clip_id="c1").run is None
+
+
 def test_a_clip_without_preannotation_is_reported_and_the_rest_go_on(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

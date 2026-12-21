@@ -11,6 +11,7 @@ ground truth of those clips was corrected from it, so its score is biased in SAM
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -38,10 +39,29 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _parse_wall_s(specs: list[str]) -> dict[str, float]:
+    """``CLIP=SECONDS`` pairs; each time must be a positive finite number."""
+    wall: dict[str, float] = {}
+    for spec in specs:
+        clip, _, text = spec.partition("=")
+        try:
+            seconds = float(text)
+        except ValueError:
+            seconds = math.nan
+        if not clip or not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError(f"--wall-s expects CLIP=SECONDS with SECONDS > 0, got {spec!r}")
+        wall[clip] = seconds
+    return wall
+
+
 def main(argv: list[str] | None = None) -> int:
     make_output_safe()
-    args = _parser().parse_args(argv)
-    wall = {clip: float(seconds) for clip, _, seconds in (spec.partition("=") for spec in args.wall_s)}
+    parser = _parser()
+    args = parser.parse_args(argv)
+    try:
+        wall = _parse_wall_s(args.wall_s)
+    except ValueError as err:
+        parser.error(str(err))
     failures = 0
     for clip in load_manifest(args.manifest).clips:
         if args.clips and clip.id not in args.clips:
