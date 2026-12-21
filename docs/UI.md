@@ -14,7 +14,7 @@
 | `Dashboard` | lista de partidas con estado; borrar (con confirmación traducida, `lib/confirmAction.ts`; borrar un perfil en `Calibrate` también la pide y muestra el error) |
 | `NewGame` | subir vídeo, nombre, equipo analizado y nombres de equipo; la subida no tiene timeout y muestra hecho/total, transcurrido y restante (`lib/uploadProgress.ts`) |
 | `GameDetail` | estado de la partida y pasos pendientes; en `FAILED`, «Reintentar análisis» |
-| `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`; sus `REFERENCE_POINTS` deben coincidir con `playreveal/court/landmarks.py`, lo comprueba `tests/unit/test_court_landmarks.py`), vista cenital y error de reproyección; aplicar o guardar perfiles |
+| `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`; su catálogo `court/referencePoints.ts` debe coincidir con `playreveal/court/landmarks.py`, lo comprueba `tests/unit/test_court_landmarks.py`), vista cenital y veredicto del backend (`validated`, error dejando un punto fuera y puntos descartados, que se pintan en rojo; con 4 puntos «no verificable»); solo una calibración validada permite continuar o guardar perfil |
 | `TeamAssign` | extraer colores (progreso y cancelación), asignar cada cluster a equipo A/B/árbitro/otro con la sugerencia CLIP preseleccionada y su confianza; el estado de la extracción lo manda el servidor (`/extract-status`; se retoma tras recargar, el botón se desactiva mientras corre y se muestran el motivo del error y la cancelación); los desplegables parten de la etiqueta guardada y, si no hay, de la sugerencia; la muestra de color es el HSV de OpenCV convertido a RGB exacto (`lib/teamColors.ts`); volver a extraer en una partida `READY`/`DONE` pide confirmación porque descarta el análisis (`lib/gameFlow.ts`) |
 | `Analyze` | lanzar el análisis y seguir el progreso por pasos |
 | `Report` | métricas de calidad, navegador de tracks, reproductor con salto al instante, exportar CSV |
@@ -26,11 +26,13 @@
 
 ## i18n
 - `frontend/src/i18n/translations.ts` con secciones `es` y `en`; el tipo sale de `es` y `en` debe tener **exactamente las mismas claves en el mismo orden**. `useLang()` / `useT()` en `frontend/src/i18n/index.tsx`.
-- Todo texto visible con `useT()`; ninguna cadena literal en JSX. Clave nueva en ambos idiomas en el mismo commit.
+- Todo texto visible con `useT()`; ninguna cadena literal en JSX ni en `alt`/`title`/`placeholder`. Clave nueva en ambos idiomas en el mismo commit. Lo hacen cumplir `src/i18n/__tests__` (mismas claves y orden en es y en, etiqueta es/en de cada punto de pista, sin texto literal en JSX).
+- El servidor manda claves, no texto: `analysis_current_step` (`AnalysisStep`) se traduce con `analysisStepLabel`, y los enums (`TEAM_A`, `PLAYER`, estados) con `lib/enumLabels.ts`. Las fechas se formatean con el idioma de la web.
 - Claves en camelCase descriptivas (`extractColors`, `reExtractColors`). Nunca mostrar un enum crudo (`TEAM_A`): mapear a una etiqueta traducida.
 
 ## Convenciones de componentes
-- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 427 líneas).
+- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 332 líneas).
+- El clic sobre un canvas con `object-fit: contain` se mapea con `lib/canvasGeometry.ts` (descuenta las bandas); nunca con la caja entera.
 - Todo `useMutation` con `onError` que guarda el mensaje en estado local y lo muestra junto al control que lo lanzó.
 - Una acción que puede dejar datos obsoletos (reextraer colores) reinicia antes el estado previo (asignaciones, errores).
 - Sin estilos en línea salvo valores dinámicos (muestras de color HSV); el resto con clases de Tailwind.

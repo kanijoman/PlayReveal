@@ -49,7 +49,7 @@ Sin tests de constantes o defaults sueltos (una tabla `parametrize`); texto exac
 ## CI
 `.github/workflows/ci.yml` en cada PR y push a `main`, con `concurrency` (un push nuevo cancela el anterior):
 - **backend**: Python 3.11, torch de CPU y versiones fijadas por `constraints.txt`, `ruff check`, `mypy playreveal/`, `pytest -q` (sin smoke, con cobertura ≥ 80 %) y, en PRs, la prueba de rojo (informativa, `continue-on-error`).
-- **frontend**: `npm ci`, `npm run lint`, `npm test`, `npm run build` (incluye `tsc -b`).
+- **frontend**: `npm ci`, `npm run lint`, `npm test`, `npm run build` (incluye `tsc -b`). La web se prueba en node (sin jsdom, #120 sigue abierto): la lógica va en módulos puros de `src/lib/` y `src/court/` con su test, y `src/i18n/__tests__` vigila la paridad es/en y el texto literal en JSX.
 
 Los checks requeridos por el ruleset de `main` son los jobs `backend` y `frontend` (ver OPERATIONS).
 
