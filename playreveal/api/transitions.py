@@ -55,28 +55,46 @@ _NOT_WHILE_EXTRACTING = frozenset(
 )
 
 
-def _conflict(session: Session, game_id: str, action: Action) -> HTTPException:
+# "Do not compare the extraction run": claim's default, distinct from None (a game without a run).
+_ANY_RUN: Any = object()
+
+
+def _conflict(
+    session: Session, game_id: str, action: Action, expected_run: Any = _ANY_RUN
+) -> HTTPException:
     """The HTTP error that explains why *action* does not apply to the game now."""
     session.rollback()
     game = session.get(GameSession, game_id)
     if game is None:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {_reason(game, action)}")
+    reason = _reason(game, action, expected_run)
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {reason}")
 
 
-def _reason(game: GameSession, action: Action) -> str:
+def _reason(game: GameSession, action: Action, expected_run: Any = _ANY_RUN) -> str:
     """Why *action* was refused for the game as it is now."""
     if game.status not in ALLOWED_FROM[action]:
         return f"the game is {game.status}"
     if action in _NOT_WHILE_EXTRACTING and game.extraction_status == EXTRACTION_RUNNING:
         return f"the colour extraction is running (game status: {game.status})"
+    if expected_run is not _ANY_RUN and game.extraction_run_id != expected_run:
+        return "the team colours were extracted again (reload the clusters and label them again)"
     return f"the game changed state (now {game.status}); try again"
 
 
 def claim(
-    session: Session, game_id: str, action: Action, target: GameStatus | None = None, **values: Any
+    session: Session,
+    game_id: str,
+    action: Action,
+    target: GameStatus | None = None,
+    *,
+    extraction_run_id: Any = _ANY_RUN,
+    **values: Any,
 ) -> None:
     """Atomically move the game to *target* (and set *values*) if *action* applies to its status.
+
+    With *extraction_run_id* the claim only holds while that is the extraction run of the game
+    (``None`` meaning a game without one): the caller acts on the clusters of that run (#151).
 
     Raises 404 if the game does not exist and 409 if the action does not fit. Does not commit:
     the caller commits together with the rest of its writes (or rolls back).
@@ -84,6 +102,12 @@ def claim(
     conditions: list[Any] = [GameSession.id == game_id, GameSession.status.in_(ALLOWED_FROM[action])]
     if action in _NOT_WHILE_EXTRACTING:
         conditions.append(GameSession.extraction_status != EXTRACTION_RUNNING)
+    if extraction_run_id is not _ANY_RUN:
+        conditions.append(
+            GameSession.extraction_run_id.is_(None)
+            if extraction_run_id is None
+            else GameSession.extraction_run_id == extraction_run_id
+        )
     changes: dict[str, Any] = dict(values)
     if target is not None:
         changes["status"] = target
@@ -91,7 +115,7 @@ def claim(
         changes["status"] = GameSession.status  # a guarded no-op: the WHERE is the check
     done = session.execute(update(GameSession).where(*conditions).values(**changes))
     if done.rowcount != 1:  # type: ignore[attr-defined]
-        raise _conflict(session, game_id, action)
+        raise _conflict(session, game_id, action, extraction_run_id)
 
 
 def check(game: GameSession, action: Action) -> None:

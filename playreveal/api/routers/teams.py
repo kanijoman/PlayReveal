@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session
 from playreveal.api.extraction_task import run_extraction_background
-from playreveal.api.schemas import AssignTeamsRequest, ExtractionStatusResponse, TeamClusterResponse
+from playreveal.api.schemas import (
+    AssignTeamsRequest,
+    ExtractionStatusResponse,
+    TeamClusterResponse,
+    TeamClustersResponse,
+)
 from playreveal.api.transitions import EXTRACTION_RUNNING, Action, claim, start_extraction
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
@@ -80,10 +85,11 @@ def get_extraction_status(
     )
 
 
-@router.get("", response_model=list[TeamClusterResponse])
+@router.get("", response_model=TeamClustersResponse)
 def get_team_clusters(
     game_id: str, session: Session = Depends(db_session)
-) -> list[TeamClusterResponse]:
+) -> TeamClustersResponse:
+    """The clusters and the extraction run that generated them (to send back when assigning)."""
     game = _get_game_or_404(game_id, session)
     result = []
     for cluster in sorted(game.clusters, key=lambda c: c.cluster_index):
@@ -110,7 +116,7 @@ def get_team_clusters(
                 thumbnail_urls=urls,
             )
         )
-    return result
+    return TeamClustersResponse(extraction_run_id=game.extraction_run_id, clusters=result)
 
 
 @router.post("/assign", status_code=status.HTTP_200_OK)
@@ -121,7 +127,8 @@ def assign_teams(
 ) -> dict[str, str]:
     # The guarded no-op claim takes the write lock first: the clusters are read, labelled and the
     # destination status computed under it, so a concurrent assignment cannot slip in between.
-    claim(session, game_id, Action.ASSIGN_TEAMS)
+    # Bound to the run whose clusters the user saw: a newer extraction recreates the same indices.
+    claim(session, game_id, Action.ASSIGN_TEAMS, extraction_run_id=body.extraction_run_id)
     game = _get_game_or_404(game_id, session)
     cluster_map = {c.cluster_index: c for c in game.clusters}
     for assignment in body.assignments:

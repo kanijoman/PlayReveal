@@ -80,6 +80,12 @@ export interface TeamClusterResponse {
   thumbnail_urls: string[];
 }
 
+// The run id travels back with the labels so the server can refuse labels meant for older clusters.
+export interface TeamClustersResponse {
+  extraction_run_id: string | null;
+  clusters: TeamClusterResponse[];
+}
+
 export interface AnalysisStatusResponse {
   status: GameStatus;
   progress_pct: number;

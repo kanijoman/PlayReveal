@@ -59,7 +59,7 @@ export default function TeamAssign() {
     enabled: !!id,
   });
 
-  const { data: clusters, isLoading } = useQuery({
+  const { data: teams, isLoading } = useQuery({
     queryKey: ['teams', id],
     queryFn: () => getTeams(id!),
     enabled: !!id,
@@ -72,6 +72,7 @@ export default function TeamAssign() {
     enabled: !!id,
     refetchInterval: (query) => (query.state.data?.extraction_status === 'RUNNING' ? 2000 : false),
   });
+  const clusters = teams?.clusters;
   const phase = extractionStatus?.extraction_status;
   const running = phase === 'RUNNING';
 
@@ -130,13 +131,19 @@ export default function TeamAssign() {
         label,
       }));
       if (list.length < (clusters?.length ?? 3)) throw new Error(t.labelAll);
-      return assignTeams(id!, list);
+      return assignTeams(id!, teams?.extraction_run_id ?? null, list);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['games', id] });
       navigate(`/games/${id}/analyze`);
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      setError(err.message);
+      if (err.message === t.labelAll) return;
+      // The server refused (e.g. colours extracted again): show the current clusters, labels cleared.
+      setAssignments({});
+      queryClient.invalidateQueries({ queryKey: ['teams', id] });
+    },
   });
 
   if (!id) return null;

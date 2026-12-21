@@ -8,7 +8,7 @@ import type {
   HomographyPreviewResponse,
   CandidateFrameResponse,
   CalibrationProfileResponse,
-  TeamClusterResponse,
+  TeamClustersResponse,
   AnalysisStatusResponse,
   ExtractionStatusResponse,
   TimelineResponse,
@@ -128,16 +128,20 @@ export async function getExtractionStatus(id: string): Promise<ExtractionStatusR
   return res.data;
 }
 
-export async function getTeams(id: string): Promise<TeamClusterResponse[]> {
-  const res = await api.get<TeamClusterResponse[]>(`/games/${id}/teams`);
+export async function getTeams(id: string): Promise<TeamClustersResponse> {
+  const res = await api.get<TeamClustersResponse>(`/games/${id}/teams`);
   return res.data;
 }
 
 export async function assignTeams(
   id: string,
+  extractionRunId: string | null,
   assignments: { cluster_index: number; label: TeamLabel }[],
 ): Promise<void> {
-  await api.post(`/games/${id}/teams/assign`, { assignments });
+  await api.post(`/games/${id}/teams/assign`, {
+    extraction_run_id: extractionRunId,
+    assignments,
+  });
 }
 
 // --- Analysis ---

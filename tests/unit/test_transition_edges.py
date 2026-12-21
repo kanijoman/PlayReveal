@@ -87,7 +87,7 @@ class TestAssignReadiness:
         with patch.object(teams, "claim", side_effect=claim_after_a_rival_assigned_cluster_1):
             resp = api.request(
                 "POST", f"/games/{game_id}/teams/assign",
-                json={"assignments": [{"cluster_index": 0, "label": "TEAM_A"}]},
+                json={"extraction_run_id": None, "assignments": [{"cluster_index": 0, "label": "TEAM_A"}]},
             )
         assert resp.status_code == 200, resp.text
         assert api.game(game_id).status.value == "READY"
