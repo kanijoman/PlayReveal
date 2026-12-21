@@ -77,6 +77,31 @@ def test_dry_run_reports_and_changes_nothing(tmp_path: Path, capsys: pytest.Capt
     assert task.updates == [] and "por proponer" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_the_frames_whose_annotation_the_draft_replaces_are_named_regression(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    """Symptom: five annotated frames of a clip vanished from CVAT and the only notice was 'the previous
+    ones are replaced'. The frames that are lost (annotated, not asked for) are listed before the update."""
+    bench, manifest = _setup(tmp_path)
+    track = _track({"c_bl": (9.0, 9.0)}, frame=1)
+    node_shapes = track["elements"][0]["shapes"]
+    node_shapes.append({**node_shapes[0], "frame": 5})  # annotated at CVAT frames 1 and 5 (0-based)
+    task = _CourtTask([track])
+    assert _run(tmp_path, bench, manifest, task, "--frames", "1", "4", *(["--dry-run"] if dry_run else [])) == 0
+    out = capsys.readouterr().out
+    assert "AVISO" in out and "[2, 6]" in out  # frames numbered from 1
+
+
+def test_nothing_is_announced_when_the_draft_keeps_every_annotated_frame(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench, manifest = _setup(tmp_path)
+    task = _CourtTask([_track({"c_bl": (9.0, 9.0)}, frame=1)])
+    assert _run(tmp_path, bench, manifest, task, "--frames", "2", "4") == 0
+    assert "AVISO" not in capsys.readouterr().out
+
+
 def test_the_court_is_closed_where_the_clip_leaves_the_live_play(tmp_path: Path) -> None:
     bench, manifest = _setup(tmp_path, segments=True)
     task = _CourtTask([_track({"c_bl": (9.0, 9.0)})])

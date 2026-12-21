@@ -377,6 +377,11 @@ def _court_draft(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
     return 0
 
 
+def _annotated_frames(track: dict[str, Any]) -> set[int]:
+    """Frames (from 1) where the court skeleton has a measured node: what a draft would replace."""
+    return {s["frame"] + 1 for e in track["elements"] for s in e["shapes"] if not s["outside"]}
+
+
 def _court_propagate(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
     path = args.anchors or args.bench_dir / "court-anchors" / f"{clip.id}.json"
     try:
@@ -410,6 +415,10 @@ def _court_propagate(clip: BenchClip, args: argparse.Namespace, client: Any) -> 
         return 1
     close_at = [s.start for s in not_live]
     sublabels = {s.id: s.name for s in court.sublabels}
+    lost = sorted(_annotated_frames(tracks[0]) - set(drafts))
+    if lost:
+        print(f"AVISO {clip.id}: se pierden las anotaciones de los fotogramas {lost}: inclúyelos en --frames "
+              f"o recupéralos del banco")
     track = propagated_court_track(tracks[0], sublabels, drafts, close_at=close_at)
     for frame in sorted(drafts):
         print(f"{clip.id}: fotograma {frame} (0-based {frame - 1}): {len(drafts[frame])} nodos propuestos")

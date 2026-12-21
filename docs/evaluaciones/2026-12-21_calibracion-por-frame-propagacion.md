@@ -14,7 +14,7 @@ Primera mitad de #20 («primero medir ambos»): el banco que puntúa la homograf
 | Clip | Ancla (puntos) | Puntuados | Error medio / p90 (m) | Velocidad (lectura y propagación) |
 |---|---|---|---|---|
 | `bfl-zamora-1` | fotograma 1 (12) | 16 | **0,31 / 0,61** | 116 fps |
-| `zamora-domusa-1` | fotograma 71 (9) | 11 | **1,36 / 1,96** | 118 fps |
+| `zamora-domusa-1` | fotograma 71 (9) | 11 | **1,36 / 1,96** (0,62 / 1,04 con la máscara de #164 y la verdad reanotada) | 118 fps |
 | `domusa-caceres-1` | fotogramas 331 (9) y 569 (8) | 15 de 17 | **0,26 / 0,56** | 136 fps |
 
 - **`bfl-zamora-1`**: una sola ancla calibra los 351 fotogramas (cámara que gira y hace zoom, sin cortes); el error crece despacio con la distancia (0,13 m a 76 fotogramas, 0,3-0,5 m a 150-336), con puntos sueltos peores (0,63 m a 186 fotogramas con solo 2 puntos medidos).
@@ -33,7 +33,7 @@ Diagnóstico de `zamora-domusa-1`: el logo y la barra de marcador no se mueven c
 | `domusa-caceres-1` | 0,26 / 0,56 | 0,26 / 0,56 (sin cambio) |
 
 - Sigue por encima de 50 cm a partir de ≈ 50 fotogramas del ancla en `zamora-domusa-1`: faltan los jugadores (ocupan mucha imagen) y el paralaje de las gradas.
-- La verdad de `zamora-domusa-1` en los fotogramas 91-151 no es fiable: dejando un punto fuera y recalculando, los puntos de 91, 101 y 111 se contradicen en hasta 1,2-1,8 m y las figuras de 121-151 son idénticas salvo un desplazamiento rígido (interpoladas, no medidas). Parte de su error es ruido de anotación; los fotogramas 81, 161, 171 y 494 sí son consistentes.
+- **Verdad de `zamora-domusa-1` reanotada (21/12/2026).** La de los fotogramas 91-151 no era fiable: dejando un punto fuera y recalculando, los puntos de 91, 101 y 111 se contradecían en hasta 1,2-1,8 m y las figuras de 121-151 eran idénticas salvo un desplazamiento rígido (interpoladas, no medidas). Se reanotaron los siete fotogramas con un borrador propagado en CVAT (ancla 71): la persona movió los nodos 25 px de media en 91-121 y 42-57 px en 131-151 (hasta 95 px), es decir, la corrección crece con la distancia al ancla como debe una deriva; el fotograma 91 se movió como una sola figura (desplazamiento rígido idéntico de 24,8 px), los demás nodo a nodo. La verdad es ahora consistente (dejando un punto fuera, ≤ 0,46 m en todos los fotogramas). El error medido apenas cambia (0,62 / 1,04 m; 0,32 m a 20 fotogramas, 0,45 a 50, 0,83 a 80, 1,09 a 423): la deriva es real y no ruido de anotación. Cruza los 50 cm hacia los 55 fotogramas del ancla, con una pendiente de ≈ 0,9 cm por fotograma hasta ≈ 100 fotogramas; a 423 sigue en 1,09 m (se frena).
 
 ## Lo que esta medida no dice
 - **Poca emisión**: un solo clip con una repetición (dos planos de juego en directo, ambos de la misma cámara y el mismo lado de la pista); no hay planos cerrados de juego, cambios de cámara entre dos vistas distintas del mismo lado ni zoom fuerte con los jugadores ocupando la imagen.
