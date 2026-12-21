@@ -122,10 +122,11 @@ export interface TrackRecord {
   confidence: number;
   track_state: string;
   detection_class: string;
-  velocity_ms: number;
+  // null = speed not measured (first record of a track or after an occlusion): never read it as 0.
+  velocity_ms: number | null;
   acceleration_ms2: number;
-  heading_deg: number;
-  is_stationary: boolean;
+  heading_deg: number | null;
+  is_stationary: boolean | null;
 }
 
 export interface ProximityRecord {

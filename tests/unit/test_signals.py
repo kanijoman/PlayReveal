@@ -73,9 +73,9 @@ class TestSignalDerivator:
         derivator = SignalDerivator(fps=1.0, stationary_threshold_ms=0.3)
         derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
         derivator.reset()
-        # After reset, first update for same track_id gives velocity=0 (no prev pos)
+        # After reset the first update of the track has no previous position: speed unknown
         signal = derivator.update(1, 1, CourtPoint(x_m=5.0, y_m=0.0))
-        assert signal.velocity_ms == pytest.approx(0.0)
+        assert signal.velocity_ms is None
 
 
 class TestSignalDerivatorOcclusionGap:
@@ -91,13 +91,13 @@ class TestSignalDerivatorOcclusionGap:
     to avoid phantom velocities from unrelated re-appearances.
     """
 
-    def test_long_gap_resets_velocity_to_zero(self) -> None:
-        """Ball unseen for 30 frames (> default max_gap_frames=10) → velocity = 0."""
+    def test_long_gap_leaves_the_velocity_unknown(self) -> None:
+        """Ball unseen for 30 frames (> default max_gap_frames=10) → velocity unknown (None)."""
         derivator = SignalDerivator(fps=30.0, stationary_threshold_ms=0.3)
         derivator.update(1, frame_idx=0, position=CourtPoint(x_m=0.0, y_m=0.0))
         signal = derivator.update(1, frame_idx=30, position=CourtPoint(x_m=2.0, y_m=0.0))
         # Old (buggy) result: 2 / (1/30) = 60 m/s
-        assert signal.velocity_ms == pytest.approx(0.0, abs=1e-6)
+        assert signal.velocity_ms is None
 
     def test_short_gap_uses_real_elapsed_time(self) -> None:
         """Ball moves 3 m over 3 frames at fps=30 → real_dt=0.1 s → 30 m/s."""
@@ -123,5 +123,26 @@ class TestSignalDerivatorOcclusionGap:
         derivator.update(1, frame_idx=1, position=CourtPoint(x_m=1.0, y_m=0.0))
         # Long gap → should reset
         signal = derivator.update(1, frame_idx=50, position=CourtPoint(x_m=5.0, y_m=0.0))
-        assert signal.velocity_ms == pytest.approx(0.0, abs=1e-6)
+        assert signal.velocity_ms is None
         assert signal.acceleration_ms2 == pytest.approx(0.0, abs=1e-6)
+
+
+class TestUnknownSpeedIsNotZero:
+    """#144 regression: the first record of a track (or after an occlusion restart) was written
+    as velocity 0, heading 0 and stationary, biasing the mean speed and counting as standing
+    still an instant that was never measured. Unknown is now None."""
+
+    @pytest.mark.parametrize("second_frame", [None, 50])  # first record / restart beyond max_gap_frames
+    def test_unmeasured_record_has_no_speed_heading_or_stationary_flag(self, second_frame: int | None) -> None:
+        derivator = SignalDerivator(fps=30.0, stationary_threshold_ms=0.3)
+        if second_frame is not None:
+            derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
+        signal = derivator.update(1, second_frame or 0, CourtPoint(x_m=1.0, y_m=0.0))
+        assert (signal.velocity_ms, signal.heading_deg, signal.is_stationary) == (None, None, None)
+
+    def test_a_measured_record_still_has_all_three(self) -> None:
+        derivator = SignalDerivator(fps=1.0, stationary_threshold_ms=0.3)
+        derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
+        signal = derivator.update(1, 1, CourtPoint(x_m=0.0, y_m=0.0))
+        assert (signal.velocity_ms, signal.is_stationary) == (0.0, True)  # standing still is a measurement
+        assert signal.heading_deg is not None

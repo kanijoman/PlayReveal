@@ -17,7 +17,7 @@
 | `Calibrate` | elegir frame candidato (`FramePicker`), marcar puntos de control sobre la pista (`CourtPointPicker`; su catálogo `court/referencePoints.ts` debe coincidir con `playreveal/court/landmarks.py`, lo comprueba `tests/unit/test_court_landmarks.py`), vista cenital y veredicto del backend (`validated`, error dejando un punto fuera y puntos descartados, que se pintan en rojo; con 4 puntos «no verificable»); solo una calibración validada permite continuar o guardar perfil |
 | `TeamAssign` | extraer colores (progreso y cancelación), asignar cada cluster a equipo A/B/árbitro/otro con la sugerencia CLIP preseleccionada y su confianza; el estado de la extracción lo manda el servidor (`/extract-status`; se retoma tras recargar, el botón se desactiva mientras corre y se muestran el motivo del error y la cancelación); los desplegables parten de la etiqueta guardada y, si no hay, de la sugerencia; la muestra de color es el HSV de OpenCV convertido a RGB exacto (`lib/teamColors.ts`); volver a extraer en una partida `READY`/`DONE` pide confirmación porque descarta el análisis (`lib/gameFlow.ts`) |
 | `Analyze` | lanzar el análisis y seguir el progreso por pasos |
-| `Report` | métricas de calidad, navegador de tracks, reproductor con salto al instante, exportar CSV |
+| `Report` | métricas de calidad, navegador de tracks (velocidad media solo con los registros medidos; «—» si ninguno), reproductor con salto al instante, exportar CSV |
 
 ## Datos y API
 - `frontend/src/api/client.ts`: Axios con base `/api` (proxy de Vite a :8000) e interceptor que convierte el `detail` de FastAPI en el mensaje de error.
@@ -31,7 +31,7 @@
 - Claves en camelCase descriptivas (`extractColors`, `reExtractColors`). Nunca mostrar un enum crudo (`TEAM_A`): mapear a una etiqueta traducida.
 
 ## Convenciones de componentes
-- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 332 líneas).
+- Componentes de menos de 150 líneas; extraer subcomponentes o hooks si crecen (deuda: `frontend/src/components/CourtPointPicker.tsx`, 339 líneas).
 - El clic sobre un canvas con `object-fit: contain` se mapea con `lib/canvasGeometry.ts` (descuenta las bandas); nunca con la caja entera.
 - Todo `useMutation` con `onError` que guarda el mensaje en estado local y lo muestra junto al control que lo lanzó.
 - Una acción que puede dejar datos obsoletos (reextraer colores) reinicia antes el estado previo (asignaciones, errores).

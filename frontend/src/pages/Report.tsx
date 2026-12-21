@@ -2,45 +2,9 @@ import { useRef, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getGame, getQualityReport, getTimeline } from '../api/games';
-import type { TrackRecord } from '../api/types';
 import { useT } from '../i18n';
 import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
-
-interface TrackSummary {
-  track_id: number;
-  detection_class: string;
-  frame_count: number;
-  first_timestamp_ms: number;
-  avg_velocity: number;
-}
-
-function buildTrackSummaries(records: TrackRecord[]): TrackSummary[] {
-  const map = new Map<number, { class: string; count: number; first_ms: number; vel_sum: number }>();
-  for (const r of records) {
-    const entry = map.get(r.track_id);
-    if (!entry) {
-      map.set(r.track_id, {
-        class: r.detection_class,
-        count: 1,
-        first_ms: r.timestamp_ms,
-        vel_sum: r.velocity_ms,
-      });
-    } else {
-      entry.count++;
-      entry.vel_sum += r.velocity_ms;
-      if (r.timestamp_ms < entry.first_ms) entry.first_ms = r.timestamp_ms;
-    }
-  }
-  return Array.from(map.entries())
-    .map(([id, e]) => ({
-      track_id: id,
-      detection_class: e.class,
-      frame_count: e.count,
-      first_timestamp_ms: e.first_ms,
-      avg_velocity: e.count > 0 ? e.vel_sum / e.count : 0,
-    }))
-    .sort((a, b) => a.first_timestamp_ms - b.first_timestamp_ms);
-}
+import { buildTrackSummaries } from '../lib/trackSummaries';
 
 function MetricCard({ label, value }: { label: string; value: string | number }) {
   return (
@@ -227,7 +191,7 @@ export default function Report() {
                       <td className="px-3 py-2 capitalize text-xs">{detectionClassLabel(t, s.detection_class)}</td>
                       <td className="px-3 py-2">{(s.first_timestamp_ms / 1000).toFixed(2)}</td>
                       <td className="px-3 py-2">{s.frame_count}</td>
-                      <td className="px-3 py-2">{s.avg_velocity.toFixed(2)}</td>
+                      <td className="px-3 py-2">{s.avg_velocity === null ? '—' : s.avg_velocity.toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>

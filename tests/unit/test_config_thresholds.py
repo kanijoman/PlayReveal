@@ -35,7 +35,7 @@ def test_seconds_to_frames(seconds: float, fps: float, frames: int) -> None:
 
 class TestSignalGapFollowsTheFps:
     @staticmethod
-    def _velocity_after_gap(fps: float, gap_frames: int) -> float:
+    def _velocity_after_gap(fps: float, gap_frames: int) -> float | None:
         derivator = SignalDerivator.from_config(Phase1Config(signal_max_gap_s=0.4), fps=fps)
         derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
         return derivator.update(1, gap_frames, CourtPoint(x_m=1.0, y_m=0.0)).velocity_ms
@@ -45,8 +45,8 @@ class TestSignalGapFollowsTheFps:
         self, fps: float, limit_frames: int
     ) -> None:
         """Symptom: the occlusion limit was a fixed 10 frames, 0.4 s at 25 fps but 0.2 s at 50."""
-        assert self._velocity_after_gap(fps, limit_frames) > 0.0
-        assert self._velocity_after_gap(fps, limit_frames + 1) == 0.0
+        assert (self._velocity_after_gap(fps, limit_frames) or 0.0) > 0.0
+        assert self._velocity_after_gap(fps, limit_frames + 1) is None  # unmeasured, not 0 (#144)
 
 
 def _crop(parts: list[tuple[int, int, int, float]]) -> np.ndarray:

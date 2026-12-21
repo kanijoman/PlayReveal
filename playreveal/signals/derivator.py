@@ -23,10 +23,12 @@ if TYPE_CHECKING:
 class DerivedSignal:
     track_id: int
     frame_idx: int
-    velocity_ms: float  # metres per second
-    acceleration_ms2: float  # metres per second squared
-    heading_deg: float  # direction of movement in degrees (0=right, 90=up)
-    is_stationary: bool
+    # None = not measured (first record of a track or restart after an occlusion gap): a speed
+    # of 0 would bias averages and count as standing still an instant nobody observed (#144).
+    velocity_ms: float | None  # metres per second
+    acceleration_ms2: float  # metres per second squared (0 while the speed is unknown)
+    heading_deg: float | None  # direction of movement in degrees (0=right, 90=up)
+    is_stationary: bool | None
 
 
 @dataclass(frozen=True)
@@ -78,8 +80,9 @@ class SignalDerivator:
 
         Uses the actual elapsed frames since the last detection to compute dt,
         so velocity is correct even when a track reappears after an occlusion gap.
-        If the gap exceeds *max_gap_frames* the velocity and acceleration are
-        reset to 0 to avoid phantom speed spikes.
+        If the gap exceeds *max_gap_frames* the velocity, heading and stationary flag are
+        unknown (None) and the acceleration is 0, to avoid phantom speed spikes.
+        A record with a known speed has all three.
         """
         prev = self._prev_positions.get(track_id)
         prev_frame = self._prev_frame_indices.get(track_id)
@@ -87,10 +90,10 @@ class SignalDerivator:
 
         gap = frame_idx - prev_frame if prev_frame is not None else 0
         if prev is None or gap <= 0 or gap > self._max_gap_frames:
-            # First record of the track or an occlusion restart: the speed is unknown (reported
-            # as 0), so it cannot be the reference of the next acceleration.
-            velocity = 0.0
-            heading = 0.0
+            # First record of the track or an occlusion restart: the speed is unknown, so it
+            # cannot be the reference of the next acceleration.
+            velocity = None
+            heading = None
             self._prev_velocities.pop(track_id, None)
         else:
             real_dt = gap / self._fps
@@ -112,7 +115,7 @@ class SignalDerivator:
             velocity_ms=velocity,
             acceleration_ms2=acceleration,
             heading_deg=heading,
-            is_stationary=velocity < self._threshold,
+            is_stationary=None if velocity is None else velocity < self._threshold,
         )
 
     def proximity_pairs(
