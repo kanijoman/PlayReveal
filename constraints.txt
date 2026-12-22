@@ -88,6 +88,7 @@ ruff==0.17.7
 safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.17.1
+segmentation_models_pytorch==0.6.0
 shellingham==1.5.4
 six==1.17.0
 SQLAlchemy==2.1.10
@@ -95,6 +96,7 @@ starlette==1.10.0
 supervision==0.30.9
 sympy==1.14.0
 threadpoolctl==3.8.0
+timm==1.0.32
 tokenizers==0.23.3
 tomlkit==0.15.3
 torch==2.14.1

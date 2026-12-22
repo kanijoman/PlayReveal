@@ -29,6 +29,8 @@ dependencies = [
   "pillow>=10.0",
   # progress of long runs (bench scripts, pre-annotation)
   "tqdm>=4.66",
+  # U-Net of the court line model (#173)
+  "segmentation-models-pytorch>=0.5",
 ]
 
 [project.optional-dependencies]
@@ -73,7 +75,8 @@ ignore_missing_imports = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "scipy.*", "inference_sdk.*", "rfdetr.*"]
+module = ["cv2.*", "ultralytics.*", "supervision.*", "sklearn.*", "scipy.*", "inference_sdk.*", "rfdetr.*",
+          "segmentation_models_pytorch.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

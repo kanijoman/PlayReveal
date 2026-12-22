@@ -189,6 +189,21 @@ class CourtLineFitConfig(BaseModel):
     )
 
 
+class CourtModelsConfig(BaseModel):
+    """Court models trained on DeepSportRadar with synthetic camera poses (#170, #173): landmark
+    keypoints (YOLOv8-pose, the 25 landmarks) and line classes (U-Net, the 7 classes of court_lines)."""
+
+    model_config = {"frozen": True}
+
+    keypoint_weights: Path = Path("models/court_keypoints.pt")
+    line_weights: Path = Path("models/court_lines.pt")
+    keypoint_imgsz: int = Field(960, gt=0)
+    keypoint_box_conf: float = Field(0.1, ge=0.0, le=1.0)  # court box; each landmark has its own score
+    keypoint_min_conf: float = Field(0.3, ge=0.0, le=1.0)
+    line_encoder: str = "resnet34"
+    line_work_width: int = Field(960, gt=0)  # frames are segmented at this width
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -249,6 +264,7 @@ class Phase1Config(BaseModel):
     homography_points_path: Path | None = None
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
+    court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)
