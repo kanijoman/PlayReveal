@@ -210,6 +210,34 @@
       "source": "grabación de pantalla de la emisión (origen por confirmar)",
       "rights": "uso interno",
       "notes": "Pabellón: POLIDEPORTIVO ARROSADIA; rótulo LF Challenge, ausente al principio. Cámara alta lateral; zona azul, líneas amarillas y de balonmano."
+    },
+    {
+      "id": "castell-salou-1",
+      "game_id": "castell-salou",
+      "file": "castell-salou-1.mp4",
+      "sha256": "e11746e274ec60f0b068ba16e40515c64818f927c9088bbdf4266c17f8956e98",
+      "fps": 30.0,
+      "frames": 1920,
+      "width": 2556,
+      "height": 1388,
+      "kind": "broadcast",
+      "source": "grabación de pantalla de la emisión (origen por confirmar)",
+      "rights": "uso interno",
+      "notes": "Pabellón: PAVELLÓ ESPORTIU MUNICIPAL SERGIO LLULL; rótulo FEB. Cámara alta lateral; pista muy compleja: zonas amarillas, líneas de varios deportes y pistas transversales sobre el parquet."
+    },
+    {
+      "id": "adareva-sevilla-1",
+      "game_id": "adareva-sevilla",
+      "file": "adareva-sevilla-1.mp4",
+      "sha256": "37a344329f4bcc7c3684b75141f1342f390cfe82c2044b6b415d5d875aa04cd8",
+      "fps": 30.0,
+      "frames": 1871,
+      "width": 2550,
+      "height": 1390,
+      "kind": "broadcast",
+      "source": "grabación de pantalla de la emisión (origen por confirmar)",
+      "rights": "uso interno",
+      "notes": "Pabellón: PABELLÓN ISLAS CANARIAS; rótulo LF Challenge. Imagen oscura; pista con líneas de otros deportes; repeticiones con cortinilla y tiempo muerto al final (cámara en el banquillo)."
     }
   ]
 }

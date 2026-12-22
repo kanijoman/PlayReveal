@@ -8,11 +8,16 @@ it with image features until a shot cut or a motion that cannot be trusted. Anch
 With --auto (#175) no manual point is used: each shot is anchored from the court keypoint model
 (pooled over the shot) and fitted to the court lines of its middle frame; every annotated frame is
 scored. Then: scripts/evaluate.py --predictions <out> --label ... (reprojection error in metres).
+
+With --draft-frames f.json ({"<clip>": [frames from 1]}, #179) it writes instead, under <out>/<clip>, the
+automatic court of those frames as an annotation for `cvat_bench.py upload --source <out>`: a draft a
+person corrects, on clips with no annotation yet. The frame after each draft closes the skeleton.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -25,7 +30,7 @@ from playreveal.config import Phase1Config, get_config  # noqa: E402
 from playreveal.court.auto_anchor import Shot, sample_frames  # noqa: E402
 from playreveal.court.court_models import CourtKeypointModel, CourtLineModel  # noqa: E402
 from playreveal.court.line_fit import LineMaps  # noqa: E402
-from playreveal.evaluation.annotations import load_annotation  # noqa: E402
+from playreveal.evaluation.annotations import ClipAnnotation, load_annotation, save_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.calibration_bench import (  # noqa: E402
     ClipCalibration,
@@ -35,6 +40,7 @@ from playreveal.evaluation.calibration_bench import (  # noqa: E402
     grey_frames,
     predict_clip,
     predict_clip_auto,
+    visible_landmarks,
 )
 from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.predictions import ClipPrediction, RunStats, save_prediction  # noqa: E402
@@ -51,6 +57,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every annotated clip)")
+    parser.add_argument("--draft-frames", type=Path,
+                        help='write the automatic court of these frames as a CVAT draft: {"<clip>": [frames]}')
     parser.add_argument("--auto", action="store_true",
                         help="anchor each shot with the court models instead of the annotated points (#175)")
     return parser
@@ -83,6 +91,35 @@ def _model_outputs(path: Path, clip: BenchClip, shots: list[Shot], cfg: Phase1Co
     return keypoints, maps
 
 
+def _grays(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> tuple[list, float]:
+    with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
+        return grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg.court_tracking,
+                           progress_cb=lambda done: bar.update(done - bar.n))
+
+
+def _auto_calibration(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config,
+                      annotated: Keypoints) -> ClipCalibration:
+    grays, scale = _grays(clip, args, cfg)
+    shots = auto_shots(grays, cfg.court_tracking)
+    keypoints, maps = _model_outputs(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, shots, cfg)
+    return predict_clip_auto(grays, shots, keypoints, maps, annotated, scale=scale,
+                             track=cfg.court_tracking, auto=cfg.auto_anchor, fit=cfg.court_line_fit)
+
+
+def _draft_clip(clip: BenchClip, frames: list[int], args: argparse.Namespace, cfg: Phase1Config) -> None:
+    """The automatic court of *frames* as an annotation to upload to CVAT (the frame after each closes it)."""
+    result = _auto_calibration(clip, args, cfg, {f: {} for f in frames})
+    keypoints: dict[int, dict[str, tuple[float, float]]] = {}
+    drafted = sorted(f for f in frames if f in result.homographies)
+    for frame in drafted:
+        keypoints[frame] = visible_landmarks(result.homographies[frame], (clip.width, clip.height))
+    for frame in drafted:
+        if frame < clip.frames and frame + 1 not in keypoints:
+            keypoints[frame + 1] = {}  # every node outside: no interpolated draft until the next one
+    save_annotation(ClipAnnotation(clip_id=clip.id, keypoints=keypoints), args.out / clip.id, manual=False)
+    print(f"{clip.id}: borrador en {drafted}; sin calibración {list(result.uncovered)}")
+
+
 def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> str | None:
     """Calibrate one clip; return an error message or None on success."""
     try:
@@ -92,18 +129,13 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> s
     if not annotation.keypoints:
         return "sin puntos de pista anotados"
     start = time.perf_counter()
-    with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
-        grays, scale = grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg.court_tracking,
-                                   progress_cb=lambda done: bar.update(done - bar.n))
     if args.auto:
-        shots = auto_shots(grays, cfg.court_tracking)
-        keypoints, maps = _model_outputs(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, shots, cfg)
-        result = predict_clip_auto(grays, shots, keypoints, maps, annotation.keypoints, scale=scale,
-                                   track=cfg.court_tracking, auto=cfg.auto_anchor, fit=cfg.court_line_fit)
+        result = _auto_calibration(clip, args, cfg, annotation.keypoints)
     else:
+        grays, scale = _grays(clip, args, cfg)
         result = predict_clip(grays, annotation.keypoints, scale=scale, cfg=cfg.court_tracking)
     wall_s = time.perf_counter() - start
-    run = RunStats(wall_s=wall_s, processed_fps=len(grays) / wall_s)
+    run = RunStats(wall_s=wall_s, processed_fps=clip.frames / wall_s)
     homographies = {f: m.tolist() for f, m in result.homographies.items()}
     save_prediction(ClipPrediction(clip_id=clip.id, homographies=homographies, run=run), args.out / clip.id)
     _print_clip(clip, result, frame_errors(annotation.keypoints, result))
@@ -115,6 +147,12 @@ def main(argv: list[str] | None = None) -> int:
     make_output_safe()
     args = _parser().parse_args(argv)
     cfg = get_config()
+    if args.draft_frames:
+        wanted = {k: [int(f) for f in v] for k, v in json.loads(args.draft_frames.read_text(encoding="utf-8")).items()}
+        for clip in load_manifest(args.manifest).clips:
+            if clip.id in wanted:
+                _draft_clip(clip, wanted[clip.id], args, cfg)
+        return 0
     failures = 0
     for clip in load_manifest(args.manifest).clips:
         if args.clips and clip.id not in args.clips:

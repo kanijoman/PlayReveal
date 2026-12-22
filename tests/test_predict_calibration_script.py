@@ -114,3 +114,47 @@ def test_auto_mode_calibrates_without_manual_points(tmp_path: Path, monkeypatch:
     keypoints = {t + 1: _seen(t) for t in (0, 3, 6)}
     scores = reprojection_scores(keypoints, {f: np.asarray(m) for f, m in prediction.homographies.items()})
     assert scores is not None and scores.frames_evaluated == 3 and scores.mean_m is not None and scores.mean_m < 0.15
+
+
+def test_draft_mode_writes_the_automatic_court_for_cvat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--draft-frames (#179): the automatic court of the chosen frames, as an annotation to upload to CVAT,
+    on a clip with no annotation yet. The frame after each draft closes the skeleton, so CVAT shows no
+    interpolated court on the frames left for annotating without a draft."""
+    import json
+
+    from playreveal.evaluation.annotations import load_annotation
+    from tests.unit.test_court_auto_anchor import _keypoints, _maps
+    from tests.unit.test_court_propagation import _truth
+
+    script = _load_script()
+    bench, manifest = _setup(tmp_path, annotate=False)
+    calls: list[int] = []
+
+    class FakeKeypoints:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def predict(self, bgr: np.ndarray) -> dict[str, tuple[float, float]]:
+            calls.append(len(calls))
+            return _keypoints(_truth(len(calls) - 1))
+
+    class FakeLines:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def maps(self, bgr: np.ndarray):
+            return _maps((1 + _N) // 2 - 1)
+
+    monkeypatch.setattr(script, "CourtKeypointModel", FakeKeypoints)
+    monkeypatch.setattr(script, "CourtLineModel", FakeLines)
+    monkeypatch.setattr(script, "sample_frames", lambda shots, step: set(range(1, _N + 1)))
+    frames = tmp_path / "frames.json"
+    frames.write_text(json.dumps({"c1": [2, 5]}), encoding="utf-8")
+    assert script.main(_args(bench, manifest, tmp_path / "drafts", "--draft-frames", str(frames))) == 0
+    draft = load_annotation(tmp_path / "drafts" / "c1", clip_id="c1", n_frames=_N)
+    assert draft.boxes == [] and set(draft.keypoints) == {2, 3, 5, 6}
+    assert draft.keypoints[3] == {} and draft.keypoints[6] == {}
+    for frame in (2, 5):
+        truth = _seen(frame - 1)
+        assert set(draft.keypoints[frame]) == set(truth)
+        assert max(np.hypot(u - truth[k][0], v - truth[k][1]) for k, (u, v) in draft.keypoints[frame].items()) < 3.0
