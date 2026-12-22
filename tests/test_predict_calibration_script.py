@@ -80,3 +80,37 @@ def test_frames_are_analysed_at_the_configured_width_and_the_scale_is_reported(t
     clip = load_manifest(manifest).clips[0]
     grays, scale = grey_frames(bench / "clips" / clip.file, clip, CourtTrackingConfig(analysis_width=320))
     assert scale == 0.5 and len(grays) == _N and grays[0].shape == (_H // 2, _W // 2)
+
+
+def test_auto_mode_calibrates_without_manual_points(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--auto (#175): the court models anchor each shot; every annotated frame is scored, none is an anchor."""
+    from tests.unit.test_court_auto_anchor import _keypoints, _maps
+    from tests.unit.test_court_propagation import _truth
+
+    script = _load_script()
+    bench, manifest = _setup(tmp_path)
+    frames_seen: list[int] = []
+
+    class FakeKeypoints:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def predict(self, bgr: np.ndarray) -> dict[str, tuple[float, float]]:
+            frames_seen.append(len(frames_seen))
+            return _keypoints(np.array([[1, 0, 0.7], [0, 1, 0], [0, 0, 1.0]]) @ _truth(len(frames_seen) - 1))
+
+    class FakeLines:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def maps(self, bgr: np.ndarray):
+            return _maps((1 + _N) // 2 - 1)  # the reference is the middle frame; frame k is camera step k - 1
+
+    monkeypatch.setattr(script, "CourtKeypointModel", FakeKeypoints)
+    monkeypatch.setattr(script, "CourtLineModel", FakeLines)
+    monkeypatch.setattr(script, "sample_frames", lambda shots, step: set(range(1, _N + 1)))
+    assert script.main(_args(bench, manifest, tmp_path / "out", "--auto")) == 0
+    prediction = load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=_N)
+    keypoints = {t + 1: _seen(t) for t in (0, 3, 6)}
+    scores = reprojection_scores(keypoints, {f: np.asarray(m) for f, m in prediction.homographies.items()})
+    assert scores is not None and scores.frames_evaluated == 3 and scores.mean_m is not None and scores.mean_m < 0.15

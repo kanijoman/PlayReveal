@@ -16,13 +16,20 @@ import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import combinations
 from pathlib import Path
 
 import numpy as np
 
-from playreveal.config import CourtTrackingConfig
+from playreveal.config import AutoAnchorConfig, CourtLineFitConfig, CourtTrackingConfig
+from playreveal.court.auto_anchor import (
+    Shot,
+    calibrate_shot,
+    has_well_spread_quad,
+    plan_shots,
+    register_shot,
+)
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
+from playreveal.court.line_fit import LineMaps
 from playreveal.court.propagation import is_shot_cut, propagate, static_overlay_mask
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography
@@ -60,18 +67,6 @@ def grey_frames(
     return grays, scale
 
 
-def _triangle_m2(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
-    return float(abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2)
-
-
-def _has_well_spread_quad(court: np.ndarray, min_triangle_m2: float) -> bool:
-    """True when four of the points have no three on (or near) a line, judged on the court itself."""
-    return any(
-        all(_triangle_m2(*triple) >= min_triangle_m2 for triple in combinations(quad, 3))
-        for quad in combinations(court, 4)
-    )
-
-
 def anchor_matrix(
     points: Mapping[str, tuple[float, float]], cfg: CourtTrackingConfig
 ) -> np.ndarray | None:
@@ -83,7 +78,7 @@ def anchor_matrix(
     ids = list(points)
     court = np.array([[LANDMARKS_BY_ID[i].x_m, LANDMARKS_BY_ID[i].y_m] for i in ids], dtype=np.float64)
     pixels = np.array([points[i] for i in ids], dtype=np.float64).reshape(-1, 2)
-    if len(court) < MIN_PLACED_POINTS or not _has_well_spread_quad(court, cfg.anchor_min_triangle_m2):
+    if len(court) < MIN_PLACED_POINTS or not has_well_spread_quad(court, cfg.anchor_min_triangle_m2):
         return None
     to_pixels = fit_homography(court, pixels)
     if to_pixels is None:
@@ -168,6 +163,45 @@ def predict_clip(
     homographies = {f: m @ to_pixels for f, m in reached.items() if f not in anchors}
     uncovered = tuple(sorted(f for f in keypoints if f not in homographies and f not in anchors))
     return ClipCalibration(homographies, tuple(sorted(anchors)), tuple(cuts), uncovered)
+
+
+def auto_shots(grays: Sequence[np.ndarray], track: CourtTrackingConfig) -> list[Shot]:
+    """The shots of the clip, split at the cuts, each referenced on its middle frame."""
+    return plan_shots(len(grays), find_cuts(grays, track))
+
+
+def predict_clip_auto(
+    grays: Sequence[np.ndarray],
+    shots: Sequence[Shot],
+    keypoints: Keypoints,
+    maps: Mapping[int, LineMaps],
+    annotated: Keypoints,
+    *,
+    scale: float,
+    track: CourtTrackingConfig,
+    auto: AutoAnchorConfig,
+    fit: CourtLineFitConfig,
+) -> ClipCalibration:
+    """Calibrate every shot without manual points (#175): no frame is an anchor, all of them are scored.
+
+    *keypoints* are the court keypoint model's landmarks of the sampled frames and *maps* the line maps
+    of each shot's reference frame (real pixels, the maps carry their own scale); *annotated* only says
+    which frames the bench scores, to report those left without a homography.
+    """
+    overlay = static_overlay_mask(grays, track)
+    to_analysis = np.diag([scale, scale, 1.0])
+    homographies: dict[int, np.ndarray] = {}
+    for shot in shots:
+        if shot.reference not in maps:
+            continue
+        registrations = register_shot(grays, shot, track, overlay)
+        shot_points = {f: p for f, p in keypoints.items() if shot.start <= f <= shot.end}
+        calibration = calibrate_shot(shot, registrations, shot_points, maps[shot.reference], scale, overlay,
+                                     auto, fit, track)
+        if calibration is not None:
+            homographies |= {f: m @ to_analysis for f, m in calibration.homographies.items()}
+    uncovered = tuple(sorted(f for f in annotated if f not in homographies))
+    return ClipCalibration(homographies, (), tuple(s.start for s in shots[1:]), uncovered)
 
 
 @dataclass(frozen=True)

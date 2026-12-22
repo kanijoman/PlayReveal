@@ -204,6 +204,17 @@ class CourtModelsConfig(BaseModel):
     line_work_width: int = Field(960, gt=0)  # frames are segmented at this width
 
 
+class AutoAnchorConfig(BaseModel):
+    """Automatic anchor of a shot (#175): keypoints of every `keypoint_step_frames` frames, carried to the
+    reference frame by the registration and fitted together (RANSAC, court metres), then to the lines."""
+
+    model_config = {"frozen": True}
+
+    keypoint_step_frames: int = Field(5, gt=0)
+    pooled_ransac_m: float = Field(0.5, gt=0.0)
+    min_pooled_points: int = Field(8, ge=4)
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -265,6 +276,8 @@ class Phase1Config(BaseModel):
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
     court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
+    court_line_fit: CourtLineFitConfig = Field(default_factory=CourtLineFitConfig)
+    auto_anchor: AutoAnchorConfig = Field(default_factory=AutoAnchorConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)

@@ -11,15 +11,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from playreveal.config import CourtTrackingConfig
+from playreveal.config import AutoAnchorConfig, CourtLineFitConfig, CourtTrackingConfig
 from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.evaluation.calibration_bench import (
     anchor_matrix,
+    auto_shots,
     draft_keypoints,
     find_cuts,
     frame_errors,
     load_anchors,
     predict_clip,
+    predict_clip_auto,
 )
 from playreveal.evaluation.metrics import reprojection_scores
 from tests.unit.test_court_propagation import _H, _W, _broadcast_graphics, _canvas, _frame, _truth
@@ -284,3 +286,42 @@ class TestBroadcastGraphics:
         draft = draft_keypoints(self._clip(), {13: _seen(self._STEPS[12])}, [24], scale=1.0, frame_size=(_W, _H), cfg=_CFG)
         truth = {k: uv for k, uv in _seen(self._STEPS[23]).items() if 5 <= uv[0] < _W - 5 and 5 <= uv[1] < _H - 5}
         assert max(np.hypot(draft[24][k][0] - u, draft[24][k][1] - v) for k, (u, v) in truth.items()) < 6.0
+
+
+class TestPredictClipAuto:
+    """No manual points (#175): each shot is anchored from the keypoint model and the court lines."""
+
+    def _inputs(self, n: int, bias: tuple[float, float]) -> tuple[list[np.ndarray], list, dict, dict]:
+        from playreveal.court.auto_anchor import sample_frames
+        from tests.unit.test_court_auto_anchor import _keypoints, _maps, _shift
+
+        canvas = _canvas(5)
+        grays = [_frame(canvas, t) for t in range(n)]
+        shots = auto_shots(grays, _CFG)
+        frames = sample_frames(shots, 5)
+        keypoints = {f: _keypoints(_shift(*bias) @ _truth(f - 1)) for f in frames}
+        maps = {s.reference: _maps(s.reference - 1) for s in shots}
+        return grays, shots, keypoints, maps
+
+    def test_every_frame_is_calibrated_and_none_is_an_anchor(self) -> None:
+        grays, shots, keypoints, maps = self._inputs(12, (0.9, 0.5))
+        truth = {f: _seen(f - 1) for f in (2, 6, 11)}
+        result = predict_clip_auto(grays, shots, keypoints, maps, truth, scale=1.0, track=_CFG,
+                                   auto=AutoAnchorConfig(), fit=CourtLineFitConfig())
+        assert result.anchors == ()
+        assert set(result.homographies) == set(range(1, 13))
+        assert result.uncovered == ()
+        assert _error(result.homographies, truth) < 0.1
+
+    def test_a_shot_without_line_maps_is_left_uncovered(self) -> None:
+        grays, shots, keypoints, _ = self._inputs(12, (0.0, 0.0))
+        truth = {6: _seen(5)}
+        result = predict_clip_auto(grays, shots, keypoints, {}, truth, scale=1.0, track=_CFG,
+                                   auto=AutoAnchorConfig(), fit=CourtLineFitConfig())
+        assert result.homographies == {} and result.uncovered == (6,)
+
+    def test_shots_follow_the_cuts(self) -> None:
+        canvas = _canvas(1)
+        dark = np.full((_H, _W), 30, np.uint8)
+        shots = auto_shots([_frame(canvas, t) for t in range(4)] + [dark] * 3, _CFG)
+        assert [(s.start, s.end) for s in shots] == [(1, 4), (5, 7)]
