@@ -13,6 +13,13 @@ from pydantic import BaseModel
 # CourtPoint origin: bottom-left corner of the court (x=0, y=0).
 COURT_LENGTH_M = 28.0
 COURT_WIDTH_M = 15.0
+# Markings (FIBA Official Basketball Rules, court diagram, 2010 and later).
+KEY_WIDTH_M = 4.90
+FREE_THROW_LINE_M = 5.80  # from the inner edge of the baseline
+HOOP_CENTRE_M = 1.575  # from the inner edge of the baseline
+THREE_POINT_RADIUS_M = 6.75
+THREE_POINT_CORNER_M = 0.90  # corner lines, from the sidelines
+CENTRE_CIRCLE_RADIUS_M = 1.80  # the free-throw circles have the same radius
 
 
 class CourtPoint(BaseModel):
