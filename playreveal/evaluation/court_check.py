@@ -1,17 +1,20 @@
-"""Which annotated court nodes disagree with the others of their keyframe (pure, no CVAT).
+"""Which annotated court nodes disagree with the others of their frame (pure, no CVAT).
 
-A misplaced node (a landmark mistaken for another, a click far from its point) shows up as a
-node whose pixel is far from where the homography of the remaining nodes puts it. A
-leave-one-out test is unreliable with few nodes (a well placed node far from the rest cannot
-be predicted by them), so the fit uses every node and drops the worst one while it exceeds the
-threshold; the deviation reported is measured against the fit of the nodes that stay. Nodes with
-no four well spread (e.g. most of them on the half-court line) define no homography: nothing is
-checked then.
+A misplaced node (a landmark mistaken for another, a click on another sport's line) is one the
+court of the other nodes does not explain. A least-squares fit of every node hides it: the error
+spreads over all of them, and a node moved along its own line (the half-court line crossing the
+volleyball touchline instead of the basketball one) leaves no residual above a few pixels. So the
+check looks for consensus: every well-spread set of 4 nodes fixes a court exactly, the one that
+explains the most nodes within the threshold wins, and the nodes it leaves out are measured against
+the least-squares court of the agreeing ones. At least `MIN_CONSENSUS` nodes must agree: with one
+node off among 5, any 4 fit exactly and the wrong one cannot be told apart. Nodes with no four well
+spread (most of them on the half-court line) fix no court: nothing is checked then.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from itertools import combinations, islice
 
 import numpy as np
 
@@ -21,34 +24,64 @@ from playreveal.court.landmarks import LANDMARKS_BY_ID
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography, project
 
 MIN_CHECKED_NODES = MIN_PLACED_POINTS + 1  # with exactly 4 the fit is exact: nothing to compare
+MIN_CONSENSUS = MIN_PLACED_POINTS + 1  # agreeing nodes needed to call the others wrong
+_MAX_QUADS = 3000  # 25 nodes give 12 650 sets of 4: an even sample of them is plenty
+
+
+def _quads(n: int) -> list[tuple[int, ...]]:
+    """Sets of 4 node indices, all of them or an evenly spread, deterministic sample."""
+    total = n * (n - 1) * (n - 2) * (n - 3) // 24
+    stride = max(1, -(-total // _MAX_QUADS))
+    return list(islice(combinations(range(n), 4), 0, None, stride))
+
+
+def _consensus(court: np.ndarray, pixels: np.ndarray, threshold_px: float, min_triangle_m2: float) -> np.ndarray | None:
+    """Mask of the largest set of nodes one exactly fitted court explains (ties: the closer fit)."""
+    import cv2  # noqa: PLC0415 (lazy)
+
+    best: tuple[int, float] | None = None
+    best_mask = None
+    for quad in _quads(len(court)):
+        idx = list(quad)
+        if not has_well_spread_quad(court[idx], min_triangle_m2):
+            continue
+        matrix = cv2.getPerspectiveTransform(court[idx].astype(np.float32), pixels[idx].astype(np.float32))
+        residual = np.linalg.norm(project(matrix, court) - pixels, axis=1)
+        mask = residual <= threshold_px
+        key = (int(mask.sum()), -float(residual[mask].mean()))
+        if best is None or key > best:
+            best, best_mask = key, mask
+    return best_mask
+
+
+def _checkable(placed: Mapping[str, tuple[float, float]],
+               min_triangle_m2: float) -> tuple[list[str], np.ndarray, np.ndarray] | None:
+    """Names (sorted: the order of the nodes does not matter), court metres and pixels of the known
+    nodes, when there are enough of them and four well spread; None otherwise."""
+    names = sorted(k for k in placed if k in LANDMARKS_BY_ID)
+    if len(names) < MIN_CHECKED_NODES:
+        return None
+    court = np.array([[LANDMARKS_BY_ID[k].x_m, LANDMARKS_BY_ID[k].y_m] for k in names], dtype=np.float64)
+    if not has_well_spread_quad(court, min_triangle_m2):
+        return None  # collinear nodes leave the court free along their line: residuals mean nothing
+    return names, court, np.array([placed[k] for k in names], dtype=np.float64)
 
 
 def deviating_landmarks(
     placed: Mapping[str, tuple[float, float]], *, threshold_px: float,
     min_triangle_m2: float = CourtTrackingConfig().anchor_min_triangle_m2,
 ) -> list[tuple[str, float]]:
-    """(landmark id, deviation in px) of every node off its predicted position, worst first."""
-    names = [k for k in placed if k in LANDMARKS_BY_ID]
-    if len(names) < MIN_CHECKED_NODES:
+    """(landmark id, deviation in px) of every node off the court of the others, worst first."""
+    checkable = _checkable(placed, min_triangle_m2)
+    if checkable is None:
         return []
-    court = np.array([[LANDMARKS_BY_ID[k].x_m, LANDMARKS_BY_ID[k].y_m] for k in names], dtype=np.float64)
-    pixels = np.array([placed[k] for k in names], dtype=np.float64)
-    keep = list(range(len(names)))
-    dropped: list[int] = []
-    while len(keep) >= MIN_CHECKED_NODES:
-        if not has_well_spread_quad(court[keep], min_triangle_m2):
-            return []  # collinear nodes leave the fit free along their line: its residuals mean nothing
-        matrix = fit_homography(court[keep], pixels[keep])
-        if matrix is None:
-            return []
-        residual = np.linalg.norm(project(matrix, court[keep]) - pixels[keep], axis=1)
-        worst = int(residual.argmax())
-        if residual[worst] <= threshold_px:
-            break
-        dropped.append(keep.pop(worst))
-    matrix = fit_homography(court[keep], pixels[keep]) if dropped else None
+    names, court, pixels = checkable
+    agree = _consensus(court, pixels, threshold_px, min_triangle_m2)
+    if agree is None or agree.sum() < MIN_CONSENSUS or agree.all():
+        return []
+    matrix = fit_homography(court[agree], pixels[agree])
     if matrix is None:
         return []
-    deviation = np.linalg.norm(project(matrix, court[dropped]) - pixels[dropped], axis=1)
-    return sorted(((names[i], float(d)) for i, d in zip(dropped, deviation, strict=True)),
-                  key=lambda item: -item[1])
+    deviation = np.linalg.norm(project(matrix, court) - pixels, axis=1)
+    found = [(names[i], float(deviation[i])) for i in np.flatnonzero(~agree) if deviation[i] > threshold_px]
+    return sorted(found, key=lambda item: -item[1])

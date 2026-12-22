@@ -65,8 +65,15 @@ class TestWebReferencePointsRegression:
     _TSX = Path(__file__).resolve().parents[2] / "frontend/src/court/referencePoints.ts"
     _POINT = re.compile(r"id:\s*'([^']+)'.*?x_m:\s*([\d.]+),\s*y_m:\s*([\d.]+)")
 
+    def _web(self) -> dict[str, tuple[float, float]]:
+        return {m[1]: (float(m[2]), float(m[3])) for m in self._POINT.finditer(self._TSX.read_text(encoding="utf-8"))}
+
+    def test_the_web_offers_every_landmark(self) -> None:
+        """#183: the bench's court annotation page places any of them (the centre circle, the arc tops)."""
+        assert set(self._web()) == set(LANDMARKS_BY_ID)
+
     def test_web_points_match_the_python_template(self) -> None:
-        web = {m[1]: (float(m[2]), float(m[3])) for m in self._POINT.finditer(self._TSX.read_text(encoding="utf-8"))}
+        web = self._web()
         assert len(web) >= 18
         for lid, (x_m, y_m) in web.items():
             assert lid in LANDMARKS_BY_ID, lid

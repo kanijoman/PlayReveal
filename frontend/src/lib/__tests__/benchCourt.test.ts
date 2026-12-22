@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import type { BenchCourtClipResponse } from '../../api/types';
+import { annotatedFrames, indicesOf, samePoints, stepFrame, toPlaced, toPointMap } from '../benchCourt';
+
+describe('saved points and placed points (#183)', () => {
+  it('the saved points come back in the order of the catalogue', () => {
+    expect(toPlaced({ m_c: [5, 6], c_bl: [1, 2] })).toEqual([
+      { refId: 'c_bl', pixel_x: 1, pixel_y: 2 },
+      { refId: 'm_c', pixel_x: 5, pixel_y: 6 },
+    ]);
+  });
+
+  it('a saved point the catalogue does not know is kept, after the others: saving again must not lose it', () => {
+    expect(toPlaced({ zz: [3, 4], c_bl: [1, 2] }).map((p) => p.refId)).toEqual(['c_bl', 'zz']);
+  });
+
+  it('the placed points go to the API as id -> [x, y], and come back the same', () => {
+    const points = { c_bl: [1.5, 2] as [number, number], m_c: [5, 6] as [number, number] };
+    expect(toPointMap(toPlaced(points))).toEqual(points);
+  });
+});
+
+describe('samePoints', () => {
+  const saved = { c_bl: [1, 2] as [number, number], m_c: [5, 6] as [number, number] };
+
+  it('the same points in another order are not a change', () => {
+    expect(samePoints({ m_c: [5, 6], c_bl: [1, 2] }, saved)).toBe(true);
+  });
+
+  it('a point moved, added or removed is a change', () => {
+    expect(samePoints({ c_bl: [1, 3], m_c: [5, 6] }, saved)).toBe(false);
+    expect(samePoints({ ...saved, c_br: [9, 9] }, saved)).toBe(false);
+    expect(samePoints({ c_bl: [1, 2] }, saved)).toBe(false);
+  });
+});
+
+describe('stepFrame', () => {
+  const frames = [7, 20, 33];
+
+  it('goes to the next and the previous frame of the list', () => {
+    expect(stepFrame(frames, 20, 1)).toBe(33);
+    expect(stepFrame(frames, 20, -1)).toBe(7);
+  });
+
+  it('stays at the ends of the list', () => {
+    expect(stepFrame(frames, 33, 1)).toBe(33);
+    expect(stepFrame(frames, 7, -1)).toBe(7);
+  });
+
+  it('starts at the first frame when the current one is not listed, and has none for an empty list', () => {
+    expect(stepFrame(frames, 99, 1)).toBe(7);
+    expect(stepFrame([], 7, 1)).toBeNull();
+  });
+});
+
+describe('annotatedFrames', () => {
+  it('counts the frames with points saved', () => {
+    const clip: BenchCourtClipResponse = {
+      clip_id: 'c1', width: 1280, height: 720,
+      frames: [{ frame: 7, points: 9, extracted: true }, { frame: 20, points: 0, extracted: true }],
+    };
+    expect(annotatedFrames(clip)).toBe(1);
+  });
+});
+
+describe('indicesOf', () => {
+  it('gives where the named points are among the placed ones (the marks of the canvas)', () => {
+    const placed = toPlaced({ c_bl: [1, 2], m_c: [5, 6], m_bl: [3, 4] });
+    expect(indicesOf(placed, ['m_bl', 'zz'])).toEqual([1]);
+  });
+});

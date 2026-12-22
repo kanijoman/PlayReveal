@@ -163,3 +163,36 @@ class CalibrationProfileResponse(BaseModel):
 class SaveCalibrationProfileRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     game_id: str
+
+
+# ---------------------------------------------------------------------------
+# Court annotation of the calibration bench (#183)
+# ---------------------------------------------------------------------------
+
+
+class BenchCourtFrameResponse(BaseModel):
+    frame: int  # numbered from 1, as the bench reads the clip
+    points: int  # court points saved for it
+    extracted: bool  # its picture is on disk (scripts/bench.py court-frames)
+
+
+class BenchCourtClipResponse(BaseModel):
+    clip_id: str
+    width: int
+    height: int
+    frames: list[BenchCourtFrameResponse]
+
+
+class CourtPoints(BaseModel):
+    # Landmark id (playreveal/court/landmarks.py) -> (x, y) pixel of the full-resolution frame.
+    points: dict[str, tuple[float, float]]
+
+
+class CourtOverlayResponse(BaseModel):
+    status: Literal["ok", "too_few", "degenerate"]  # too_few: under 4 points; degenerate: 3 on a line
+    lines: list[list[tuple[float, float]]]  # court markings as polylines in image pixels
+    residuals: dict[str, float]  # px from each point to the court drawn
+    deviating: list[str]  # points off where the others put them (the court is drawn without them)
+    # How far they could be checked (null when no court is drawn): exact (4 points, the court passes
+    # through all of them), agree, deviating, unclear (some disagree, too few to say which).
+    check: Literal["exact", "agree", "deviating", "unclear"] | None

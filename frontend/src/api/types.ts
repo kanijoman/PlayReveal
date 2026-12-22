@@ -145,3 +145,41 @@ export interface TimelineResponse {
   records: TrackRecord[];
   proximity_records: ProximityRecord[];
 }
+
+// --- Court annotation of the calibration bench (#183) ---
+
+/** Landmark id (court/referencePoints.ts) -> [x, y] pixel of the full-resolution frame. */
+export type CourtPointMap = Record<string, [number, number]>;
+
+export interface BenchCourtFrameResponse {
+  frame: number; // numbered from 1, as the bench reads the clip
+  points: number; // court points saved for it
+  extracted: boolean; // its picture is on disk (scripts/bench.py court-frames)
+}
+
+/** Returned by GET /bench/court/clips. */
+export interface BenchCourtClipResponse {
+  clip_id: string;
+  width: number;
+  height: number;
+  frames: BenchCourtFrameResponse[];
+}
+
+/** Body and answer of GET/PUT /bench/court/clips/{id}/frames/{n}/points and POST .../overlay. */
+export interface CourtPoints {
+  points: CourtPointMap;
+}
+
+/** too_few: under 4 points; degenerate: they do not fix the court (three or more on one line). */
+export type CourtOverlayStatus = 'ok' | 'too_few' | 'degenerate';
+/** exact: 4 points (the court passes through all); unclear: some disagree, too few to say which. */
+export type CourtCheck = 'exact' | 'agree' | 'deviating' | 'unclear';
+
+/** Returned by POST /bench/court/clips/{id}/overlay: the court the points define. */
+export interface CourtOverlayResponse {
+  status: CourtOverlayStatus;
+  lines: [number, number][][]; // court markings as polylines in image pixels
+  residuals: Record<string, number>; // px from each point to the court drawn
+  deviating: string[]; // points off where the others put them (the court is drawn without them)
+  check: CourtCheck | null; // null when no court is drawn
+}

@@ -310,6 +310,7 @@ class Phase1Config(BaseModel):
     # --- Evaluation bench (docs/DATA_FORMATS.md) ---
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git
     bench_manifest_path: Path = Path("bench/manifest.json")  # versioned in git
+    bench_court_frames_path: Path = Path("bench/court-frames.json")  # frames whose court is annotated (#183)
 
     @field_validator("target_frame_size", mode="before")
     @classmethod
@@ -344,6 +345,9 @@ class EvaluationConfig(BaseModel):
     frozen_pixel_delta: int = Field(25, ge=0, le=255)
     frozen_max_changed_fraction: float = Field(0.001, gt=0.0, le=1.0)
     frozen_min_frames: int = Field(5, ge=2)  # shorter stills are ordinary pauses, not worth marking
+    # Court drawn over a frame while its points are annotated (#183): a point every this many metres
+    # keeps the arcs round at 1440p (~2000 points for the whole court).
+    court_overlay_step_m: float = Field(0.1, gt=0.0)
 
 
 class PreannotationConfig(BaseModel):
@@ -383,8 +387,9 @@ class PreannotationConfig(BaseModel):
     # pixels by interpolation, so correcting a track means moving a few keyframes.
     cvat_keyframe_tolerance_px: float = Field(default=2.0, ge=0.0)
     # Importing from CVAT warns about a court node this far (px) from where the homography of
-    # the other nodes of its keyframe puts it. Measured on bfl-zamora-1: well-annotated frames
-    # stay under ~13 px, the misplaced nodes found were 30-170 px off.
+    # the other nodes of its keyframe puts it, and the court annotation page (#183) marks it.
+    # Measured on bfl-zamora-1: well-annotated frames stay under ~13 px, the misplaced nodes found
+    # were 30-170 px off.
     court_node_deviation_px: float = Field(default=20.0, gt=0.0)
     # Importing from CVAT suggests merging a track with the one that ended up to this many frames
     # before it (5 s at 30 fps) if the jump is at most this many body heights per frame (a sprint

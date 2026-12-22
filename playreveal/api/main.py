@@ -14,7 +14,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from playreveal.api.routers import analysis, calibration, calibration_profiles, games, teams
+from playreveal.api.routers import (
+    analysis,
+    bench_court,
+    calibration,
+    calibration_profiles,
+    games,
+    teams,
+)
 from playreveal.api.transitions import reconcile_interrupted
 from playreveal.config import get_config
 from playreveal.db.session import SessionLocal, init_db
@@ -59,6 +66,7 @@ app.include_router(calibration.router)
 app.include_router(calibration_profiles.router)
 app.include_router(teams.router)
 app.include_router(analysis.router)
+app.include_router(bench_court.router)
 
 # Serve processed media (clips, thumbnails) at /media/<game_id>/
 _outputs_dir = Path("outputs")

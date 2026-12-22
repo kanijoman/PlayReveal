@@ -7,6 +7,9 @@ export default function Layout() {
   const location = useLocation();
 
   const isHome = location.pathname === '/';
+  const isBenchCourt = location.pathname === '/bench/court';
+  const navLink = (active: boolean) => `flex items-center gap-2 px-3 py-2 rounded text-sm transition-colors
+    ${active ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-700'}`;
 
   return (
     <div className="flex h-screen bg-gray-900 text-gray-100 overflow-hidden">
@@ -21,18 +24,20 @@ export default function Layout() {
 
         {/* Nav */}
         <nav className="flex-1 px-2 py-3 space-y-0.5">
-          <Link
-            to="/"
-            className={`flex items-center gap-2 px-3 py-2 rounded text-sm transition-colors
-              ${isHome
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'}`}
-          >
+          <Link to="/" className={navLink(isHome)}>
             <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round"
                 d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
             </svg>
             {t.navGames}
+          </Link>
+          <Link to="/bench/court" className={navLink(isBenchCourt)}>
+            <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <rect x="3" y="6" width="18" height="12" rx="1" />
+              <path strokeLinecap="round" d="M12 6v12" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+            {t.navBenchCourt}
           </Link>
         </nav>
 

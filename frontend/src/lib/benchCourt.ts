@@ -1,0 +1,47 @@
+/**
+ * Court annotation of the calibration bench (#183): the saved points of a frame as the picker places
+ * them and back, whether there are unsaved changes, and moving through the frames. Pure, for node tests.
+ */
+import type { BenchCourtClipResponse, CourtPointMap } from '../api/types';
+import type { PlacedPoint } from '../court/placedPoint';
+import { REFERENCE_POINTS } from '../court/referencePoints';
+
+const ORDER = new Map(REFERENCE_POINTS.map((r, i) => [r.id, i]));
+
+/** The saved points as the picker places them, in the order of the catalogue (unknown ids last). */
+export function toPlaced(points: CourtPointMap): PlacedPoint[] {
+  const rank = (id: string) => ORDER.get(id) ?? ORDER.size;
+  return Object.keys(points)
+    .sort((a, b) => rank(a) - rank(b))
+    .map((id) => ({ refId: id, pixel_x: points[id][0], pixel_y: points[id][1] }));
+}
+
+/** The placed points as the API takes them: landmark id -> [x, y]. */
+export function toPointMap(placed: PlacedPoint[]): CourtPointMap {
+  return Object.fromEntries(placed.map((p) => [p.refId, [p.pixel_x, p.pixel_y]]));
+}
+
+/** True when both have the same points at the same pixels, whatever their order. */
+export function samePoints(a: CourtPointMap, b: CourtPointMap): boolean {
+  const ids = Object.keys(a);
+  return ids.length === Object.keys(b).length
+    && ids.every((id) => id in b && a[id][0] === b[id][0] && a[id][1] === b[id][1]);
+}
+
+/** The frame *step* places from *current* in the list, kept at its ends; the first if *current* is not listed. */
+export function stepFrame(frames: number[], current: number, step: number): number | null {
+  if (frames.length === 0) return null;
+  const at = frames.indexOf(current);
+  if (at < 0) return frames[0];
+  return frames[Math.min(frames.length - 1, Math.max(0, at + step))];
+}
+
+/** How many of the clip's frames to annotate have points saved. */
+export function annotatedFrames(clip: BenchCourtClipResponse): number {
+  return clip.frames.filter((f) => f.points > 0).length;
+}
+
+/** Where the named points are among the placed ones: the indices the canvas rings in red. */
+export function indicesOf(placed: PlacedPoint[], ids: string[]): number[] {
+  return placed.flatMap((p, i) => (ids.includes(p.refId) ? [i] : []));
+}

@@ -9,6 +9,7 @@ import Calibrate from './pages/Calibrate';
 import TeamAssign from './pages/TeamAssign';
 import Analyze from './pages/Analyze';
 import Report from './pages/Report';
+import BenchCourt from './pages/BenchCourt';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,6 +31,7 @@ export default function App() {
               <Route path="/games/:id/teams" element={<TeamAssign />} />
               <Route path="/games/:id/analyze" element={<Analyze />} />
               <Route path="/games/:id/report" element={<Report />} />
+              <Route path="/bench/court" element={<BenchCourt />} />
             </Route>
           </Routes>
         </BrowserRouter>

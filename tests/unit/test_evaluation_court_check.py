@@ -25,13 +25,18 @@ _REAL_BAD_FRAME = {
 }
 
 
-def _truth() -> dict[str, tuple[float, float]]:
+def _to_image(court_points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Pixels of court points (m) in a synthetic 1280x720 view of the whole court."""
     court = np.float32([[0, 0], [COURT_LENGTH_M, 0], [COURT_LENGTH_M, COURT_WIDTH_M], [0, COURT_WIDTH_M]])
     image = np.float32([[60, 680], [1220, 680], [900, 200], [380, 200]])
     matrix = cv2.getPerspectiveTransform(court, image)
-    points = np.float32([[[lm.x_m, lm.y_m]] for lm in COURT_LANDMARKS])
-    projected = cv2.perspectiveTransform(points, matrix)[:, 0, :]
-    return {lm.id: (float(u), float(v)) for lm, (u, v) in zip(COURT_LANDMARKS, projected, strict=True)}
+    projected = cv2.perspectiveTransform(np.float32([[p] for p in court_points]), matrix)[:, 0, :]
+    return [(float(u), float(v)) for u, v in projected]
+
+
+def _truth() -> dict[str, tuple[float, float]]:
+    pixels = _to_image([(lm.x_m, lm.y_m) for lm in COURT_LANDMARKS])
+    return {lm.id: pixel for lm, pixel in zip(COURT_LANDMARKS, pixels, strict=True)}
 
 
 _ELEVEN = ("c_bl", "c_br", "c_tr", "c_tl", "m_bl", "m_br", "cc_b", "cc_t", "ft_l_b", "ft_l_t", "ln_l_bb")
@@ -74,6 +79,29 @@ class TestDeviatingLandmarks:
         frame_99 = {"m_br": (1335.5, 532.5), "m_c": (1214.1, 911.2), "cc_b": (1166.1, 1057.3),
                     "cc_t": (1248.7, 792.5), "3p_r_c": (2545.4, 953.9)}
         assert deviating_landmarks(frame_99, threshold_px=_THRESHOLD) == []
+
+    @pytest.mark.parametrize("others", [
+        ("3p_l_c", "3p_l_t", "c_tl", "cc_b", "cc_t", "ft_l_t", "ln_l_bt", "m_br", "m_c"),  # claret's
+        ("c_bl", "c_tl", "m_br", "ft_l_b", "ft_l_t", "cc_b", "m_c", "cc_t"),
+    ])
+    def test_a_node_moved_along_its_own_line_is_found_regression(self, others: tuple[str, ...]) -> None:
+        """Regression (#183): claret-tgn-1 (CVAT 75) had the near half-court node on the crossing
+        with the volleyball touchline, 3 m inside the court. Fitting every node by least squares
+        spread that error over the others: it either flagged nothing or blamed nodes that were right."""
+        truth = _truth()
+        placed = {k: truth[k] for k in others}
+        volleyball_crossing, near_half_court = _to_image([(14.0, 3.0), (14.0, 0.0)])
+        placed["m_bl"] = volleyball_crossing
+        ((name, deviation),) = deviating_landmarks(placed, threshold_px=_THRESHOLD)
+        assert name == "m_bl"
+        assert deviation == pytest.approx(np.hypot(*np.subtract(volleyball_crossing, near_half_court)), abs=1)
+
+    def test_with_five_nodes_and_one_off_the_wrong_one_cannot_be_told_apart(self) -> None:
+        """Any 4 of 5 nodes fit a court exactly: blaming one of them would be a guess."""
+        truth = _truth()
+        placed = {k: truth[k] for k in ("c_bl", "c_tl", "c_br", "c_tr", "m_c")}
+        placed["m_c"] = (placed["m_c"][0] + 50, placed["m_c"][1])
+        assert deviating_landmarks(placed, threshold_px=_THRESHOLD) == []
 
     def test_the_result_is_deterministic_and_does_not_depend_on_node_order(self) -> None:
         def rounded(found: list[tuple[str, float]]) -> list[tuple[str, float]]:
