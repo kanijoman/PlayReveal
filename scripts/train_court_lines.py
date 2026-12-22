@@ -73,24 +73,27 @@ def augment(image: np.ndarray, mask: np.ndarray, rng: np.random.Generator,
     return image, np.ascontiguousarray(mask)
 
 
-def _dataset(pairs: list[tuple[Path, Path]], train: bool, seed: int) -> Any:
-    import cv2  # noqa: PLC0415 (lazy)
-    import torch  # noqa: PLC0415 (lazy, heavy)
+class LineSet:
+    """Picture and class-mask pairs as tensors, augmented for training. At module level so that the
+    DataLoader workers can receive it by pickling (Windows starts them with spawn)."""
 
-    class LineSet(torch.utils.data.Dataset):  # type: ignore[type-arg]
-        def __len__(self) -> int:
-            return len(pairs)
+    def __init__(self, pairs: list[tuple[Path, Path]], train: bool, seed: int) -> None:
+        self.pairs, self.train, self.seed = pairs, train, seed
 
-        def __getitem__(self, i: int) -> tuple[Any, Any]:
-            image, mask = cv2.imread(str(pairs[i][0])), cv2.imread(str(pairs[i][1]), 0)
-            if train:
-                image, mask = augment(image, mask, np.random.default_rng([seed, i, int(time.time_ns() % 1_000_000)]))
-            else:
-                h, w = mask.shape
-                mask = cv2.copyMakeBorder(mask, 0, (-h) % 32, 0, (-w) % 32, cv2.BORDER_CONSTANT, value=0)
-            return torch.from_numpy(line_input(image)), torch.from_numpy(mask.astype(np.int64))
+    def __len__(self) -> int:
+        return len(self.pairs)
 
-    return LineSet()
+    def __getitem__(self, i: int) -> tuple[Any, Any]:
+        import cv2  # noqa: PLC0415 (lazy)
+        import torch  # noqa: PLC0415 (lazy, heavy)
+
+        image, mask = cv2.imread(str(self.pairs[i][0])), cv2.imread(str(self.pairs[i][1]), 0)
+        if self.train:
+            image, mask = augment(image, mask, np.random.default_rng([self.seed, i, int(time.time_ns() % 1_000_000)]))
+        else:
+            h, w = mask.shape
+            mask = cv2.copyMakeBorder(mask, 0, (-h) % 32, 0, (-w) % 32, cv2.BORDER_CONSTANT, value=0)
+        return torch.from_numpy(line_input(image)), torch.from_numpy(mask.astype(np.int64))
 
 
 def _mean_iou(model: Any, loader: Any, device: str) -> np.ndarray:
@@ -116,9 +119,9 @@ def _train(args: argparse.Namespace, train_pairs: list[tuple[Path, Path]], val_p
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = build_line_network(CourtModelsConfig().line_encoder, pretrained=True).to(device)
-    train_loader = torch.utils.data.DataLoader(_dataset(train_pairs, True, args.seed), batch_size=args.batch,
+    train_loader = torch.utils.data.DataLoader(LineSet(train_pairs, True, args.seed), batch_size=args.batch,
                                                shuffle=True, num_workers=args.workers, drop_last=True)
-    val_loader = torch.utils.data.DataLoader(_dataset(val_pairs, False, args.seed), batch_size=1)
+    val_loader = torch.utils.data.DataLoader(LineSet(val_pairs, False, args.seed), batch_size=1)
     optimiser = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=args.lr, total_steps=args.epochs * len(train_loader),
                                                    pct_start=0.1)

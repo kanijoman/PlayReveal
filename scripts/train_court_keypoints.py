@@ -40,12 +40,13 @@ def flip_index() -> list[int]:
 
 
 def write_dataset_yaml(folder: Path, train_images: list[str], val_dir: Path) -> Path:
-    """Ultralytics dataset file (and the list of training pictures it points to)."""
+    """Ultralytics dataset file (and the list of training pictures it points to). Every path is
+    absolute: Ultralytics joins relative ones to the folder of the YAML, not to the working folder."""
     import yaml  # noqa: PLC0415 (lazy)
 
-    listing = folder / "train.txt"
-    listing.write_text("\n".join(train_images) + "\n", encoding="utf-8")
-    spec = {"train": str(listing), "val": str(val_dir), "kpt_shape": [len(COURT_LANDMARKS), 3],
+    listing = (folder / "train.txt").resolve()
+    listing.write_text("\n".join(str(Path(p).resolve()) for p in train_images) + "\n", encoding="utf-8")
+    spec = {"train": str(listing), "val": str(val_dir.resolve()), "kpt_shape": [len(COURT_LANDMARKS), 3],
             "flip_idx": flip_index(), "names": {0: "court"}}
     path = folder / "court_keypoints.yaml"
     path.write_text(yaml.safe_dump(spec), encoding="utf-8")

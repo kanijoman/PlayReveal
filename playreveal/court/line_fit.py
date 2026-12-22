@@ -69,6 +69,15 @@ def homography_from_corners(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
     return np.append(np.linalg.solve(np.array(rows), np.array(rhs)), 1.0).reshape(3, 3)
 
 
+def _oriented(court_to_image: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """The same homography with the sign that puts the court point *seen* in front of the camera.
+
+    `homography_from_corners` fixes h33 = 1, which is the depth of the court origin: when the origin is
+    behind the camera (a close camera turned to the far basket) every visible depth comes out negative.
+    """
+    return court_to_image if (court_to_image @ np.append(seen, 1.0))[2] > 0 else -court_to_image
+
+
 def _project(homography: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     q = np.c_[points, np.ones(len(points))] @ homography.T
     return q[:, :2] / q[:, 2:3], q[:, 2]
@@ -134,12 +143,12 @@ def _refine_corners(cfg: CourtLineFitConfig, cost: np.ndarray, points: np.ndarra
     """Image positions of the court `corners` that put every template point on its line."""
     from scipy.optimize import least_squares  # noqa: PLC0415 (lazy)
 
-    base = start.copy()
+    base, seen = start.copy(), points.mean(axis=0)
     for cap in cfg.coarse_to_fine_px:
         capped = np.minimum(cost, cap)
 
         def residuals(x: np.ndarray, capped: np.ndarray = capped, cap: float = cap, base: np.ndarray = base) -> np.ndarray:
-            px, depth = _project(homography_from_corners(corners, base + x.reshape(4, 2)), points)
+            px, depth = _project(_oriented(homography_from_corners(corners, base + x.reshape(4, 2)), seen), points)
             r = _sample(capped, classes, px, cap)
             r[depth <= 0] = cap
             return r
@@ -166,7 +175,7 @@ def fit_to_lines(initial: np.ndarray, maps: LineMaps, cfg: CourtLineFitConfig,
     points, classes = view
     corners = _corners(points)
     fitted = _refine_corners(cfg, _cost_maps(maps, cfg), points, classes, corners, _project(inverse, corners)[0])
-    inverse = homography_from_corners(corners, fitted)
+    inverse = _oriented(homography_from_corners(corners, fitted), points.mean(axis=0))
     on_line = _sample(np.asarray(maps.distance, float), classes, _project(inverse, points)[0], np.inf) < cfg.score_px
     return LineFit(homography=np.linalg.inv(inverse) @ scale, score=float(on_line.mean()), visible_points=len(points))
 

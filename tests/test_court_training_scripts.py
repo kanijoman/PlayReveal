@@ -131,6 +131,17 @@ class TestDatasetWriter:
         truth = json.loads((out / "test" / "landmarks.json").read_text(encoding="utf-8"))
         assert set(truth) == {"KS-FR-NANTES/b_v1_orig"}
 
+    def test_refuses_an_output_with_an_earlier_split_regression(self, tmp_path: Path) -> None:
+        """Writing over an earlier output kept its training pictures: an arena held out now could still
+        be in `train` from the run before, and both trainers would learn from the test arena."""
+        source, out = tmp_path / "ds", tmp_path / "out"
+        _write_view(source, "KS-FR-BLOIS", "a")
+        _write_view(source, "KS-FR-NANTES", "b")
+        args = [str(source), str(out), "--synthetic", "0", "--width", "480"]
+        assert deepsport_court_dataset.main([*args, "--held-out", "KS-FR-BLOIS"]) == 0
+        assert deepsport_court_dataset.main([*args, "--held-out", "KS-FR-NANTES"]) == 1
+        assert not (out / "test" / "KS-FR-NANTES").exists()
+
 
 class TestKeypointTraining:
     def test_flip_index_mirrors_the_length(self) -> None:
@@ -147,7 +158,22 @@ class TestKeypointTraining:
         yaml_path = train_court_keypoints.write_dataset_yaml(tmp_path, ["a.jpg", "b.jpg"], tmp_path / "val")
         text = yaml_path.read_text(encoding="utf-8")
         assert "kpt_shape:" in text and "flip_idx:" in text
-        assert (tmp_path / "train.txt").read_text(encoding="utf-8").splitlines() == ["a.jpg", "b.jpg"]
+        assert (tmp_path / "train.txt").read_text(encoding="utf-8").splitlines() == [
+            str(Path(name).resolve()) for name in ("a.jpg", "b.jpg")]
+
+    def test_dataset_paths_are_absolute_regression(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Ultralytics joins relative dataset paths to the folder of the YAML: with the documented
+        relative command the validation folder was looked up under the runs folder and training aborted."""
+        import yaml
+
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "runs").mkdir()
+        (tmp_path / "val").mkdir()
+        spec = yaml.safe_load(train_court_keypoints.write_dataset_yaml(Path("runs"), ["a.jpg"], Path("val"))
+                              .read_text(encoding="utf-8"))
+        assert Path(spec["train"]) == (tmp_path / "runs" / "train.txt").resolve()
+        assert Path(spec["val"]) == (tmp_path / "val").resolve()
+        assert Path((tmp_path / "runs" / "train.txt").read_text(encoding="utf-8").strip()).is_absolute()
 
 
 class TestLineTraining:
@@ -170,3 +196,15 @@ class TestLineTraining:
         (arena / "images" / "orphan.jpg").write_bytes(b"")
         pairs = train_court_lines.pairs_of([arena])
         assert [(i.name, m.name) for i, m in pairs] == [("a.jpg", "a.png")]
+
+    def test_dataset_can_go_to_loader_workers_regression(self, tmp_path: Path) -> None:
+        """Windows starts DataLoader workers by pickling the dataset: a class defined inside a function
+        failed with "Can't pickle local object" before the first batch."""
+        import pickle
+
+        image, mask = tmp_path / "a.jpg", tmp_path / "a.png"
+        cv2.imwrite(str(image), np.full((64, 96, 3), 120, np.uint8))
+        cv2.imwrite(str(mask), np.zeros((64, 96), np.uint8))
+        dataset = pickle.loads(pickle.dumps(train_court_lines.LineSet([(image, mask)], False, 0)))
+        x, y = dataset[0]
+        assert len(dataset) == 1 and tuple(x.shape) == (3, 64, 96) and tuple(y.shape) == (64, 96)

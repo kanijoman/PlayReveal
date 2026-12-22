@@ -32,12 +32,25 @@ def _shifted(image_to_court: np.ndarray, dx_m: float, dy_m: float) -> np.ndarray
     return np.array([[1, 0, dx_m], [0, 1, dy_m], [0, 0, 1.0]]) @ image_to_court
 
 
-def _error_m(image_to_court: np.ndarray) -> float:
+def _close_camera() -> np.ndarray:
+    """Court -> image of a pinhole camera 5 m up beside the near sideline, looking at the right basket."""
+    centre, target = np.array([19.0, -2.0, 5.0]), np.array([26.0, 7.5, 0.0])
+    forward = (target - centre) / np.linalg.norm(target - centre)
+    right = np.cross(forward, [0.0, 0.0, 1.0])
+    right /= np.linalg.norm(right)
+    rotation = np.stack([right, np.cross(forward, right), forward])
+    intrinsics = np.array([[700.0, 0, SHAPE[1] / 2], [0, 700.0, SHAPE[0] / 2], [0, 0, 1]])
+    return intrinsics @ np.c_[rotation[:, 0], rotation[:, 1], -rotation @ centre]
+
+
+def _error_m(image_to_court: np.ndarray, court_to_image: np.ndarray = COURT_TO_IMAGE) -> float:
     """Mean distance (m) between landmarks seen through the true view and mapped back with H."""
     errors = []
     for lid in CHECK_POINTS:
         lm = LANDMARKS_BY_ID[lid]
-        px = COURT_TO_IMAGE @ np.array([lm.x_m, lm.y_m, 1.0])
+        px = court_to_image @ np.array([lm.x_m, lm.y_m, 1.0])
+        if px[2] <= 0:
+            continue  # behind the camera: not seen
         court = image_to_court @ px
         errors.append(math.dist(court[:2] / court[2], (lm.x_m, lm.y_m)))
     return float(np.mean(errors))
@@ -169,6 +182,19 @@ class TestFitRegressions:
         fit = fit_to_lines(_shifted(IMAGE_TO_COURT, 1.0, 0.0), maps32, CourtLineFitConfig())
         assert fit is not None
         assert _error_m(fit.homography) < 0.1
+
+    def test_court_origin_behind_the_camera_regression(self) -> None:
+        """A close camera turned to the far basket has the court origin behind it. Rebuilding each
+        candidate from the corners fixed h33 = 1, which flipped the sign of every visible depth: all
+        residuals became the cap and the fit never moved from its start. Candidates are now oriented
+        on the visible template points."""
+        truth = _close_camera()
+        assert (truth @ np.array([0.0, 0.0, 1.0]))[2] < 0  # the origin is behind the camera
+        maps = LineMaps(distance=distance_maps(render_line_classes(truth, SHAPE, thickness=3)), scale=1.0)
+        start = _shifted(np.linalg.inv(truth), 0.4, 0.3)
+        fit = fit_to_lines(start, maps, CourtLineFitConfig())
+        assert fit is not None
+        assert _error_m(fit.homography, truth) < 0.1
 
 
 class TestMultistart:

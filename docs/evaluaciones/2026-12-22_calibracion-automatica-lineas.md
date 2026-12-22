@@ -29,7 +29,7 @@ Medida del 22/12/2026, commit `ed90fa3` (rama `feat/170-ancla-automatica-pista`)
 | **+ líneas por clase, producto (media / p90)** | **0,18 / 0,27 m** | **0,26 / 0,52 m** | **0,13 / 0,23 m** | 0,12 m (laboratorio, un fotograma) |
 | Referencia: anclas manuales + registro (#168) | 0,14 / 0,28 m | 0,10 / 0,23 m | 0,12 / 0,20 m | — |
 
-- **Se cumple el criterio**: < 0,5 m de media en los 3 pabellones no vistos y en los 2 de DeepSportRadar, sin intervención. Se calibran todos los fotogramas (352, 494 y 636), los 7 planos de `domusa-caceres-1` incluidos.
+- **Medias por debajo de 0,5 m, el límite aún no por fotograma**: la media queda < 0,5 m en los 3 pabellones no vistos y en los 2 de DeepSportRadar, sin intervención. Pero el p90 de `zamora-domusa-1` es 0,52 m: el límite de 50 cm (DECISIONS) no se cumple todavía en todos los fotogramas (#177). Se calibran todos los fotogramas (352, 494 y 636), los 7 planos de `domusa-caceres-1` incluidos.
 - **Las clases de línea son la clave en pabellones polideportivos**. Sin ellas, las líneas de balonmano de `bfl-zamora-1` (área de portería, banda de 20 m) atraen la plantilla, y el ajuste solo corrige arranques a ~1 m. Con ellas cada punto solo ve las líneas de su clase, y el alcance sube a 2-3 m.
 - **La convención de DeepSportRadar** mide `y` hacia la cámara (`y_nuestra = 15 − y_ds`). Sin convertirla, los primeros experimentos (A–C) daban 6-10 m constantes; queda como test de regresión de los scripts.
 - **La confusión de lado** (≈ 22 m en el informe de 21/12) casi desaparece con muchos pabellones y poses: queda un solo fotograma, el 337 de `bfl-zamora-1` (19 m). La fusión por plano lo absorbe: ese fotograma queda en 0,28 m en el producto. No hizo falta el lado como dato aparte (opción 2 de #170).

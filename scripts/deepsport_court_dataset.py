@@ -106,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
     from tqdm import tqdm  # noqa: PLC0415 (lazy)
 
     args = _parser().parse_args(argv)
+    if args.out.exists() and any(args.out.iterdir()):
+        print(f"ERROR: {args.out} is not empty; write to a new folder (pictures of an earlier split would "
+              "stay in train and leak the held-out arenas into training)")
+        return 1
     held_out = set(filter(None, args.held_out.split(",")))
     rng = np.random.default_rng(args.seed)
     truth: dict[str, dict[str, list[float]]] = {}
