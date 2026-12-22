@@ -18,7 +18,7 @@ from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.evaluation.court_draft import complete_court_points
 from playreveal.evaluation.cvat import cvat_labels
 from playreveal.evaluation.cvat_court import draft_court_track
-from playreveal.evaluation.cvat_template import COURT_EDGES
+from playreveal.evaluation.cvat_template import COURT_EDGES, NODE_NAMES
 
 _W, _H = 1280, 720
 _CORNERS = ("c_bl", "c_br", "c_tr", "c_tl")
@@ -53,7 +53,7 @@ class TestTemplate:
         assert len(edges) == len(COURT_EDGES) and len(nodes) == len(COURT_LANDMARKS)
         node_ids = {n.get("data-node-id") for n in nodes}
         assert all(e.get("data-node-from") in node_ids and e.get("data-node-to") in node_ids for e in edges)
-        assert [n.get("data-label-name") for n in nodes] == [lm.id for lm in COURT_LANDMARKS]
+        assert [n.get("data-label-name") for n in nodes] == [NODE_NAMES[lm.id] for lm in COURT_LANDMARKS]
 
 
 class TestCompleteCourtPoints:
