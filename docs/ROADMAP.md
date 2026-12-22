@@ -32,7 +32,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
-- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2. El registro por fotogramas clave (#20, #168: 0,10-0,14 m de error medio en los tres clips del banco) está medido pero no integrado en el pipeline.
+- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2. El registro por fotogramas clave (#20, #168: 0,10-0,14 m de error medio en los tres clips del banco) y el ancla automática por plano (#175: 0,13-0,26 m, sin puntos manuales) están medidos pero no integrados en el pipeline. A la automática le falta el control de calidad (#176) y el error crece lejos del centro en planos largos con barrido (#177).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
 - **No escala a un partido completo**: línea temporal en memoria y un JSON único.
