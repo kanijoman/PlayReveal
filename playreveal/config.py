@@ -158,6 +158,37 @@ class CourtTrackingConfig(BaseModel):
     keyframe_window: int = Field(4, gt=0)
 
 
+class CourtLineFitConfig(BaseModel):
+    """Fitting a homography to the court lines, each template line only to its own class (#172).
+
+    Pixel sizes are at the scale of the line maps. Measured on 5 unseen arenas (#170): from the
+    keypoint model's 0.65-1.5 m to 0.12-0.26 m; starts off by 2-3 m still converge.
+    """
+
+    model_config = {"frozen": True}
+
+    template_step_m: float = Field(0.1, gt=0.0)
+    # Coarse to fine: distances are capped at each of these (px), so far lines stop pulling.
+    coarse_to_fine_px: tuple[float, ...] = (48.0, 16.0, 5.0)
+    # Robust (soft L1) scale: this share of the cap, at least `min_robust_scale_px`.
+    robust_scale_fraction: float = Field(0.125, gt=0.0)
+    min_robust_scale_px: float = Field(1.5, gt=0.0)
+    # Inside a thick predicted band the distance is 0: (1 - probability) × this pulls to its centre.
+    probability_weight_px: float = Field(3.0, ge=0.0)
+    jacobian_step_px: float = Field(0.25, gt=0.0)
+    max_evaluations: int = Field(200, gt=0)
+    # Fewer template points in view than this, or a view narrower than this (m), is no fit.
+    min_visible_points: int = Field(50, gt=0)
+    min_extent_m: float = Field(1.0, gt=0.0)
+    # Score: share of the template points in view within this distance (px) of their line.
+    score_px: float = Field(2.0, gt=0.0)
+    # Starts tried (court metres added to the initial homography); the best score wins.
+    start_offsets_m: tuple[tuple[float, float], ...] = (
+        (0.0, 0.0), (2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0),
+        (2.0, 2.0), (-2.0, 2.0), (2.0, -2.0), (-2.0, -2.0), (4.0, 0.0), (-4.0, 0.0),
+    )
+
+
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
