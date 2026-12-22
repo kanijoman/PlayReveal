@@ -65,6 +65,16 @@ class TestDeviatingLandmarks:
             placed[_ELEVEN[count - 1]] = (0.0, 0.0)  # a wild node cannot be told apart from an exact fit
         assert deviating_landmarks(placed, threshold_px=_THRESHOLD) == []
 
+    def test_collinear_nodes_are_not_flagged_regression(self) -> None:
+        """Regression: casablanca-manresa-1 frame 99 (bench) was well annotated but cc_b got 1574 px.
+
+        Four of its five nodes lie on the half-court line (x = 14 m): no homography is defined by
+        them, so the fit was free along that line and its residuals meant nothing.
+        """
+        frame_99 = {"m_br": (1335.5, 532.5), "m_c": (1214.1, 911.2), "cc_b": (1166.1, 1057.3),
+                    "cc_t": (1248.7, 792.5), "3p_r_c": (2545.4, 953.9)}
+        assert deviating_landmarks(frame_99, threshold_px=_THRESHOLD) == []
+
     def test_the_result_is_deterministic_and_does_not_depend_on_node_order(self) -> None:
         def rounded(found: list[tuple[str, float]]) -> list[tuple[str, float]]:
             return sorted((name, round(dev, 3)) for name, dev in found)
