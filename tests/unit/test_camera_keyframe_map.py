@@ -51,7 +51,7 @@ class TestMapKeyframes:
         assert len(far) == 12 and sorted(found.members) == list(range(24)) and _worst_px(found, motions) < 1.5
 
     def test_the_frames_of_another_camera_are_left_out(self) -> None:
-        """The bench camera of adareva-sevilla-1: its frames link to each other, not to those of the main one."""
+        """They link to each other, not to those of the main one: another position is never adjusted with it."""
         other = panning_camera(5, position=(4.0, -3.0, 2.0))
         motions = _motions(panning_camera(16)) | _motions(other, seed=2, first=16)
         found = map_keyframes(motions, 21, SIZE, _CFG)
