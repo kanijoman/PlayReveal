@@ -16,7 +16,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from playreveal.config import BallContactConfig
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
 
@@ -76,10 +75,9 @@ def _held_signals(
         speed = math.hypot(dx, dy) / dt
         accel = 0.0 if prev.velocity_ms is None else (speed - prev.velocity_ms) / dt
         heading = math.degrees(math.atan2(dy, dx))
-    in_court = 0.0 <= rec.court_pos.x_m <= COURT_LENGTH_M and 0.0 <= rec.court_pos.y_m <= COURT_WIDTH_M
     return {"velocity_ms": speed, "acceleration_ms2": accel, "heading_deg": heading,
             "is_stationary": None if speed is None else speed < stationary_threshold_ms,
-            "is_in_court": in_court}
+            "is_in_court": rec.court_pos.is_in_court()}
 
 
 def resolve_ball_contact(

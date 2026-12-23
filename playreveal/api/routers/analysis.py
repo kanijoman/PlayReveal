@@ -77,6 +77,7 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
                 Path(game.video_path),
                 homography_matrix=homography_matrix,
                 progress_cb=_progress_cb,
+                output_dir=cfg.game_dir(game_id),
             )
         except Exception as exc:  # noqa: BLE001 - a crash must not leave the game ANALYZING for ever
             logger.exception("Analysis of game %s crashed", game_id)

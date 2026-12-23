@@ -94,6 +94,26 @@ class TestPhase1PipelineEndToEnd:
         assert len(result.errors) > 0
 
 
+class TestOutputFolder:
+    @staticmethod
+    def _two_videos(tmp_path: Path) -> list[Path]:
+        first = _make_video_file(tmp_path)
+        second = first.with_name("second_game.mp4")
+        second.write_bytes(first.read_bytes())
+        return [first, second]
+
+    def test_two_videos_of_a_folder_keep_their_own_results_regression(self, sample_config, tmp_path, yolo_mock) -> None:
+        """Symptom (#115): the results went to a folder named like the one of the video, so the second
+        video of a folder overwrote the timeline of the first."""
+        paths = [Phase1Pipeline(sample_config).run(video).timeline_path for video in self._two_videos(tmp_path)]
+        assert paths[0] != paths[1] and all(path.exists() for path in paths)
+
+    def test_the_results_go_where_they_are_asked_for(self, sample_config, tmp_path, yolo_mock) -> None:
+        result = Phase1Pipeline(sample_config).run(_make_video_file(tmp_path), output_dir=tmp_path / "game-7")
+        assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
+        assert (tmp_path / "game-7" / "tracks.csv").exists()
+
+
 class TestPipelineEffectiveFpsRegression:
     """Regression #23: the pipeline mixed three different frame rates.
 
@@ -106,8 +126,8 @@ class TestPipelineEffectiveFpsRegression:
     def test_every_consumer_uses_the_effective_fps(self, sample_config, tmp_path) -> None:
         import supervision as sv
 
-        from playreveal.pipeline import phase1
         from playreveal.signals.derivator import SignalDerivator
+        from playreveal.tracking import cleaning
 
         video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
         cfg = sample_config.model_copy(update={"target_fps": 10.0})
@@ -126,9 +146,9 @@ class TestPipelineEffectiveFpsRegression:
                 SignalDerivator, "from_config", MagicMock(side_effect=SignalDerivator.from_config)
             ) as derivator,
             patch.object(
-                phase1,
+                cleaning,
                 "interpolate_ball_positions",
-                MagicMock(side_effect=phase1.interpolate_ball_positions),
+                MagicMock(side_effect=cleaning.interpolate_ball_positions),
             ) as interpolate,
         ):
             # Calibrated: the ball is only interpolated with a homography.

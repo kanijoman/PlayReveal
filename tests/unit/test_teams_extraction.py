@@ -12,6 +12,29 @@ from tests.conftest import force_game
 pytestmark = pytest.mark.unit
 
 
+class TestExtractionDetector:
+    def test_the_colours_come_from_the_configured_detector_regression(self, sample_config, tmp_path) -> None:
+        """Symptom (#115): the extraction built its own YOLO, so with RF-DETR configured the colours came from
+        another detector, or failed for the weights of one that the analysis does not use."""
+        from playreveal.detection.detector import ModelLoadError
+        from playreveal.pipeline.color_extraction import extract_colors_with_detection
+
+        cfg = sample_config.model_copy(update={"detector_backend": "rfdetr", "rfdetr_weights_dir": tmp_path / "none"})
+        with patch("ultralytics.YOLO") as yolo, pytest.raises(ModelLoadError, match="rf-detr"):
+            extract_colors_with_detection(str(tmp_path / "video.mp4"), cfg, lambda _p: None)
+        yolo.assert_not_called()
+
+    def test_the_colours_do_not_need_the_ball(self, sample_config, weights_file) -> None:
+        """A second model looking for the ball in every sample would only take time."""
+        from playreveal.detection.factory import build_detector
+
+        cfg = sample_config.model_copy(update={"ball_model_path": weights_file})
+        with patch("playreveal.detection.factory.PlayerDetector") as detector:
+            build_detector(cfg, with_ball=False)
+            build_detector(cfg)
+        assert [call.kwargs["ball_model_path"] for call in detector.call_args_list] == [None, weights_file]
+
+
 class TestExtractionMissingWeightsRegression:
     """Regression #24: missing weights silently fell back to pixel sampling.
 

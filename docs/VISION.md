@@ -26,8 +26,8 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - ByteTrack de supervision: `track_activation_threshold = 0.45` (confianza mínima para abrir un track: el tracker pasa a la librería el valor menos 0,1 porque ByteTrack suma 0,1 internamente), `lost_track_buffer = 60`, `minimum_matching_threshold = 0.8` (`tracker_matching_threshold`: **coste máximo** `1 − IoU·confianza`, no un IoU mínimo; con 0,4 una caja quieta por debajo de 0,6 de confianza nunca continuaba, #96), `frame_rate` = fps efectivo del flujo procesado (`VideoReader.effective_fps`). Solo IoU, sin apariencia (sin ReID).
 - Medido en LF2 (157 frames, 10/04/2026): cambios de ID 191 → 45 tras el ajuste.
 
-**Balón** (`playreveal/pipeline/phase1.py`)
-- No pasa por el tracker (`MultiObjectTracker` descarta las detecciones `BALL`): por frame se inyecta la de mayor confianza con `track_id = -1`, un único registro `BALL` por fotograma (#97).
+**Balón** (`playreveal/tracking/ball_interpolation.py`)
+- No pasa por el tracker (`MultiObjectTracker` descarta las detecciones `BALL`): por frame se une a sus tracks la de mayor confianza con `track_id = -1` (`TrackFrame.with_ball`), un único registro `BALL` por fotograma (#97).
 - `interpolate_ball_positions`: **solo con calibración** (sin homografía todas las posiciones son (0, 0) y la comprobación de velocidad no significa nada). Interpolación lineal de la posición en pista **y de la caja** entre detecciones si el hueco es ≤ `ball_interp_max_gap_s` (2,4 s) y la velocidad implícita ≤ `ball_interp_max_speed_ms` (20 m/s). Los registros llevan `interpolated = true`: no cuentan en la visibilidad del balón ni en las predicciones del banco (#104).
 - El modelo de balón anterior (`basketball_ball.pt`, YOLOv8n, 50 épocas, mAP50 = 0,993, visibilidad 89,7 %) no está en esta máquina; su mAP sugiere fuga entre train y val.
 

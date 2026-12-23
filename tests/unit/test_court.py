@@ -48,6 +48,18 @@ class TestCourtHomographyEstimator:
         assert court.y_m == pytest.approx(pt.court.y_m, abs=0.5)
 
 
+class TestInsideTheCourt:
+    @pytest.mark.parametrize(("x", "y", "margin", "inside"), [
+        (0.0, 0.0, 0.0, True), (28.0, 15.0, 0.0, True), (14.0, 7.5, 0.0, True),  # the lines are part of the court
+        (-0.01, 7.0, 0.0, False), (28.01, 7.0, 0.0, False), (14.0, -0.01, 0.0, False), (14.0, 15.01, 0.0, False),
+        (-2.0, 17.0, 2.0, True), (30.1, 7.0, 2.0, False),  # two metres around it
+    ])
+    def test_a_point_is_inside_up_to_the_lines_or_a_margin_around_them(
+        self, x: float, y: float, margin: float, inside: bool
+    ) -> None:
+        assert CourtPoint(x_m=x, y_m=y).is_in_court(margin) is inside
+
+
 class TestWellSpread:
     def test_repeated_points_on_a_line_are_not_spread(self) -> None:
         line = np.array([[0.0, y] for y in (0.0, 0.9, 5.05, 9.95)] * 50)

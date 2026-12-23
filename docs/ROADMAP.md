@@ -27,8 +27,8 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | Fichero | Líneas | Problema |
 |---|---|---|
 | `tests/unit/test_calibration_regression.py` | 2.271 | regresiones de toda la API en un fichero; partir por área |
-| `playreveal/api/routers/teams.py` | 459 | extracción en segundo plano, clustering y asignación en el router |
-| `playreveal/pipeline/phase1.py` | 384 | orquestador con lógica del balón y bucle por frame; se rehace en etapas (fase 2) |
+| `playreveal/config.py` | 399 | toda la configuración que no es de la pista; partir por área como `config_court.py` |
+| `playreveal/detection/detector.py` | 336 | YOLO, Roboflow y el mapa de clases en un fichero (#115) |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos

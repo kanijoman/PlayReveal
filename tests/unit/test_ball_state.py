@@ -8,7 +8,7 @@ from playreveal.config import BallContactConfig
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
-from playreveal.pipeline.phase1 import interpolate_ball_positions
+from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.models import TrackState
 
@@ -115,7 +115,7 @@ def test_flight_flag_defaults_to_false_and_is_exported() -> None:
 
 def test_pipeline_cleaning_resolves_the_ball_only_when_calibrated() -> None:
     from playreveal.config import Phase1Config
-    from playreveal.pipeline.phase1 import clean_records
+    from playreveal.tracking.cleaning import clean_records
 
     cfg = Phase1Config(min_track_frames=1)
     records = _player(range(10)) + [_ball(f, 600, 50, court=(20.0, 2.0)) for f in range(10)]

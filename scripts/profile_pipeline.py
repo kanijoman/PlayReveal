@@ -74,9 +74,9 @@ def _run_pipeline(clip: BenchClip, args: argparse.Namespace, tmp: Path) -> float
     from playreveal.pipeline.phase1 import Phase1Pipeline
 
     cfg: Phase1Config = get_config().model_copy(update={
-        "target_fps": clip.fps, "model_path": args.model, "device": args.device, "output_dir": tmp / clip.id})
+        "target_fps": clip.fps, "model_path": args.model, "device": args.device})
     start = time.perf_counter()
-    result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file)
+    result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file, output_dir=tmp / clip.id)
     if not result.success:
         raise SystemExit(f"FALLO {clip.id}: {'; '.join(result.errors) or 'pipeline failed'}")
     return time.perf_counter() - start

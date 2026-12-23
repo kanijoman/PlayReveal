@@ -95,7 +95,7 @@ def test_output_keeps_the_input_order() -> None:
 
 def test_pipeline_cleaning_drops_people_out_of_play_only_when_calibrated() -> None:
     from playreveal.config import Phase1Config
-    from playreveal.pipeline.phase1 import clean_records
+    from playreveal.tracking.cleaning import clean_records
 
     cfg = Phase1Config(min_track_frames=1)
     records = _track(1, [10.0] * 30) + _track(2, [-8.0] * 30)
@@ -124,7 +124,7 @@ def test_the_window_is_measured_in_frames_not_in_records() -> None:
 
 def test_proximity_pairs_of_dropped_people_are_dropped_too() -> None:
     from playreveal.export.models import ProximityRecord
-    from playreveal.pipeline.phase1 import clean_proximity
+    from playreveal.tracking.cleaning import clean_proximity
 
     kept = filter_in_play(_track(1, [10.0] * 5) + _track(2, [-8.0] * 5) + _track(4, [11.0] * 5), fps=FPS, config=CFG)
 

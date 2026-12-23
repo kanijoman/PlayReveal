@@ -15,14 +15,8 @@ from collections.abc import Sequence
 import numpy as np
 
 from playreveal.config import PlayFilterConfig
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
-
-
-def _on_court(rec: EnrichedTrackRecord, margin: float) -> bool:
-    return (-margin <= rec.court_pos.x_m <= COURT_LENGTH_M + margin
-            and -margin <= rec.court_pos.y_m <= COURT_WIDTH_M + margin)
 
 
 def _window_share(frames: np.ndarray, flags: np.ndarray, size: int) -> np.ndarray:
@@ -65,7 +59,7 @@ def filter_in_play(
     for indices in by_track.values():
         indices.sort(key=lambda i: records[i].frame_idx)
         frames = np.array([records[i].frame_idx for i in indices], dtype=float)
-        flags = np.array([_on_court(records[i], cfg.margin_m) for i in indices], dtype=float)
+        flags = np.array([records[i].court_pos.is_in_court(cfg.margin_m) for i in indices], dtype=float)
         mask = _in_play_mask(_window_share(frames, flags, size), cfg.enter_fraction, cfg.exit_fraction)
         dropped.update(i for i, keep in zip(indices, mask, strict=True) if not keep)
     return [rec for i, rec in enumerate(records) if i not in dropped]

@@ -6,7 +6,9 @@ import enum
 
 from pydantic import BaseModel
 
-from playreveal.detection.models import BoundingBox, DetectionClass
+from playreveal.detection.models import BoundingBox, Detection, DetectionClass
+
+BALL_TRACK_ID = -1  # of the ball, which is detected frame by frame and not tracked
 
 
 class TrackState(enum.StrEnum):
@@ -49,3 +51,12 @@ class TrackFrame(BaseModel):
 
     def confirmed_players(self) -> list[TrackSnapshot]:
         return [s for s in self.players() if s.state == TrackState.CONFIRMED]
+
+    def with_ball(self, ball: Detection | None) -> TrackFrame:
+        """The frame plus the ball detected in it: the tracker ignores it (one tiny thing, seen in isolated frames)."""
+        if ball is None:
+            return self
+        seen = TrackSnapshot(track_id=BALL_TRACK_ID, detection_class=DetectionClass.BALL, state=TrackState.CONFIRMED,
+                             bbox=ball.bbox, confidence=ball.confidence,
+                             frame_idx=self.frame_idx, timestamp_ms=self.timestamp_ms)
+        return self.model_copy(update={"snapshots": [*self.snapshots, seen]})

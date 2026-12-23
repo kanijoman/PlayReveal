@@ -13,7 +13,8 @@ from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.pipeline_adapter import timeline_to_prediction
 from playreveal.export.models import GameTimeline
 from playreveal.metrics.quality import VideoQualityAnalyzer
-from playreveal.pipeline.phase1 import clean_records, interpolate_ball_positions
+from playreveal.tracking.ball_interpolation import interpolate_ball_positions
+from playreveal.tracking.cleaning import clean_records
 from tests.unit.test_ball_state import _ball, _player
 
 pytestmark = pytest.mark.unit

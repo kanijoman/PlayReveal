@@ -8,11 +8,14 @@ from playreveal.config import Phase1Config
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
 from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
 
+AnyDetector = PlayerDetector | RoboflowPlayerDetector | RfDetrPlayerDetector
 
-def build_detector(cfg: Phase1Config) -> PlayerDetector | RoboflowPlayerDetector | RfDetrPlayerDetector:
+
+def build_detector(cfg: Phase1Config, *, with_ball: bool = True) -> AnyDetector:
     """Hosted Roboflow when ``roboflow_model_id`` is set, else the local ``detector_backend``.
 
-    Nothing is loaded here: the caller runs ``load()`` to fail fast on unusable weights.
+    Nothing is loaded here: the caller runs ``load()`` to fail fast on unusable weights. Without
+    *with_ball* the second model that looks for it, if there is one, is left out.
     """
     if cfg.roboflow_model_id:
         api_key = os.getenv("ROBOFLOW_API_KEY", "")
@@ -30,6 +33,6 @@ def build_detector(cfg: Phase1Config) -> PlayerDetector | RoboflowPlayerDetector
         model_path=cfg.model_path,
         confidence_threshold=cfg.confidence_threshold,
         device=cfg.device,
-        ball_model_path=cfg.ball_model_path,
+        ball_model_path=cfg.ball_model_path if with_ball else None,
         imgsz=cfg.detector_imgsz,
     )
