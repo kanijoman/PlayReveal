@@ -41,13 +41,7 @@ def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> Came
     far apart to suppose how it got from one to the next, are left out.
     """
     cuts: list[int] = []
-    samples = _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts)
-    placed: dict[int, CameraViews] = {}
-    near = None
-    for number, features in _features_ahead(camera, samples):
-        near = camera.locate(features, near)
-        if near is not None:
-            placed[number] = near
+    placed = _placed(camera, _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts))
     gap = max(1, int(camera.cfg.sample_max_gap_s * fps))
     shots = [_between([n for n in placed if start <= n < end], placed, gap)
              for start, end in pairwise([0, *cuts, max(placed, default=0) + 1])]
@@ -55,6 +49,17 @@ def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> Came
     if not known:
         return CameraPath(np.empty(0, dtype=int), camera.views.take([]), tuple(cuts))
     return CameraPath(np.concatenate([frames for frames, _ in known]), _joined([views for _, views in known]), tuple(cuts))
+
+
+def _placed(camera: MatchCamera, samples: Iterator[tuple[int, np.ndarray]]) -> dict[int, CameraViews]:
+    """The camera in the samples that show the hall, looked for around where it was in the one before."""
+    placed: dict[int, CameraViews] = {}
+    near = None
+    for number, features in _features_ahead(camera, samples):
+        near = camera.locate(features, near)
+        if near is not None:
+            placed[number] = near
+    return placed
 
 
 def _samples(
