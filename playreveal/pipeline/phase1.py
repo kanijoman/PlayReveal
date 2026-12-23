@@ -7,6 +7,7 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
+from collections import deque
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +16,7 @@ import numpy as np
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
-from playreveal.court.coordinates import CourtCoordinateTransformer, VideoCourt
+from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import HomographyMatrix
 from playreveal.detection.factory import AnyDetector, build_detector
@@ -23,8 +24,9 @@ from playreveal.detection.failures import FailureTally
 from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.ingestion.video_reader import VideoReader
+from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
+from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.signals.enrichment import enrich_video
@@ -87,7 +89,10 @@ class Phase1Pipeline:
         progress_cb: ProgressCallback | None = None,
         output_dir: Path | None = None,
     ) -> Phase1Result:
-        """Analyse a video. The results go to *output_dir*; by default, to a folder of its own named like the video."""
+        """Analyse a video. The results go to *output_dir*; by default, to a folder of its own named like the video.
+
+        *homography_matrix* is a calibration made by hand, for when the court is not found in the video.
+        """
         errors: list[str] = []
         try:
             return self._execute(
@@ -104,23 +109,25 @@ class Phase1Pipeline:
         _cb: ProgressCallback, errors: list[str],
     ) -> Phase1Result:
         cfg = self._config
+        _cb(0.0, AnalysisStep.LOADING_VIDEO)
         reader = VideoReader(video_path, target_fps=cfg.target_fps)
         detector = build_detector(cfg)
         detector.load()  # fail fast on missing weights, before reading any frame
-        transformer = self._load_transformer(cfg, homography_matrix=homography_matrix)
-        if transformer is None:
-            errors.append("No homography available — skipping court coordinate transform")
 
-        _cb(5.0, AnalysisStep.LOADING_VIDEO)
-        seen = list(self._watch(reader, detector, _cb))
+        _cb(2.0, AnalysisStep.CALIBRATING)
+        found = find_match_court(
+            reader, cfg, self._load_transformer(cfg, homography_matrix=homography_matrix), errors,
+            progress_cb=lambda done, total: _cb(2.0 + 4.0 * done / total, AnalysisStep.CALIBRATING))
+        seen: deque[TrackFrame] = deque()
+        court = found.watch(self._watch(reader, detector, seen, _cb), reader, cfg)
         _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
         _cb(82.0, AnalysisStep.SIGNALS)
-        court = VideoCourt({} if transformer is None else dict.fromkeys(range(len(seen)), transformer))
+        turned = (seen.popleft() for _ in range(len(seen)))  # let go one by one: those of a match take gigabytes
         records, proximity = enrich_video(
-            seen, court, SignalDerivator.from_config(cfg, fps=reader.effective_fps), cfg.proximity_max_distance_m)
+            turned, court, SignalDerivator.from_config(cfg, fps=reader.effective_fps), cfg.proximity_max_distance_m)
         records = clean_records(records, fps=reader.effective_fps, cfg=cfg, stretches=court.stretches)
         timeline = GameTimeline(
             video_path=str(video_path),
@@ -130,10 +137,13 @@ class Phase1Pipeline:
             records=records,
             proximity_records=clean_proximity(proximity, records),
         )
-        return self._finish(timeline, TrackExporter(output_dir=output_dir), _cb, errors)
+        verdict = found.verdict(court, timeline.total_frames)
+        return self._finish(timeline, verdict, TrackExporter(output_dir=output_dir), _cb, errors)
 
-    def _watch(self, reader: VideoReader, detector: AnyDetector, _cb: ProgressCallback) -> Iterator[TrackFrame]:
-        """Everyone seen in every frame, and who is the same person as in the one before."""
+    def _watch(
+        self, reader: VideoReader, detector: AnyDetector, seen: deque[TrackFrame], _cb: ProgressCallback
+    ) -> Iterator[VideoFrame]:
+        """The frames of the video, each once everyone in it has been found, followed and added to *seen*."""
         cfg = self._config
         # Frame indices count the resampled stream: every fps-dependent consumer
         # must use the effective fps and frame count, never the source ones.
@@ -146,20 +156,22 @@ class Phase1Pipeline:
         ))
         for frame in reader.frames():
             batch = detector.detect(preprocessor.process(frame))
-            yield tracker.update(batch).with_ball(batch.ball())
+            seen.append(tracker.update(batch).with_ball(batch.ball()))
             if total_frames > 0:
-                _cb(5.0 + 75.0 * frame.index / total_frames, AnalysisStep.DETECTING)
+                _cb(10.0 + 70.0 * frame.index / total_frames, AnalysisStep.DETECTING)
+            yield frame
 
     def _finish(
-        self, timeline: GameTimeline, exporter: TrackExporter, _cb: ProgressCallback, errors: list[str]
+        self, timeline: GameTimeline, calibration: dict[str, object], exporter: TrackExporter, _cb: ProgressCallback,
+        errors: list[str],
     ) -> Phase1Result:
-        """Write the timeline and judge it."""
+        """Write the timeline and judge it; *calibration* is what the report has to say of it."""
         _cb(88.0, AnalysisStep.EXPORTING)
         timeline_path = exporter.export_json(timeline)
         exporter.export_csv(timeline)
 
         _cb(95.0, AnalysisStep.QUALITY)
-        report = VideoQualityAnalyzer().analyze(timeline, self._config)
+        report = VideoQualityAnalyzer().analyze(timeline, self._config).model_copy(update=calibration)
         logger.info("Phase1 complete: %s", report.summary())
         _note_low_quality(report, self._config, errors)
 

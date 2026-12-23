@@ -17,10 +17,13 @@ from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation
 
 from playreveal.camera.calibration import MatchCamera
-from playreveal.camera.model import CameraViews
+from playreveal.camera.model import CameraViews, to_floor
 from playreveal.config import CourtTrackingConfig
+from playreveal.court.coordinates import VideoCourt
 from playreveal.court.matching import FrameFeatures
+from playreveal.court.models import CourtPoint
 from playreveal.court.propagation import is_shot_cut
+from playreveal.tracking.models import TrackSnapshot
 
 _THREADS, _AHEAD = 8, 16  # frames whose features are extracted at once: they do not depend on each other
 
@@ -32,6 +35,29 @@ class CameraPath:
     frames: np.ndarray  # m, their numbers from 0, in order
     views: CameraViews  # one per frame
     cuts: tuple[int, ...]  # first frame of every shot after the first
+
+    def court(self, frame_size: tuple[int, int]) -> VideoCourt:
+        """The court in those frames, for what is seen in a video of *frame_size* (width and height, px)."""
+        zoom = np.array(self.views.size) / frame_size
+        return VideoCourt({number: SeenCourt(self.views, row, zoom) for row, number in enumerate(self.frames.tolist())},
+                          frozenset(self.cuts))
+
+
+@dataclass(frozen=True)
+class SeenCourt:
+    """The court as the camera sees it in one frame (a `court.coordinates.FrameCourt`)."""
+
+    views: CameraViews
+    row: int  # of the frame among them
+    zoom: np.ndarray  # from the pixels of the video to those of the views, along each side
+
+    def tracks_to_court(self, snapshots: Sequence[TrackSnapshot]) -> dict[int, CourtPoint]:
+        """Where each one stands, by track id; those seen above the horizon are left out."""
+        if not snapshots:
+            return {}
+        feet = np.array([s.bbox.foot_point() for s in snapshots]) * self.zoom
+        places = to_floor(self.views.take([self.row]), feet).tolist()
+        return {s.track_id: CourtPoint(x_m=x, y_m=y) for s, (x, y) in zip(snapshots, places, strict=True) if x == x}
 
 
 def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> CameraPath:

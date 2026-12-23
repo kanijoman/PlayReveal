@@ -151,4 +151,4 @@ class TestAuto:
         assert self._script(monkeypatch, lines=False).main(_args(bench, manifest, tmp_path / "out", "--auto")) == 0
         assert load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=100).homographies == {}
         out = capsys.readouterr().out
-        assert "sin pista: no court line is seen" in out and "sin cubrir [10, 48, 91]" in out
+        assert "sin pista: no se ve ninguna línea" in out and "sin cubrir [10, 48, 91]" in out

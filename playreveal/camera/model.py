@@ -3,9 +3,9 @@
 World axes are the court's in metres (as in `court.models.CourtPoint`) with z up. The camera's own are x
 right, y down and z forward, so it sees the point X at ``y = R (X - C)``. One radial term, the same for the
 whole match, stands for the lens. The rest of the package measures pixels from the centre of the picture;
-only `project` and `image_to_court` speak of the picture's own, from its top left corner. Either way they
-are lengths, the first pixel spans 0 to 1, so that they scale with the picture: OpenCV, which numbers the
-pixels, says 0 for the middle of the first one (`PIXEL_MIDDLE` less).
+only `project`, `to_floor` and `image_to_court` speak of the picture's own, from its top left corner. Either
+way they are lengths, the first pixel spans 0 to 1, so that they scale with the picture: OpenCV, which numbers
+the pixels, says 0 for the middle of the first one (`PIXEL_MIDDLE` less).
 """
 
 from __future__ import annotations
@@ -119,6 +119,17 @@ def project(views: CameraViews, points: np.ndarray) -> tuple[np.ndarray, np.ndar
     straight = seen[..., :2] / depth * views.focals[:, None, None]
     in_front &= (straight**2).sum(axis=-1) < (_LENS_REACH * width) ** 2
     return bend(straight, views.lens, width) + np.array(views.size) / 2, in_front
+
+
+def to_floor(view: CameraViews, pixels: np.ndarray) -> np.ndarray:
+    """Where on the floor (p x 2, court metres) the only view of *view* sees each of the p pixels.
+
+    The inverse of `project` for what is on the floor. NaN from the horizon up, where there is none.
+    """
+    straight = unbend(pixels - np.array(view.size) / 2, view.lens, view.size[0])
+    rays = np.column_stack([straight / view.focals[0], np.ones(len(pixels))]) @ view.rotations[0]
+    drop = np.where(rays[:, 2] < 0, rays[:, 2], np.nan)
+    return np.asarray(view.position[:2] - view.position[2] * rays[:, :2] / drop[:, None])
 
 
 def image_to_court(views: CameraViews) -> np.ndarray:

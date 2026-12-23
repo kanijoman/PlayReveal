@@ -49,3 +49,30 @@ Buena parte de los 0,44 m del issue no venía de la cámara. Los clips son captu
 La velocidad falsa es la que ese error daría a todos los jugadores a la vez, medida en 0,2 s. Con el código del repo, los nueve tramos quedan en 0,57 cm de media y 2,9 cm de p99. Colocar el doble de fotogramas añade algo menos de 2 minutos a un partido de 40.
 
 **Probado y descartado**: colocar más fotogramas solo donde la cámara cambia de ritmo (con el mismo número de fotogramas no mejora al paso fijo), otras curvas de interpolación (igual, dentro de 0,1 cm) y repartir el giro según lo que se desplaza la imagen, medido por correlación de fase (mejora los clips con repeticiones, pero en el partido casi dobla el p99).
+
+## El análisis de un clip, con la pista encontrada solo (#20)
+`Phase1Pipeline` con RF-DETR Small, sin puntos manuales, tres clips a la vez en la GPU.
+
+### Las posiciones son las medidas en el banco
+| Clip | Fotogramas con pista | Encaje | Distancia a la homografía medida arriba: media / máx. |
+|---|---|---|---|
+| `mollet-sese-1` | 100 % | 0,74 | 0,03 / 0,14 cm |
+| `coruna-valencia-1` | 100 % | 0,52 | 0,09 / 0,34 cm |
+| `limahorta-domusa-1` | 0 % | — | sin posiciones, con aviso |
+
+La diferencia es la lente: el análisis proyecta con la cámara exacta, y el banco puntúa la homografía que la absorbe. Nadie queda por encima del horizonte en 6 clips (3.174 detecciones miradas).
+
+### Saber dónde está la pista mejora también el seguimiento
+Con la pista conocida, el análisis quita a quien pasa el rato fuera de ella: banquillo, mesa y público (`play_filter.py`). Los tres clips con las personas anotadas, analizados una vez y puntuados con y sin la pista:
+
+| Clip | HOTA | DetA | IDF1 | MOTA | Cambios de identidad |
+|---|---|---|---|---|---|
+| `bfl-zamora-1` | 0,428 → 0,441 | 0,442 → 0,470 | 0,495 → 0,515 | 0,403 → 0,480 | 51 → 51 |
+| `zamora-domusa-1` | 0,448 → 0,470 | 0,646 → 0,712 | 0,471 → 0,498 | 0,711 → 0,820 | 73 → 65 |
+| `domusa-caceres-1` | 0,443 → 0,471 | 0,526 → 0,593 | 0,514 → 0,553 | 0,557 → 0,703 | 67 → 65 |
+| **Media** | **0,440 → 0,461** | 0,538 → 0,592 | 0,493 → 0,522 | **0,557 → 0,668** | 191 → 181 |
+
+La columna de la izquierda es la de RF-DETR Small en la [comparativa del 21/12](2026-12-21_comparativa-deteccion-seguimiento.md). El balón no cambia. La identidad (AssA) tampoco: es lo siguiente por mejorar.
+
+### Las velocidades todavía no son de fiar (#194)
+Las posiciones son buenas, pero la velocidad se mide de un fotograma al siguiente y manda el temblor de la caja: entre el 4 y el 5 % pasan de 9 m/s, y la distancia recorrida sale un 50-70 % de más.

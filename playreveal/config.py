@@ -174,6 +174,8 @@ class Phase1Config(BaseModel):
     quality_max_lost_ratio: float = Field(0.5, ge=0.0, le=1.0)
 
     # --- Court calibration ---
+    # The camera of the match is looked for in its own video, and goes before the points marked by hand (#20).
+    auto_calibration: bool = True
     homography_points_path: Path | None = None
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
@@ -384,9 +386,10 @@ def get_config() -> Phase1Config:
                            ("rfdetr_size", "PLAYREVEAL_RFDETR_SIZE")):
             if value := os.getenv(env):
                 kwargs[field] = value
-        drop = os.getenv("PLAYREVEAL_DROP_OUT_OF_PLAY")
-        if drop:
-            kwargs["drop_out_of_play"] = drop.strip().lower() in ("1", "true", "yes")
+        for field, env in (("drop_out_of_play", "PLAYREVEAL_DROP_OUT_OF_PLAY"),
+                           ("auto_calibration", "PLAYREVEAL_AUTO_CALIBRATION")):
+            if value := os.getenv(env):
+                kwargs[field] = value.strip().lower() in ("1", "true", "yes")
         kwargs.update(_section_overrides())
         _default_config = Phase1Config(**kwargs)
     return _default_config

@@ -68,7 +68,7 @@ class TestPhase1PipelineEndToEnd:
     def test_pipeline_handles_missing_homography_gracefully(
         self, sample_config, tmp_path
     ) -> None:
-        """Without homography_points_path, pipeline still succeeds (court coords = 0,0)."""
+        """Without homography_points_path, pipeline still succeeds (no court positions)."""
         assert sample_config.homography_points_path is None  # default fixture has none
 
         video_path = _make_video_file(tmp_path)
@@ -84,7 +84,7 @@ class TestPhase1PipelineEndToEnd:
 
         assert result.success is True
         # Missing homography should be recorded as a warning, not an error that breaks things
-        assert any("homography" in e.lower() for e in result.errors)
+        assert any("calibración" in e.lower() for e in result.errors)
 
     def test_pipeline_returns_failure_on_missing_video(self, sample_config) -> None:
         """A missing video file should return success=False with an error recorded."""

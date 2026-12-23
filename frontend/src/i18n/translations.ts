@@ -237,6 +237,7 @@ const es = {
   analysisSteps: {
     starting: 'Iniciando el análisis',
     loading_video: 'Cargando vídeo',
+    calibrating: 'Buscando la pista',
     detecting: 'Detectando y rastreando',
     signals: 'Calculando señales',
     exporting: 'Exportando resultados',
@@ -475,6 +476,7 @@ const en: typeof es = {
   analysisSteps: {
     starting: 'Starting the analysis',
     loading_video: 'Loading video',
+    calibrating: 'Finding the court',
     detecting: 'Detecting and tracking',
     signals: 'Computing signals',
     exporting: 'Exporting results',

@@ -17,7 +17,8 @@ from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
 from playreveal.pipeline.steps import AnalysisStep
 
-if TYPE_CHECKING:  # heavy import, only for the annotation
+if TYPE_CHECKING:  # heavy imports, only for the annotations
+    from playreveal.metrics.quality import QualityReport
     from playreveal.pipeline.phase1 import Phase1Result
 
 logger = logging.getLogger(__name__)
@@ -41,13 +42,14 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
     from playreveal.db.session import SessionLocal
     from playreveal.pipeline.phase1 import Phase1Pipeline
 
-    # Throttle DB writes: only commit when pct changes by ≥ 5 points
-    _last_committed_pct: list[float] = [-1.0]
+    # Throttle DB writes: only commit another step, or when pct changes by ≥ 5 points
+    last_committed: tuple[float, str] = (0.0, "")
 
     def _progress_cb(pct: float, step: str) -> None:
-        if pct - _last_committed_pct[0] < 5.0 and pct < 100.0:
+        nonlocal last_committed
+        if step == last_committed[1] and pct - last_committed[0] < 5.0:
             return
-        _last_committed_pct[0] = pct
+        last_committed = (pct, step)
         with SessionLocal() as _s:
             _g = _s.get(GameSession, game_id)
             if _g is not None:
@@ -101,12 +103,13 @@ def _mark_failed(session: Session, game_id: str, exc: Exception) -> None:
         session.commit()
 
 
-def _calibration_verdict(game: GameSession) -> bool | None:
-    """Whether the homography the analysis used was validated; None when it had none."""
-    cps = game.control_point_set
-    if cps is None or not cps.homography_matrix_json:
-        return None
-    return cps.validated
+def _with_verdict(report: QualityReport, game: GameSession) -> QualityReport:
+    """The report, which only knows if the calibration is verified when it does not come from the points of the game."""
+    from playreveal.metrics.quality import CalibrationSource
+
+    if report.calibration_source != CalibrationSource.MANUAL or game.control_point_set is None:
+        return report
+    return report.model_copy(update={"calibration_validated": game.control_point_set.validated})
 
 
 def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg: Phase1Config) -> None:
@@ -115,8 +118,7 @@ def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg
         game.status = GameStatus.DONE
         game.timeline_path = str(result.timeline_path)
         if result.quality_report is not None:
-            report = result.quality_report.model_copy(
-                update={"calibration_validated": _calibration_verdict(game)})
+            report = _with_verdict(result.quality_report, game)
             qr_path = cfg.game_dir(game.id) / "quality_report.json"
             qr_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
             game.quality_report_path = str(qr_path)

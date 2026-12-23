@@ -192,6 +192,7 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
         color_sample_frames=10,
         target_fps=5.0,
         min_track_frames=1,  # synthetic tests produce very short tracks
+        auto_calibration=False,  # there is no court to find in their videos, nor weights to look for it
     )
     set_config(cfg)
     return cfg

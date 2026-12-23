@@ -5,7 +5,7 @@ Análisis de vídeo de baloncesto: a partir de un partido (fichero o URL) obtien
 Forma parte de la suite **BasketLab**: para los partidos de FEB y FBCYL usa el jugada a jugada, la plantilla y el mapa de tiros oficiales que ya recoge BasketLab, y le devuelve un paquete de datos de vídeo.
 
 ## Estado
-En desarrollo. Hoy procesa vídeo de cámara fija (detección, seguimiento, calibración manual de la pista, equipos por color e informe de calidad). La prioridad actual es el vídeo de emisión (tipo FEB TV). Hoja de ruta: [docs/ROADMAP.md](docs/ROADMAP.md).
+En desarrollo. Hoy procesa vídeo de emisión (tipo FEB TV) y de cámara fija: detección, seguimiento, pista encontrada sola en el vídeo, equipos por color e informe de calidad. Todavía no sabe quién es cada jugador. Hoja de ruta: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Puesta en marcha
 Requisitos: Python 3.11, Node 20+, GPU NVIDIA recomendada.

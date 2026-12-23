@@ -87,7 +87,7 @@ class TestCalibrateCamera:
     def test_a_camera_that_stands_where_none_can_is_not_believed(self) -> None:
         truth = panning_camera(12)
         strict = _CFG.model_copy(update={"camera_ranges_m": ((3.0, 25.0), (-28.0, -12.0), (2.5, 14.0))})
-        with pytest.raises(CourtNotFoundError, match="where no camera stands"):
+        with pytest.raises(CourtNotFoundError, match="donde no puede haber ninguna"):
             calibrate_camera(features_of(truth, _HALL), line_labels(truth), SIZE, None, strict, _TRACK)
 
 

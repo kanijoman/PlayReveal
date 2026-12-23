@@ -36,7 +36,7 @@ MIN_KEYFRAMES = 2
 
 
 class CourtNotFoundError(ValueError):
-    """The court cannot be placed in this video; the message says why."""
+    """The court cannot be placed in this video; the message, which the user reads, says why."""
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,7 @@ def calibrate_match(
     Raises CourtNotFoundError like `calibrate_camera`, which says what the lines are.
     """
     if not grays:
-        raise CourtNotFoundError("there are no keyframes to calibrate with")
+        raise CourtNotFoundError("no hay fotogramas con los que calibrar")
     hidden, (height, width) = static_overlay_mask(grays, track), grays[0].shape
     with ThreadPoolExecutor(_THREADS) as pool:
         features = list(pool.map(lambda grey: extract_features(grey, track, hidden), grays))
@@ -125,12 +125,12 @@ def calibrate_camera(
     motions = _links_between(features, track)
     found = map_keyframes(motions, len(features), size, cfg)
     if len(found.members) < MIN_KEYFRAMES:
-        raise CourtNotFoundError("the keyframes have nothing in common: no camera to calibrate")
+        raise CourtNotFoundError("los fotogramas clave no tienen nada en común")
     members = found.members
     maps = line_maps([labels[i] for i in members], size, hidden)
     camera = find_court(found, maps, [labels[i] for i in members], cfg)
     if camera is None:
-        raise CourtNotFoundError("no court line is seen in the keyframes")
+        raise CourtNotFoundError("no se ve ninguna línea de la pista")
     row = {keyframe: i for i, keyframe in enumerate(members)}
     camera = _adjusted(camera, {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}, maps, cfg)
     score = line_share(maps, camera, cfg)
@@ -171,7 +171,7 @@ class _UsualLens:
 def _check(camera: CameraViews, score: float, cfg: CameraConfig) -> None:
     low, high = np.array(cfg.camera_ranges_m).T
     if score < cfg.min_score:
-        raise CourtNotFoundError(f"only {score:.0%} of the court lines are where they should be: the court is not found")
+        raise CourtNotFoundError(f"solo el {score:.0%} de las líneas de la pista queda en su sitio")
     if not ((camera.position >= low) & (camera.position <= high)).all():
         place = ", ".join(f"{v:.1f}" for v in camera.position)
-        raise CourtNotFoundError(f"the court would be seen from ({place}) m, where no camera stands")
+        raise CourtNotFoundError(f"la cámara estaría en ({place}) m, donde no puede haber ninguna")

@@ -5,6 +5,7 @@ Stateless — all computation derives from the GameTimeline data structure.
 
 from __future__ import annotations
 
+import enum
 from collections import Counter
 from collections.abc import Iterable
 
@@ -13,6 +14,13 @@ from pydantic import BaseModel
 from playreveal.config import Phase1Config
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord, GameTimeline
+
+
+class CalibrationSource(enum.StrEnum):
+    """Where the court positions of an analysis come from."""
+
+    AUTOMATIC = "automatic"  # the camera of the match, found in its video and followed in every frame
+    MANUAL = "manual"  # points marked by hand on one frame: they hold while the camera is still
 
 
 class QualityReport(BaseModel):
@@ -27,9 +35,14 @@ class QualityReport(BaseModel):
     avg_track_confidence: float
     # Share of the frames inside each player track's life (first to last detection) with no detection.
     lost_track_ratio: float
-    # Whether the court homography of the analysis passed the leave-one-out check (#153). None:
-    # unknown to the pipeline (the API fills it) or no calibration. False: the positions,
-    # distances and speeds rest on a mapping that was not verified.
+    # Where the positions come from (None: there are none, or the report is from before #20), the share of
+    # the frames that have them and, if the court was found in the video, that of its lines in their place.
+    calibration_source: CalibrationSource | None = None
+    court_frames_ratio: float | None = None
+    calibration_score: float | None = None
+    # Whether that calibration is verified. One marked by hand is when it passes the leave-one-out
+    # check (#153): the API, which has the points, says so. None: unknown, or no calibration. False: the
+    # positions, distances and speeds rest on a mapping that was not verified.
     calibration_validated: bool | None = None
 
     def is_acceptable(self, config: Phase1Config) -> bool:
