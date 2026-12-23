@@ -163,11 +163,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _arenas(split: Path) -> list[Path]:
+    return sorted(p for p in split.glob("*") if p.is_dir())  # none if the split has no folder
+
+
 def main(argv: list[str] | None = None) -> int:
     make_output_safe()
     args = _parser().parse_args(argv)
-    train_pairs = pairs_of(sorted(p for p in (args.data / "train").iterdir() if p.is_dir()))
-    held_out = sorted(p for p in (args.data / "test").iterdir() if p.is_dir())
+    train_pairs = pairs_of(_arenas(args.data / "train"))
+    held_out = _arenas(args.data / "test")
     if not train_pairs or not held_out:
         print("ERROR: no training pictures or no held-out arena under", args.data)
         return 1

@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 
 from playreveal.config import CourtTrackingConfig
+from playreveal.court.overlay import static_overlay_mask
 from playreveal.court.propagation import (
     _keep_recent,
     estimate_motion,
     is_shot_cut,
     propagate,
-    static_overlay_mask,
 )
 
 _W, _H = 640, 360
@@ -162,38 +162,14 @@ class TestPropagate:
         assert all(np.array_equal(first[k], second[k]) for k in first)
 
 
-class TestStaticOverlayMask:
-    """Graphics fixed on the screen look like a motionless scene to the feature tracker (#164)."""
+class TestBurntInGraphics:
+    """Graphics fixed on the screen look like a motionless scene to the feature tracker (#164; the mask, in test_court_overlay)."""
 
     _SLOW = 0.3  # px per frame: under the RANSAC threshold, so the graphics pass as inliers of the court motion
 
     def _clip(self, n: int = 24, *, speed: float = 1.0) -> list[np.ndarray]:
         canvas = _canvas(12, grain=0.0)  # flat patches: the graphics are what the tracker sees most of
         return [_broadcast_graphics(_frame(canvas, t, players=2, speed=speed)) for t in range(n)]
-
-    def test_the_graphics_are_masked_and_the_court_is_not(self) -> None:
-        mask = static_overlay_mask(self._clip(), _CFG)
-        assert mask is not None and mask.shape == (_H, _W) and mask.dtype == bool
-        assert mask[305:345, 20:620].mean() > 0.95  # the score bar
-        assert mask[20:40, 25:95].mean() > 0.95  # the logo
-        assert mask[60:290].mean() < 0.35  # the court area (flat patches of the synthetic canvas count as still)
-
-    @pytest.mark.parametrize("name", ["fixed camera", "too few frames"])
-    def test_without_a_moving_camera_nothing_tells_graphics_from_court_regression(self, name: str) -> None:
-        """Every pixel of a fixed camera is static: masking them all would leave no feature to follow."""
-        canvas = _canvas(13)
-        if name == "fixed camera":
-            grays = [_broadcast_graphics(_frame(canvas, 0, players=2)) for _ in range(24)]
-        else:
-            grays = self._clip(3)
-        assert static_overlay_mask(grays, _CFG) is None
-
-    def test_the_mask_is_deterministic_and_leaves_the_frames_alone(self) -> None:
-        grays = self._clip()
-        before = [g.copy() for g in grays]
-        first, second = static_overlay_mask(grays, _CFG), static_overlay_mask(grays, _CFG)
-        assert first is not None and np.array_equal(first, second)
-        assert all(np.array_equal(a, b) for a, b in zip(grays, before, strict=True))
 
     def test_graphics_do_not_hold_back_the_motion_estimate_regression(self) -> None:
         """Symptom: on a slow pan the court registration lagged behind (up to 2 m on zamora-domusa-1).

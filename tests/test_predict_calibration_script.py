@@ -10,7 +10,10 @@ import cv2
 import numpy as np
 import pytest
 
-from playreveal.config import CourtTrackingConfig
+from playreveal.camera.model import project
+from playreveal.camera.video import keyframe_numbers
+from playreveal.config import CameraConfig, CourtTrackingConfig, Phase1Config
+from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.evaluation.annotations import ClipAnnotation, save_annotation
 from playreveal.evaluation.bench import (
     BenchManifest,
@@ -22,6 +25,8 @@ from playreveal.evaluation.bench import (
 from playreveal.evaluation.calibration_bench import grey_frames
 from playreveal.evaluation.metrics import reprojection_scores
 from playreveal.evaluation.predictions import load_prediction
+from tests.unit.camera_scene import line_labels, panning_camera, pictures_of
+from tests.unit.test_camera_video import FakeLines
 from tests.unit.test_court_propagation import _H, _W, _canvas, _frame
 from tests.unit.test_evaluation_calibration_bench import _seen
 
@@ -96,36 +101,54 @@ def test_frames_are_analysed_at_the_configured_width_and_the_scale_is_reported(t
     assert scale == 0.5 and len(grays) == _N and grays[0].shape == (_H // 2, _W // 2)
 
 
-def test_auto_mode_calibrates_without_manual_points(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """--auto (#175): the court models anchor each shot; every annotated frame is scored, none is an anchor."""
-    from tests.unit.test_court_auto_anchor import _keypoints, _maps
-    from tests.unit.test_court_propagation import _truth
+class TestAuto:
+    """--auto (#187): one camera for the whole clip, found with the line model; every annotated frame is scored."""
 
-    script = _load_script()
-    bench, manifest = _setup(tmp_path)
-    frames_seen: list[int] = []
+    _PLAY = panning_camera(200).take(range(100))  # four seconds from one basket to the other
+    _ANNOTATED = (10, 48, 91)
 
-    class FakeKeypoints:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
+    def _bench(self, tmp_path: Path) -> tuple[Path, Path]:
+        """The video of the play, with the landmarks in view of some frames."""
+        video = tmp_path / "bench" / "clips" / "c1.mp4"
+        video.parent.mkdir(parents=True)
+        writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (640, 360))
+        for grey in pictures_of(self._PLAY, 1):
+            writer.write(cv2.cvtColor(grey, cv2.COLOR_GRAY2BGR))
+        writer.release()
+        clip = register_clip(video, clips_dir=video.parent, clip_id="c1", game_id="g",
+                             kind=ClipKind.BROADCAST, source="s", rights="r")
+        save_manifest(BenchManifest(clips=[clip]), tmp_path / "manifest.json")
+        save_annotation(ClipAnnotation(clip_id="c1", keypoints=self._keypoints()),
+                        tmp_path / "bench" / "annotations" / "c1", manual=True)
+        return tmp_path / "bench", tmp_path / "manifest.json"
 
-        def predict(self, bgr: np.ndarray) -> dict[str, tuple[float, float]]:
-            frames_seen.append(len(frames_seen))
-            return _keypoints(np.array([[1, 0, 0.7], [0, 1, 0], [0, 0, 1.0]]) @ _truth(len(frames_seen) - 1))
+    def _keypoints(self) -> dict[int, dict[str, tuple[float, float]]]:
+        points = np.array([[lm.x_m, lm.y_m, 0.0] for lm in COURT_LANDMARKS])
+        pixels, _ = project(self._PLAY.take([f - 1 for f in self._ANNOTATED]), points)
+        return {f: {lm.id: (float(u), float(v)) for lm, (u, v) in zip(COURT_LANDMARKS, px, strict=True)
+                    if 0 <= u < 640 and 0 <= v < 360} for f, px in zip(self._ANNOTATED, pixels, strict=True)}
 
-    class FakeLines:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
+    def _script(self, monkeypatch: pytest.MonkeyPatch, *, lines: bool):
+        """The script with the line model replaced: it sees the lines of each keyframe, or none at all."""
+        script = _load_script()
+        cfg = Phase1Config(camera=CameraConfig(keyframe_every_s=0.32, search_cameras=10_000))
+        labels = line_labels(self._PLAY.take(keyframe_numbers(100, 25.0, cfg.camera)))
+        monkeypatch.setattr(script, "get_config", lambda: cfg)
+        monkeypatch.setattr(script, "CourtLineModel", lambda *args: FakeLines(labels if lines else [0 * x for x in labels]))
+        return script
 
-        def maps(self, bgr: np.ndarray):
-            return _maps((1 + _N) // 2 - 1)  # the reference is the middle frame; frame k is camera step k - 1
+    def test_it_calibrates_without_manual_points(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        bench, manifest = self._bench(tmp_path)
+        assert self._script(monkeypatch, lines=True).main(_args(bench, manifest, tmp_path / "out", "--auto")) == 0
+        prediction = load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=100)
+        scores = reprojection_scores(self._keypoints(), {f: np.asarray(m) for f, m in prediction.homographies.items()})
+        assert scores is not None and scores.frames_evaluated == 3 and scores.mean_m is not None and scores.mean_m < 0.15
 
-    monkeypatch.setattr(script, "CourtKeypointModel", FakeKeypoints)
-    monkeypatch.setattr(script, "CourtLineModel", FakeLines)
-    monkeypatch.setattr(script, "sample_frames", lambda shots, step: set(range(1, _N + 1)))
-    assert script.main(_args(bench, manifest, tmp_path / "out", "--auto")) == 0
-    prediction = load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=_N)
-    keypoints = {t + 1: _seen(t) for t in (0, 3, 6)}
-    scores = reprojection_scores(keypoints, {f: np.asarray(m) for f, m in prediction.homographies.items()})
-    assert scores is not None and scores.frames_evaluated == 3 and scores.mean_m is not None and scores.mean_m < 0.15
-
+    def test_a_clip_whose_court_is_not_found_says_so_and_covers_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        bench, manifest = self._bench(tmp_path)
+        assert self._script(monkeypatch, lines=False).main(_args(bench, manifest, tmp_path / "out", "--auto")) == 0
+        assert load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=100).homographies == {}
+        out = capsys.readouterr().out
+        assert "sin pista: no court line is seen" in out and "sin cubrir [10, 48, 91]" in out

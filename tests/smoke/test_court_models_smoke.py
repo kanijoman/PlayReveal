@@ -1,7 +1,7 @@
-"""Smoke test (#173): the real court models find the court in an annotated bench frame.
+"""Smoke test (#173): the real court line model sees the lines of an annotated bench frame.
 
-Needs the weights (models/court_keypoints.pt, models/court_lines.pt; docs/OPERATIONS.md) and the
-bench clip domusa-caceres-1 (data/bench, outside git).
+Needs the weights (models/court_lines.pt; docs/OPERATIONS.md) and the bench clip domusa-caceres-1
+(data/bench, outside git).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from playreveal.config import CourtModelsConfig, Phase1Config
-from playreveal.court.court_models import CourtKeypointModel, CourtLineModel
+from playreveal.court.court_models import CourtLineModel
 
 _CFG = CourtModelsConfig()
 _CLIP = "domusa-caceres-1"
@@ -21,8 +21,7 @@ _ANNOTATIONS = Path("data/bench/annotations") / _CLIP / "keypoints.json"
 
 pytestmark = [
     pytest.mark.smoke,
-    pytest.mark.skipif(not (_CFG.keypoint_weights.is_file() and _CFG.line_weights.is_file()),
-                       reason="court model weights not found"),
+    pytest.mark.skipif(not _CFG.line_weights.is_file(), reason="court model weights not found"),
     pytest.mark.skipif(not _ANNOTATIONS.is_file(), reason="bench clip annotations not found"),
 ]
 
@@ -43,17 +42,15 @@ def frame() -> tuple[np.ndarray, dict[str, tuple[float, float]]]:
     return bgr, {k: tuple(v) for k, v in truth[index].items()}
 
 
-def test_keypoint_model_finds_annotated_landmarks(frame: tuple[np.ndarray, dict[str, tuple[float, float]]]) -> None:
+def test_the_annotated_landmarks_are_on_the_lines_that_the_model_sees(
+    frame: tuple[np.ndarray, dict[str, tuple[float, float]]]
+) -> None:
+    import cv2
+
     bgr, truth = frame
-    found = CourtKeypointModel(_CFG.keypoint_weights, _CFG, Phase1Config().device).predict(bgr)
-    common = set(found) & set(truth)
-    assert len(common) >= 4
-    distances = [np.hypot(found[k][0] - truth[k][0], found[k][1] - truth[k][1]) for k in common]
-    assert np.median(distances) < 0.05 * bgr.shape[1]
-
-
-def test_line_model_sees_several_line_classes(frame: tuple[np.ndarray, dict[str, tuple[float, float]]]) -> None:
-    bgr, _ = frame
-    maps = CourtLineModel(_CFG.line_weights, _CFG, Phase1Config().device).maps(bgr)
-    classes_seen = int((maps.distance.min(axis=(1, 2)) == 0).sum())
-    assert classes_seen >= 3
+    labels = CourtLineModel(_CFG.line_weights, _CFG, Phase1Config().device).labels(bgr)
+    assert len(np.unique(labels)) - 1 >= 3  # classes of line
+    away = cv2.distanceTransform((labels == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    zoom = labels.shape[1] / bgr.shape[1]
+    distances = [away[int(v * zoom), int(u * zoom)] for u, v in truth.values()]
+    assert np.median(distances) < 0.005 * labels.shape[1]

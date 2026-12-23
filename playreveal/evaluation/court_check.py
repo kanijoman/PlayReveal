@@ -26,7 +26,7 @@ from itertools import combinations, islice
 import numpy as np
 
 from playreveal.config import CourtTrackingConfig
-from playreveal.court.auto_anchor import has_well_spread_quad
+from playreveal.court.homography import has_well_spread_quad
 from playreveal.court.landmarks import LANDMARKS_BY_ID
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography, project
 

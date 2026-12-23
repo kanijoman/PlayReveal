@@ -21,11 +21,27 @@ _MIN_MATCHES = 4  # a homography needs four correspondences
 
 @dataclass(frozen=True)
 class FrameMotion:
-    """Homography moving the pixels of the first frame onto the second, and how well it was backed."""
+    """Homography moving the pixels of the first frame onto the second, and the matches that back it."""
 
     matrix: np.ndarray
-    inliers: int
-    inlier_ratio: float
+    first: np.ndarray  # k x 2, matched points of the first frame that agree with the homography
+    second: np.ndarray  # and where the second one sees them
+    inlier_ratio: float  # share of the matches that agree
+
+    @property
+    def inliers(self) -> int:
+        return len(self.first)
+
+
+def agreed_motion(first: np.ndarray, second: np.ndarray, threshold_px: float) -> FrameMotion | None:
+    """The homography most of the matched points (k x 2 each) agree on (RANSAC), or None without one."""
+    import cv2
+
+    matrix, mask = cv2.findHomography(first, second, cv2.RANSAC, threshold_px)
+    if matrix is None or mask is None:
+        return None
+    agree = mask.ravel().astype(bool)
+    return FrameMotion(np.asarray(matrix, dtype=np.float64), first[agree], second[agree], float(agree.mean()))
 
 
 @dataclass(frozen=True)
@@ -34,6 +50,17 @@ class FrameFeatures:
 
     points: np.ndarray
     descriptors: np.ndarray
+
+
+def grey_picture(bgr: np.ndarray, cfg: CourtTrackingConfig) -> np.ndarray:
+    """A frame of the video as everything here takes it: grey, `analysis_width` wide (never enlarged)."""
+    import cv2
+
+    grey = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    scale = cfg.analysis_width / bgr.shape[1]
+    if scale >= 1:
+        return grey
+    return cv2.resize(grey, (cfg.analysis_width, round(bgr.shape[0] * scale)), interpolation=cv2.INTER_AREA)
 
 
 def extract_features(grey: np.ndarray, cfg: CourtTrackingConfig, overlay: np.ndarray | None) -> FrameFeatures:
@@ -63,15 +90,26 @@ def match_frames(first: FrameFeatures, second: FrameFeatures, cfg: CourtTracking
     norm = cv2.NORM_L2 if cfg.feature_detector == "sift" else cv2.NORM_HAMMING
     pairs = cv2.BFMatcher(norm).knnMatch(first.descriptors, second.descriptors, k=2)
     good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < cfg.match_ratio * p[1].distance]
-    if len(good) < max(_MIN_MATCHES, cfg.match_min_inliers):
+    src = first.points[[m.queryIdx for m in good]]
+    dst = second.points[[m.trainIdx for m in good]]
+    motion = _backed_motion(src, dst, cfg)
+    if motion is not None and _is_a_graphic(motion, min(len(first.points), len(second.points)), cfg):
+        moved = np.linalg.norm(dst - src, axis=1) > cfg.ransac_threshold_px
+        motion = _backed_motion(src[moved], dst[moved], cfg)
+    return motion
+
+
+def _backed_motion(src: np.ndarray, dst: np.ndarray, cfg: CourtTrackingConfig) -> FrameMotion | None:
+    """The motion that enough of the matched points agree on."""
+    if len(src) < max(_MIN_MATCHES, cfg.match_min_inliers):
         return None
-    src = np.array([first.points[m.queryIdx] for m in good], dtype=np.float32)
-    dst = np.array([second.points[m.trainIdx] for m in good], dtype=np.float32)
-    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_threshold_px)
-    if matrix is None or mask is None:
+    motion = agreed_motion(src, dst, cfg.ransac_threshold_px)
+    if motion is None or motion.inliers < cfg.match_min_inliers or motion.inlier_ratio < cfg.match_min_inlier_ratio:
         return None
-    inliers = int(mask.sum())
-    ratio = inliers / len(good)
-    if inliers < cfg.match_min_inliers or ratio < cfg.match_min_inlier_ratio:
-        return None
-    return FrameMotion(matrix=np.asarray(matrix, dtype=np.float64), inliers=inliers, inlier_ratio=ratio)
+    return motion
+
+
+def _is_a_graphic(motion: FrameMotion, features: int, cfg: CourtTrackingConfig) -> bool:
+    """True when nothing moves, but only a few points of the picture say so: the score or a logo, not the hall."""
+    moved_px = np.median(np.linalg.norm(motion.second - motion.first, axis=1))
+    return bool(moved_px < cfg.still_max_px and motion.inliers < cfg.still_min_share * features)

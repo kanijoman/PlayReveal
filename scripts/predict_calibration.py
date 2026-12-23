@@ -5,8 +5,8 @@
 Each annotated clip is calibrated from its own court landmarks: a frame with four or more is an
 anchor (its homography is fitted from them, as the manual flow does) and the court is carried from
 it with image features until a shot cut or a motion that cannot be trusted. Anchors are not scored.
-With --auto (#175) no manual point is used: each shot is anchored from the court keypoint model
-(pooled over the shot) and fitted to the court lines of its middle frame; every annotated frame is
+With --auto (#187) no manual point is used: the camera of the clip is calibrated once, from the court
+lines that the model sees in its keyframes, and followed through the rest; every annotated frame is
 scored. Then: scripts/evaluate.py --predictions <out> --label ... (reprojection error in metres).
 """
 
@@ -21,16 +21,15 @@ from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from playreveal.camera.calibration import CourtNotFoundError  # noqa: E402
+from playreveal.camera.video import calibrate_video  # noqa: E402
 from playreveal.config import Phase1Config, get_config  # noqa: E402
-from playreveal.court.auto_anchor import Shot, sample_frames  # noqa: E402
-from playreveal.court.court_models import CourtKeypointModel, CourtLineModel  # noqa: E402
-from playreveal.court.line_fit import LineMaps  # noqa: E402
+from playreveal.court.court_models import CourtLineModel  # noqa: E402
 from playreveal.evaluation.annotations import load_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.calibration_bench import (  # noqa: E402
     ClipCalibration,
     Keypoints,
-    auto_shots,
     frame_errors,
     grey_frames,
     predict_clip,
@@ -52,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every annotated clip)")
     parser.add_argument("--auto", action="store_true",
-                        help="anchor each shot with the court models instead of the annotated points (#175)")
+                        help="calibrate the camera of the clip from the court lines, without the annotated points (#187)")
     return parser
 
 
@@ -65,24 +64,6 @@ def _print_clip(clip: BenchClip, result: ClipCalibration, rows: list) -> None:
         print(f"  fotograma {row.frame:4d}  {row.landmarks:2d} puntos{distance}  {error}")
 
 
-def _model_outputs(path: Path, clip: BenchClip, shots: list[Shot], cfg: Phase1Config) -> tuple[Keypoints, dict[int, LineMaps]]:
-    """Keypoints of the sampled frames and line maps of each shot's reference, both in real pixels."""
-    needed = sample_frames(shots, cfg.auto_anchor.keypoint_step_frames)
-    references = {s.reference for s in shots}
-    points_model = CourtKeypointModel(cfg.court_models.keypoint_weights, cfg.court_models, cfg.device)
-    lines_model = CourtLineModel(cfg.court_models.line_weights, cfg.court_models, cfg.device)
-    keypoints: dict[int, dict[str, tuple[float, float]]] = {}
-    maps: dict[int, LineMaps] = {}
-    with tqdm(total=len(needed | references), desc=f"{clip.id} (modelos de pista)", unit="frame", mininterval=5) as bar:
-        for number, frame in enumerate(VideoReader(path, target_fps=clip.fps).frames(), start=1):
-            if number in needed:
-                keypoints[number] = points_model.predict(frame.bgr)
-            if number in references:
-                maps[number] = lines_model.maps(frame.bgr)
-            bar.update(int(number in needed or number in references))
-    return keypoints, maps
-
-
 def _grays(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> tuple[list, float]:
     with tqdm(total=clip.frames, desc=f"{clip.id} (lectura)", unit="frame", mininterval=5) as bar:
         return grey_frames(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, cfg.court_tracking,
@@ -90,11 +71,23 @@ def _grays(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> tupl
 
 
 def _auto_calibration(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config, annotated: Keypoints,
-                      grays: list, scale: float) -> ClipCalibration:
-    shots = auto_shots(grays, cfg.court_tracking)
-    keypoints, maps = _model_outputs(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, shots, cfg)
-    return predict_clip_auto(grays, shots, keypoints, maps, annotated, scale=scale,
-                             track=cfg.court_tracking, auto=cfg.auto_anchor, fit=cfg.court_line_fit)
+                      grays: list) -> ClipCalibration:
+    video = VideoReader(args.bench_dir / CLIPS_SUBDIR / clip.file)
+    lines = CourtLineModel(cfg.court_models.line_weights, cfg.court_models, cfg.device)
+    try:
+        with tqdm(desc=f"{clip.id} (líneas de la pista)", unit="frame", mininterval=5) as bar:
+            camera = calibrate_video(video, lines, cfg, progress_cb=lambda done, total: _advance(bar, done, total))
+    except CourtNotFoundError as err:
+        print(f"{clip.id}: sin pista: {err}")
+        return ClipCalibration({}, (), (), tuple(sorted(annotated)))
+    x, y, z = camera.views.position
+    print(f"{clip.id}: cámara en ({x:.1f}, {y:.1f}, {z:.1f}) m, {camera.score:.0%} de las líneas en su sitio")
+    return predict_clip_auto(camera, grays, annotated, fps=clip.fps, frame_size=(clip.width, clip.height))
+
+
+def _advance(bar: tqdm, done: int, total: int) -> None:
+    bar.total = total
+    bar.update(done - bar.n)
 
 
 def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> str | None:
@@ -108,7 +101,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> s
     start = time.perf_counter()
     grays, scale = _grays(clip, args, cfg)
     if args.auto:
-        result = _auto_calibration(clip, args, cfg, annotation.keypoints, grays, scale)
+        result = _auto_calibration(clip, args, cfg, annotation.keypoints, grays)
     else:
         result = predict_clip(grays, annotation.keypoints, scale=scale, cfg=cfg.court_tracking)
     wall_s = time.perf_counter() - start
