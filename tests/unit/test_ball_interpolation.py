@@ -47,14 +47,16 @@ class TestInterpolatedBalls:
         assert all(r.interpolated for f, r in balls.items() if 0 < f < 40)
 
     def test_interpolation_does_not_run_without_a_calibration_regression(self) -> None:
-        """Without homography every court_pos is (0, 0): the speed check always passed and any gap was filled."""
-        records = _player(range(41)) + [_ball(0, 110, 110, (0.0, 0.0)), _ball(40, 190, 150, (0.0, 0.0))]
-        assert len(_balls(clean_records(records, fps=25.0, cfg=CFG, calibrated=False))) == 2
+        """Without homography every court_pos was (0, 0): the speed check always passed and any gap was filled."""
+        records = [r.model_copy(update={"court_pos": None}) for r in (
+            *_player(range(41)), _ball(0, 110, 110, (0.0, 0.0)), _ball(40, 190, 150, (0.0, 0.0)))]
+        assert len(_balls(clean_records(records, fps=25.0, cfg=CFG, stretches=[]))) == 2
+        assert len(_balls(interpolate_ball_positions(records, fps=25.0))) == 2  # nothing is known at either end
 
     @pytest.mark.parametrize("fps", [10.0, 25.0, 50.0])
     def test_gap_limit_is_in_seconds_not_frames(self, fps: float) -> None:
-        within = _balls(clean_records(_held_scene(fps, 2.0), fps=fps, cfg=CFG, calibrated=True))
-        beyond = _balls(clean_records(_held_scene(fps, 3.0), fps=fps, cfg=CFG, calibrated=True))
+        within = _balls(clean_records(_held_scene(fps, 2.0), fps=fps, cfg=CFG, stretches=[range(1000)]))
+        beyond = _balls(clean_records(_held_scene(fps, 3.0), fps=fps, cfg=CFG, stretches=[range(1000)]))
         assert any(r.interpolated for r in within)
         assert not any(r.interpolated for r in beyond)
 
@@ -66,7 +68,7 @@ class TestInterpolatedBalls:
         frames = [*range(run), *range(run - 1 + anchor_gap_frames, 2 * run - 1 + anchor_gap_frames)]
         balls = [_ball(f, 120 + (f > run) * 30, 200, court=(3.0, 3.0)) for f in frames]
         records = _player(range(frames[-1] + 1)) + balls
-        out = _balls(clean_records(records, fps=fps, cfg=CFG, calibrated=True))
+        out = _balls(clean_records(records, fps=fps, cfg=CFG, stretches=[range(1000)]))
         assert any(r.interpolated for r in out) is interpolated
 
 

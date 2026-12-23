@@ -36,7 +36,7 @@
 
 ## Checklist de esquinas de vídeo
 Planificar los tests de una feature por estas esquinas, no por «camino feliz + bordes + errores»:
-- **Vacío / cero / None**: frame sin detecciones, vídeo de 0 frames, track de una sola aparición, sin balón en todo el clip, sin calibración (`court_pos` 0/0).
+- **Vacío / cero / None**: frame sin detecciones, vídeo de 0 frames, track de una sola aparición, sin balón en todo el clip, sin calibración en todo el vídeo o en parte de él (`court_pos` `None`).
 - **Fronteras temporales**: primer y último frame, hueco de oclusión justo en el umbral (`max_gap_frames`, `max_gap_frames + 1`), corte de plano, repetición (frames que no son juego en directo), cambio de periodo.
 - **fps**: vídeo a 25, 30, 50 y 60 fps y `target_fps` distinto del original; nada debe suponer 25.
 - **Geometría**: punto fuera de la pista, homografía degenerada (puntos colineales → 422), balón en el aire frente a balón en mano, jugador parcialmente fuera de plano.

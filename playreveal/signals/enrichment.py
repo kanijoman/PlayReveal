@@ -2,20 +2,37 @@
 
 from __future__ import annotations
 
-from playreveal.court.coordinates import CourtCoordinateTransformer
+from collections.abc import Iterable
+
+from playreveal.court.coordinates import FrameCourt, VideoCourt
 from playreveal.court.models import CourtPoint
 from playreveal.export.models import EnrichedTrackRecord, ProximityRecord
 from playreveal.signals.derivator import SignalDerivator
 from playreveal.tracking.models import TrackFrame, TrackSnapshot
 
-_NO_COURT_POS = CourtPoint(x_m=0.0, y_m=0.0)  # placeholder when the video has no homography
+
+def enrich_video(
+    frames: Iterable[TrackFrame], court: VideoCourt, derivator: SignalDerivator, max_pair_distance_m: float
+) -> tuple[list[EnrichedTrackRecord], list[ProximityRecord]]:
+    """The records and the pairs of all the frames of a video, given in order (see `enrich`)."""
+    starts = {stretch.start for stretch in court.stretches}
+    records: list[EnrichedTrackRecord] = []
+    proximity: list[ProximityRecord] = []
+    for frame in frames:
+        if frame.frame_idx in starts:
+            derivator.reset()  # across a cut nobody moves from where they were
+        found, close = enrich(frame, court.frames.get(frame.frame_idx), derivator, max_pair_distance_m)
+        records += found
+        proximity += close
+    return records, proximity
 
 
 def enrich(
-    frame: TrackFrame, court: CourtCoordinateTransformer | None, derivator: SignalDerivator, max_pair_distance_m: float
+    frame: TrackFrame, court: FrameCourt | None, derivator: SignalDerivator, max_pair_distance_m: float
 ) -> tuple[list[EnrichedTrackRecord], list[ProximityRecord]]:
     """A record per person or ball of the frame, and the pairs of players closer than *max_pair_distance_m*.
 
+    Without a court nobody has a position, nor what is derived from it.
     The frames of a video are given in order: *derivator* remembers where everyone was.
     """
     # One vectorised projection per frame, shared by the signals and the proximity pairs.
@@ -26,14 +43,13 @@ def enrich(
 
 
 def _record(seen: TrackSnapshot, position: CourtPoint | None, derivator: SignalDerivator) -> EnrichedTrackRecord:
-    court_pos = position or _NO_COURT_POS
-    signal = derivator.update(seen.track_id, seen.frame_idx, court_pos)
+    signal = derivator.update(seen.track_id, seen.frame_idx, position)
     return EnrichedTrackRecord(
         track_id=seen.track_id,
         frame_idx=seen.frame_idx,
         timestamp_ms=seen.timestamp_ms,
         bbox=seen.bbox,
-        court_pos=court_pos,
+        court_pos=position,
         confidence=seen.confidence,
         track_state=seen.state,
         detection_class=seen.detection_class,

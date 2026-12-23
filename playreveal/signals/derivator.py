@@ -70,20 +70,23 @@ class SignalDerivator:
         )
 
     def reset(self) -> None:
-        """Clear state between videos."""
+        """Forget where everyone was: another video, or another shot."""
         self._prev_positions.clear()
         self._prev_velocities.clear()
         self._prev_frame_indices.clear()
 
-    def update(self, track_id: int, frame_idx: int, position: CourtPoint) -> DerivedSignal:
+    def update(self, track_id: int, frame_idx: int, position: CourtPoint | None) -> DerivedSignal:
         """Compute signal for one track at one frame using the rolling state.
 
         Uses the actual elapsed frames since the last detection to compute dt,
         so velocity is correct even when a track reappears after an occlusion gap.
         If the gap exceeds *max_gap_frames* the velocity, heading and stationary flag are
         unknown (None) and the acceleration is 0, to avoid phantom speed spikes.
-        A record with a known speed has all three.
+        A record with a known speed has all three. A frame without a position is like one in
+        which the track is not seen.
         """
+        if position is None:
+            return DerivedSignal(track_id, frame_idx, None, 0.0, None, None)
         prev = self._prev_positions.get(track_id)
         prev_frame = self._prev_frame_indices.get(track_id)
         acceleration = 0.0

@@ -58,10 +58,22 @@ def test_ball_away_from_every_player_is_in_flight() -> None:
     assert all(r.ball_in_flight for r in out)
 
 
-def test_flight_has_no_velocity_instead_of_the_spike_of_the_floor_projection() -> None:
+def test_in_flight_nothing_of_the_floor_projection_is_left_regression() -> None:
+    """#20. Symptom: a ball in the air kept its projection on the floor as its position, and a speed of 0,
+    a measurement (#144), pulled the mean speed of the ball down in the report."""
     balls = [_ball(f, 600 + 20 * f, 50, court=(20.0 + 5 * f, 2.0), velocity=50.0) for f in range(10)]
     out = _resolved(_player(range(10)) + balls)
-    assert all(r.velocity_ms == 0.0 and r.acceleration_ms2 == 0.0 for r in out)
+    assert all((r.court_pos, r.velocity_ms, r.heading_deg, r.is_stationary) == (None,) * 4 for r in out)
+    assert all(r.acceleration_ms2 == 0.0 and r.is_in_court for r in out)
+
+
+def test_in_the_hands_of_someone_nobody_can_place_it_has_no_place_either() -> None:
+    nowhere = [r.model_copy(update={"court_pos": None}) for r in _player(range(5))]
+    balls = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(10)]
+    out = _resolved(nowhere + _player(range(5, 10)) + balls)
+    assert not any(r.ball_in_flight for r in out)
+    assert [r.court_pos is None for r in out] == [True] * 5 + [False] * 5
+    assert [r.velocity_ms for r in out] == [None] * 6 + [0.0] * 4  # from the second place that is known
 
 
 def test_ball_crossing_a_player_box_in_flight_is_not_held() -> None:
@@ -119,10 +131,44 @@ def test_pipeline_cleaning_resolves_the_ball_only_when_calibrated() -> None:
 
     cfg = Phase1Config(min_track_frames=1)
     records = _player(range(10)) + [_ball(f, 600, 50, court=(20.0, 2.0)) for f in range(10)]
-    calibrated = clean_records(records, fps=FPS, cfg=cfg, calibrated=True)
+    calibrated = clean_records(records, fps=FPS, cfg=cfg, stretches=[range(10)])
     assert all(r.ball_in_flight for r in calibrated if r.track_id == -1)
-    plain = clean_records(records, fps=FPS, cfg=cfg, calibrated=False)
+    plain = clean_records(records, fps=FPS, cfg=cfg, stretches=[])
     assert not any(r.ball_in_flight for r in plain)  # court positions mean nothing without a calibration
+
+
+class TestTheBallAcrossACut:
+    """#20: a shot ends and another one of the same court begins. The ball does not go from one to the other."""
+
+    @staticmethod
+    def _cleaned(records: list[EnrichedTrackRecord], stretches: list[range]) -> list[EnrichedTrackRecord]:
+        from playreveal.config import Phase1Config
+        from playreveal.tracking.cleaning import clean_records
+
+        cfg = Phase1Config(min_track_frames=1, ball_contact=CFG)
+        return [r for r in clean_records(records, fps=FPS, cfg=cfg, stretches=stretches) if r.track_id == -1]
+
+    def test_a_contact_does_not_last_from_one_shot_to_the_next(self) -> None:
+        """Three frames in his hands on each side of the cut: five in a row are a contact, three are not."""
+        records = _player(range(6)) + [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(6)]
+        assert not any(r.ball_in_flight for r in self._cleaned(records, [range(6)]))
+        assert all(r.ball_in_flight for r in self._cleaned(records, [range(3), range(3, 6)]))
+
+    def test_no_position_is_made_up_between_two_shots(self) -> None:
+        seen = [*range(6), *range(12, 18)]
+        records = _player(range(18)) + [_ball(f, 130, 200, court=(3.0, 3.0)) for f in seen]
+        assert [r.frame_idx for r in self._cleaned(records, [range(18)]) if r.interpolated] == list(range(6, 12))
+        assert not any(r.interpolated for r in self._cleaned(records, [range(9), range(9, 18)]))
+
+    def test_the_frames_without_a_court_are_left_as_they_are(self) -> None:
+        records = _player(range(10)) + [_ball(f, 600, 50, court=(20.0, 2.0)) for f in range(10)]
+        out = self._cleaned(records, [range(5)])
+        assert [r.ball_in_flight for r in out] == [True] * 5 + [False] * 5 and out[5:] == records[-5:]
+
+    def test_the_records_keep_their_order(self) -> None:
+        records = [r for f in range(12) for r in (*_player(range(f, f + 1)), _ball(f, 130, 200, court=(3.0, 3.0)))]
+        out = self._cleaned(records, [range(6), range(6, 12)])
+        assert [r.frame_idx for r in out] == list(range(12))
 
 
 class TestHeldBallSignalsRegression:

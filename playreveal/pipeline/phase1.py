@@ -7,7 +7,7 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,20 +15,21 @@ import numpy as np
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
-from playreveal.court.coordinates import CourtCoordinateTransformer
+from playreveal.court.coordinates import CourtCoordinateTransformer, VideoCourt
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import HomographyMatrix
 from playreveal.detection.factory import AnyDetector, build_detector
 from playreveal.detection.failures import FailureTally
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
+from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.pipeline.steps import AnalysisStep
 from playreveal.signals.derivator import SignalDerivator
-from playreveal.signals.enrichment import enrich
+from playreveal.signals.enrichment import enrich_video
 from playreveal.tracking.cleaning import clean_proximity, clean_records
+from playreveal.tracking.models import TrackFrame
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
 logger = logging.getLogger(__name__)
@@ -111,13 +112,16 @@ class Phase1Pipeline:
             errors.append("No homography available — skipping court coordinate transform")
 
         _cb(5.0, AnalysisStep.LOADING_VIDEO)
-        records, proximity = self._analyse_frames(reader, detector, transformer, _cb)
+        seen = list(self._watch(reader, detector, _cb))
         _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
         _cb(82.0, AnalysisStep.SIGNALS)
-        records = clean_records(records, fps=reader.effective_fps, cfg=cfg, calibrated=transformer is not None)
+        court = VideoCourt({} if transformer is None else dict.fromkeys(range(len(seen)), transformer))
+        records, proximity = enrich_video(
+            seen, court, SignalDerivator.from_config(cfg, fps=reader.effective_fps), cfg.proximity_max_distance_m)
+        records = clean_records(records, fps=reader.effective_fps, cfg=cfg, stretches=court.stretches)
         timeline = GameTimeline(
             video_path=str(video_path),
             processed_at=datetime.now(UTC),
@@ -128,11 +132,8 @@ class Phase1Pipeline:
         )
         return self._finish(timeline, TrackExporter(output_dir=output_dir), _cb, errors)
 
-    def _analyse_frames(
-        self, reader: VideoReader, detector: AnyDetector, transformer: CourtCoordinateTransformer | None,
-        _cb: ProgressCallback,
-    ) -> tuple[list[EnrichedTrackRecord], list[ProximityRecord]]:
-        """Everyone seen in every frame, with their signals, and who was close to whom."""
+    def _watch(self, reader: VideoReader, detector: AnyDetector, _cb: ProgressCallback) -> Iterator[TrackFrame]:
+        """Everyone seen in every frame, and who is the same person as in the one before."""
         cfg = self._config
         # Frame indices count the resampled stream: every fps-dependent consumer
         # must use the effective fps and frame count, never the source ones.
@@ -143,18 +144,11 @@ class Phase1Pipeline:
             matching_threshold=cfg.tracker_matching_threshold,
             track_activation_threshold=cfg.track_activation_threshold, frame_rate=fps,
         ))
-        derivator = SignalDerivator.from_config(cfg, fps=fps)
-        records: list[EnrichedTrackRecord] = []
-        proximity: list[ProximityRecord] = []
         for frame in reader.frames():
             batch = detector.detect(preprocessor.process(frame))
-            seen = tracker.update(batch).with_ball(batch.ball())
-            found, close = enrich(seen, transformer, derivator, cfg.proximity_max_distance_m)
-            records += found
-            proximity += close
+            yield tracker.update(batch).with_ball(batch.ball())
             if total_frames > 0:
                 _cb(5.0 + 75.0 * frame.index / total_frames, AnalysisStep.DETECTING)
-        return records, proximity
 
     def _finish(
         self, timeline: GameTimeline, exporter: TrackExporter, _cb: ProgressCallback, errors: list[str]

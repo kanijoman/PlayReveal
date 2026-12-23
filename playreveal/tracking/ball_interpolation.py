@@ -25,9 +25,8 @@ def interpolate_ball_positions(
     linearly-interpolated court positions and boxes (marked ``interpolated``), provided:
       • the gap is ≤ *max_gap_frames*
       • the implied velocity is ≤ *max_velocity_m_per_s*
-      • neither end is a ball in flight
+      • both ends have a court position: a ball in flight has none, there is no floor to roll on
 
-    Court positions only mean something with a calibration: callers skip uncalibrated videos.
     The function is pure — it never mutates the input list.
     """
     balls = sorted((r for r in records if r.detection_class == DetectionClass.BALL and not r.interpolated),
@@ -35,34 +34,28 @@ def interpolate_ball_positions(
     free = {r.frame_idx for r in records} - {r.frame_idx for r in records if r.detection_class == DetectionClass.BALL}
     synthetic: list[EnrichedTrackRecord] = []
     for anchor, nxt in zip(balls, balls[1:], strict=False):
-        speed = _rolling_speed(anchor, nxt, fps)
-        if nxt.frame_idx - anchor.frame_idx > max_gap_frames or speed is None or speed > max_velocity_m_per_s:
+        start, end, gap = anchor.court_pos, nxt.court_pos, nxt.frame_idx - anchor.frame_idx
+        if start is None or end is None or not 1 < gap <= max_gap_frames:
             continue
-        synthetic += [_between(anchor, nxt, frame, fps, speed)
-                      for frame in range(anchor.frame_idx + 1, nxt.frame_idx) if frame in free]
+        speed = math.hypot(end.x_m - start.x_m, end.y_m - start.y_m) * fps / gap
+        if speed <= max_velocity_m_per_s:
+            synthetic += [_between(anchor, nxt, (start, end), frame, fps, speed)
+                          for frame in range(anchor.frame_idx + 1, nxt.frame_idx) if frame in free]
     return records + synthetic
 
 
-def _rolling_speed(anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, fps: float) -> float | None:
-    """Speed (m/s) from one detection to the next; None in the air, where there is no floor to roll on."""
-    if anchor.ball_in_flight or nxt.ball_in_flight:
-        return None
-    apart = math.hypot(nxt.court_pos.x_m - anchor.court_pos.x_m, nxt.court_pos.y_m - anchor.court_pos.y_m)
-    gap = nxt.frame_idx - anchor.frame_idx
-    return apart * fps / gap if gap > 0 else 0.0
-
-
 def _between(
-    anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, frame_idx: int, fps: float, speed: float
+    anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, roll: tuple[CourtPoint, CourtPoint],
+    frame_idx: int, fps: float, speed: float,
 ) -> EnrichedTrackRecord:
-    """The ball at *frame_idx*, linearly between two detections (court position and box)."""
+    """The ball at *frame_idx*, linearly between two detections: its box and, from one end of *roll* to the other, its place."""
     t = (frame_idx - anchor.frame_idx) / (nxt.frame_idx - anchor.frame_idx)
 
     def middle(first: Sequence[float], second: Sequence[float]) -> list[float]:
         return [a + (b - a) * t for a, b in zip(first, second, strict=True)]
 
     x_min, y_min, x_max, y_max = middle(_corners(anchor.bbox), _corners(nxt.bbox))
-    x_m, y_m = middle((anchor.court_pos.x_m, anchor.court_pos.y_m), (nxt.court_pos.x_m, nxt.court_pos.y_m))
+    x_m, y_m = middle(*((place.x_m, place.y_m) for place in roll))
     return EnrichedTrackRecord(
         track_id=anchor.track_id,
         frame_idx=frame_idx,

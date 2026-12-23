@@ -126,8 +126,8 @@ class TestPipelineEffectiveFpsRegression:
     def test_every_consumer_uses_the_effective_fps(self, sample_config, tmp_path) -> None:
         import supervision as sv
 
+        from playreveal.pipeline import phase1
         from playreveal.signals.derivator import SignalDerivator
-        from playreveal.tracking import cleaning
 
         video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
         cfg = sample_config.model_copy(update={"target_fps": 10.0})
@@ -145,19 +145,15 @@ class TestPipelineEffectiveFpsRegression:
             patch.object(
                 SignalDerivator, "from_config", MagicMock(side_effect=SignalDerivator.from_config)
             ) as derivator,
-            patch.object(
-                cleaning,
-                "interpolate_ball_positions",
-                MagicMock(side_effect=cleaning.interpolate_ball_positions),
-            ) as interpolate,
+            patch.object(phase1, "clean_records", MagicMock(side_effect=phase1.clean_records)) as clean,
         ):
-            # Calibrated: the ball is only interpolated with a homography.
             result = Phase1Pipeline(config=cfg).run(video_path, homography_matrix=np.eye(3))
 
         assert result.success is True, result.errors
         assert byte_track.call_args.kwargs["frame_rate"] == 12.5
         assert derivator.call_args.kwargs["fps"] == 12.5
-        assert interpolate.call_args.kwargs["fps"] == 12.5
+        assert clean.call_args.kwargs["fps"] == 12.5
+        assert clean.call_args.kwargs["stretches"] == [range(25)]  # frames of the resampled video
 
         import json
 
