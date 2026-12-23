@@ -1,6 +1,6 @@
 # Una sola cámara por partido: revisión de la calibración automática (#179, #187)
 
-Medida del 23/12/2026 en laboratorio (código de prueba fuera del repo, fotogramas muestreados cada 10), sobre la rama `feat/179-banco-pabellones`. Pregunta del usuario: ¿vamos por el camino correcto con la calibración, y se puede mejorar o simplificar?
+Medida del 23/12/2026 en laboratorio (código de prueba fuera del repo, fotogramas muestreados cada 10), sobre la rama `feat/179-banco-pabellones`. Pregunta del usuario: ¿vamos por el camino correcto con la calibración, y se puede mejorar o simplificar? La medida del método ya en el producto está al final.
 
 ## Idea
 La cámara de la realización está en un trípode: gira y hace zoom, pero no se mueve. Todos los fotogramas del partido, a través de cortes y repeticiones, son vistas de la misma cámara. En vez de calibrar cada plano por separado (#175), se encuentra la pista una vez para todo el vídeo. Es el supuesto de trabajos como [PTZ-Calib](https://arxiv.org/html/2502.09075v1).
@@ -49,7 +49,7 @@ Reentrenado 15 minutos (8 épocas) con etiquetas automáticas de 9 clips y una m
 - **1 fotograma de cada 10 e interpolar** añade entre 0 y 0,09 m (4 clips). El producto de hoy registra todos, a 7-9 fps.
 
 ## Lo que no dice
-- **Son 13 clips de un minuto como mucho.** No se ha medido ningún partido entero (#189).
+- **Son 13 clips de un minuto como mucho.** El primer partido entero está al final.
 - **El encaje separa bien las pistas encontradas (0,57-0,96) de las no encontradas (0,00-0,12)**, pero con los mismos 13 clips con los que se ha mirado. No detecta un desajuste local: `adareva-sevilla-1` da 0,57 con 0,9 m de error en el centro.
 - **No se sabe de dónde sale el desajuste de `limahorta-domusa-1` y `adareva-sevilla-1`.** Son dos clips con mucho barrido o mucho cambio de zoom; falta probar la distorsión de la lente y ajustar la cámara y la pista a la vez.
 - Los clips de etiquetas automáticas no valen para medir el modelo reentrenado.
@@ -57,3 +57,41 @@ Reentrenado 15 minutos (8 épocas) con etiquetas automáticas de 9 clips y una m
 ## Decisión
 - **Una calibración por partido** sustituye a la calibración por plano (DECISIONS, 23/12/2026; #187). El modelo de puntos se retira.
 - **4 fotogramas por clip** en los que faltan por anotar (DECISIONS, 23/12/2026).
+
+## Medida final, en el producto (#187)
+`scripts/predict_calibration.py --auto` (un fotograma clave cada 2 s, sin puntos manuales, pesos instalados) y `scripts/evaluate.py`:
+
+| Clip | Antes: media / p90 | Ahora: media / p90 | Peor fotograma | Encaje |
+|---|---|---|---|---|
+| `coruna-valencia-1` | 0,38 / 0,91 m | **0,09 / 0,15 m** | 0,13 m | 0,52 |
+| `casablanca-manresa-1` | 0,39 / 0,84 m | **0,10 / 0,19 m** | 0,23 m | 0,64 |
+| `domusa-caceres-1` | 0,13 / 0,23 m | **0,10 / 0,18 m** | 0,17 m | 0,85 |
+| `zamora-domusa-1` | 0,26 / 0,52 m | **0,13 / 0,23 m** | 0,22 m | 0,39 |
+| `bfl-zamora-1` | 0,18 / 0,29 m | **0,15 / 0,21 m** | 0,27 m | 0,74 |
+| `culleredo-gijon-1` | sin medir | 0,22 / 0,44 m | 0,25 m | 0,56 |
+| `limahorta-domusa-1` | sin medir | sin pista, con aviso (rechazo injusto, ver abajo) | — | 0,19 |
+| `claret-tgn-1` | 5 sin calibrar y 5 a 8-21 m, sin avisar | sin pista, con aviso | — | 0,06 |
+
+- Los peores fotogramas de `casablanca-manresa-1` están en giros rápidos, donde se interpola entre muestras.
+- Entre 26 y 40 fps con lectura y modelos, tres clips a la vez. Antes, 7-9 fps.
+- **Partido entero**: `calibrate_video` sobre los 141 minutos del vídeo de Coruña-Valencia, con calentamiento y descansos, tarda 100 s. Una sola cámara deja los 10 fotogramas anotados a 0,08 / 0,14 m (el peor, a 0,12 m), con 0,59 de encaje, y no se nota deriva a lo largo del partido.
+
+### Dos errores corregidos por el camino
+- **El modelo dibuja las líneas 1 o 2 filas por debajo de las pintadas** (a 1.920 px, medido sobre la imagen en los 13 pabellones). Subirlas 2 (`line_drop_px`) baja la media de los seis clips de 0,157 a 0,125 m. Un desplazamiento por clase no mejora más.
+- **Una línea fuera de su sitio se disfrazaba de lente.** `culleredo-gijon-1` salía a 0,39 m con una lente de −0,08 que los enlaces entre fotogramas desmienten (0,000). Con `usual_lens` en 0,03 baja a 0,22 m y los demás no cambian. `limahorta-domusa-1` y `adareva-sevilla-1` sí parecen tener lente (0,12): frenarla mueve su pista 0,04 y 0,07 m.
+
+### Cuándo creer el encaje
+Con etiquetas que no pueden ser las suyas (barajadas entre fotogramas, de otro clip o cabeza abajo), la mejor cámara en un sitio posible da 0,19 como mucho, y 0,08 o menos en casi todos los clips en que la cámara gira. No cuentan `bfl-zamora-1` y `domusa-caceres-1` barajados: la cámara casi no se mueve y sale la misma pista. Las diez pistas encontradas dan 0,39 o más, y el umbral queda en 0,3.
+
+**El umbral rechaza una pista bien puesta.** La cámara que descarta en `limahorta-domusa-1` (0,19) está a 0,10 / 0,15 m de los 4 fotogramas que el usuario anotó después (el peor, a 0,14 m): el modelo ve pocas líneas, pero en su sitio. Bajarlo no basta, porque la de `adareva-sevilla-1` (0,18) cae a medio metro de donde la pone el modelo reentrenado. Contar qué parte de las líneas vistas encaja tampoco las separa: 0,30 y 0,48. Hace falta otro criterio (#176) o ver más líneas (#188).
+
+### La pista de Culleredo no mide 28 m
+Con los puntos anotados y sin líneas salen 27,4 ± 0,2 m; en las demás, 28,0-28,3 m. De ahí sale el resto de su error (#191).
+
+### Los clips son capturas de pantalla, y no deforman
+Aviso del usuario. El clip de Coruña guarda la misma escala que el partido original a lo ancho y a lo alto (0,7500 y 0,7502), y el marcador de FEB conserva su proporción (1 % de margen) y su sitio en los 11 clips comprobados. Las capturas solo recortan entre 30 y 75 filas. Aun estirando la altura un 6 %, el error apenas cambia: lo absorbe la altura de la cámara.
+
+### Probado y descartado
+- Reentrenar el modelo de líneas con volteos en los dos ejes: no quita el desplazamiento y empeora `culleredo-gijon-1`.
+- Llevar cada etiqueta a la cresta de brillo de la línea: 30 s por clip, y pierde líneas.
+- Centrar la lente en lo que dicen los enlaces: igual que frenarla hacia cero, con más código.

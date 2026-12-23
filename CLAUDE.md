@@ -47,7 +47,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 | `frontend/` | `cd frontend; npx vitest run <ruta>; npm run build` |
 | docs o `CLAUDE.md` | `.venv\Scripts\python.exe -m pytest --no-cov tests/test_docs_consistency.py` |
 | `scripts/` | `.venv\Scripts\python.exe -m pytest --no-cov tests/test_pre_pr.py tests/test_red_proof.py tests/test_bench_script.py tests/test_evaluate_script.py tests/test_predict_pipeline_script.py tests/test_annotation_scripts.py tests/test_court_training_scripts.py` |
-La suite completa sin smoke tarda ≈ 30 s: ejecútala antes del PR (`pytest -q --no-cov`).
+La suite completa sin smoke tarda ≈ 3 min (≈ 1 min en partes a la vez, docs/TESTING.md): ejecútala antes del PR (`pytest -q --no-cov`).
 
 ## Calidad (antes de escribir y cada ~100 líneas)
 | Comprobación | Umbral | Acción |
