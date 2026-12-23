@@ -3,10 +3,14 @@
     python scripts/bench.py add <bench_dir>/clips/<video> --id g1-c1 --game g1 \
         --kind broadcast --source "..." --rights "..."
     python scripts/bench.py verify [--no-frozen]
+    python scripts/bench.py court-frames [--court-frames bench/court-frames.json]
 
 add and verify also scan each video for frozen stretches (a stuck stream, a pause: the picture stops
 changing) and say, as an AVISO, which ones segments.json does not mark yet: scored as live play, they
 would measure every candidate on a few images repeated dozens of times. --no-frozen skips the scan.
+
+court-frames extracts the pictures of the frames listed to annotate their court in the web (#183), to
+<bench_dir>/court-frames/<clip>/<frame>.jpg; the ones already there are kept.
 
 The manifest (default bench/manifest.json) is versioned; clips and annotations
 live under the bench directory (default data/bench, env PLAYREVEAL_BENCH_DIR),
@@ -37,7 +41,13 @@ from playreveal.evaluation.bench import (  # noqa: E402
     save_manifest,
     verify_bench,
 )
+from playreveal.evaluation.court_annotation import (  # noqa: E402
+    court_frame_path,
+    extract_court_frames,
+    load_court_frames,
+)
 from playreveal.evaluation.frozen import frozen_warning, incomplete_scan_warning, scan_frozen  # noqa: E402
+from playreveal.ingestion.video_reader import VideoReadError  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 from console_output import make_output_safe  # noqa: E402
@@ -60,7 +70,37 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("--replace", action="store_true")
     verify = sub.add_parser("verify", help="check files, checksums and annotations")
     verify.add_argument("--no-frozen", action="store_true", help="skip the scan for frozen stretches")
+    court = sub.add_parser("court-frames", help="extract the frames whose court is annotated in the web")
+    court.add_argument("--court-frames", type=Path, default=cfg.bench_court_frames_path)
     return parser
+
+
+def _court_frames(manifest: BenchManifest, args: argparse.Namespace) -> int:
+    """Extract the pictures of the frames to annotate; 1 if the list or a video cannot be used."""
+    clips = {c.id: c for c in manifest.clips}
+    try:
+        listed = load_court_frames(args.court_frames, clips)
+    except ValueError as err:
+        print(f"FALLO {err}")
+        return 1
+    failures = 0
+    for clip_id, frames in listed.items():
+        clip = clips[clip_id]
+        video = args.bench_dir / CLIPS_SUBDIR / clip.file
+        with tqdm(total=len(frames), desc=f"pista {clip_id}", unit="fot") as bar:
+            try:
+                written = extract_court_frames(video, frames, args.bench_dir, clip_id=clip_id, fps=clip.fps,
+                                               on_frame=bar.update)
+            except VideoReadError:
+                print(f"FALLO {clip_id}: {'no se pudo leer' if video.is_file() else 'falta'} el vídeo {clip.file}")
+                failures += 1
+                continue
+        print(f"{clip_id}: {len(written)} fotogramas nuevos")
+        absent = [f for f in frames if not court_frame_path(args.bench_dir, clip_id, f).is_file()]
+        if absent:  # a video cut short ends without an error
+            print(f"FALLO {clip_id}: el vídeo {clip.file} no llega a los fotogramas {', '.join(map(str, absent))}")
+            failures += 1
+    return 1 if failures else 0
 
 
 def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
@@ -86,21 +126,27 @@ def _frozen_avisos(clips: list[BenchClip], bench_dir: Path) -> list[str]:
     return avisos
 
 
+def _add(manifest: BenchManifest, args: argparse.Namespace) -> int:
+    clip = register_clip(
+        args.video, clips_dir=args.bench_dir / CLIPS_SUBDIR, clip_id=args.id,
+        game_id=args.game, kind=ClipKind(args.kind), source=args.source,
+        rights=args.rights, notes=args.notes,
+    )
+    save_manifest(add_clip(manifest, clip, replace=args.replace), args.manifest)
+    print(f"{clip.id}: {clip.frames} frames at {clip.fps:g} fps, sha256 {clip.sha256[:12]}…")
+    for aviso in _frozen_avisos([clip], args.bench_dir):
+        print(aviso)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     make_output_safe()
     args = _parser().parse_args(argv)
     manifest = load_manifest(args.manifest) if args.manifest.is_file() else BenchManifest()
+    if args.command == "court-frames":
+        return _court_frames(manifest, args)
     if args.command == "add":
-        clip = register_clip(
-            args.video, clips_dir=args.bench_dir / CLIPS_SUBDIR, clip_id=args.id,
-            game_id=args.game, kind=ClipKind(args.kind), source=args.source,
-            rights=args.rights, notes=args.notes,
-        )
-        save_manifest(add_clip(manifest, clip, replace=args.replace), args.manifest)
-        print(f"{clip.id}: {clip.frames} frames at {clip.fps:g} fps, sha256 {clip.sha256[:12]}…")
-        for aviso in _frozen_avisos([clip], args.bench_dir):
-            print(aviso)
-        return 0
+        return _add(manifest, args)
     problems = verify_bench(manifest, args.bench_dir)
     for problem in problems:
         print(f"FALLO {problem}")

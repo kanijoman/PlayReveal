@@ -13,6 +13,7 @@ from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.evaluation.annotations import AnnotatedBox, ClipAnnotation, TrackClass
 from playreveal.evaluation.cvat import annotation_to_cvat_xml
+from playreveal.evaluation.cvat_template import NODE_NAMES
 from tests.cvat_fakes import FakeClient as _FakeClient
 from tests.test_annotation_scripts import _load, _manifest
 
@@ -41,11 +42,11 @@ def _track(placed: dict[str, tuple[float, float]], frame: int = 0) -> dict:
 
 
 class _CourtTask:
-    def __init__(self, tracks: list[dict], name: str = "c1") -> None:
-        self.id, self.name, self.tracks, self.updates = 1, name, tracks, []
+    def __init__(self, tracks: list[dict], name: str = "c1", *, readable: bool = False) -> None:
+        self.id, self.name, self.tracks, self.updates, self.readable = 1, name, tracks, [], readable
 
     def get_labels(self) -> list[SimpleNamespace]:
-        sub = [SimpleNamespace(id=i, name=n) for i, n in _IDS.items()]
+        sub = [SimpleNamespace(id=i, name=NODE_NAMES[n] if self.readable else n) for i, n in _IDS.items()]
         return [SimpleNamespace(id=1, name="court", sublabels=sub), SimpleNamespace(id=2, name="player", sublabels=[])]
 
     def get_annotations(self) -> SimpleNamespace:
@@ -74,6 +75,14 @@ def test_court_draft_adds_the_missing_nodes_to_the_task(
     (track,) = update["tracks"]
     assert track["id"] == 7 and len(track["elements"]) == len(truth)
     assert "21" in capsys.readouterr().out  # 25 nodes - 4 placed
+
+
+def test_court_draft_reads_a_task_whose_nodes_have_the_readable_names(tmp_path: Path) -> None:
+    truth = _truth()
+    task = _CourtTask([_track({k: truth[k] for k in _CORNERS})], readable=True)
+    assert _run(tmp_path, [task]) == 0
+    (update,) = task.updates
+    assert len(update["tracks"][0]["elements"]) == len(truth)
 
 
 def test_court_draft_dry_run_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -147,3 +147,64 @@ def test_verify_says_when_the_scan_read_fewer_frames_than_the_manifest(
 
     assert bench.main([*common, "verify"]) == 0
     assert "20 de 30" in capsys.readouterr().out
+
+
+class TestCourtFrames:
+    """court-frames (#183): the pictures of the frames whose court is annotated in the web."""
+
+    def test_the_listed_frames_are_extracted_once(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        bench = _load_script()
+        common = _add_still_clip(bench, tmp_path)
+        listed = tmp_path / "court-frames.json"
+        listed.write_text('{"c1": [12, 3]}', encoding="utf-8")
+        capsys.readouterr()
+
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 0
+        assert sorted(p.name for p in (tmp_path / "bench" / "court-frames" / "c1").iterdir()) == ["12.jpg", "3.jpg"]
+        assert "c1: 2 fotogramas nuevos" in capsys.readouterr().out
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 0
+        assert "c1: 0 fotogramas nuevos" in capsys.readouterr().out
+
+    def test_a_list_that_does_not_fit_the_manifest_fails_by_name(
+            self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        bench = _load_script()
+        common = _add_still_clip(bench, tmp_path)
+        listed = tmp_path / "court-frames.json"
+        listed.write_text('{"c1": [3, 99]}', encoding="utf-8")  # c1 has 20 frames
+        capsys.readouterr()
+
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 1
+        out = capsys.readouterr().out
+        assert "FALLO" in out and "c1" in out and "99" in out
+        assert not (tmp_path / "bench" / "court-frames").exists()
+
+    def test_a_missing_video_fails_and_the_other_clips_are_still_extracted(
+            self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        bench = _load_script()
+        common = _add_still_clip(bench, tmp_path)
+        _write_video(tmp_path / "bench" / "clips" / "c2.mp4")  # 6 frames
+        assert bench.main([*common, "add", str(tmp_path / "bench" / "clips" / "c2.mp4"), "--id", "c2", "--game", "g",
+                           "--kind", "single_camera", "--source", "s", "--rights", "r"]) == 0
+        (tmp_path / "bench" / "clips" / "c1.mp4").unlink()
+        listed = tmp_path / "court-frames.json"
+        listed.write_text('{"c1": [3], "c2": [4]}', encoding="utf-8")
+        capsys.readouterr()
+
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 1
+        out = capsys.readouterr().out
+        assert "FALLO c1: falta el vídeo c1.mp4" in out and "c2: 1 fotogramas nuevos" in out
+        assert str(tmp_path) not in out
+
+    def test_a_frame_the_video_does_not_reach_fails_by_number_regression(
+            self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """A video cut short extracted fewer pictures and the command still said everything went well."""
+        bench = _load_script()
+        common = _add_still_clip(bench, tmp_path)  # 20 frames
+        _rewrite_the_clip(tmp_path / "manifest.json", frames=30)
+        listed = tmp_path / "court-frames.json"
+        listed.write_text('{"c1": [3, 25, 28]}', encoding="utf-8")
+        capsys.readouterr()
+
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 1
+        assert "FALLO c1: el vídeo c1.mp4 no llega a los fotogramas 25, 28" in capsys.readouterr().out
+        assert [p.name for p in (tmp_path / "bench" / "court-frames" / "c1").iterdir()] == ["3.jpg"]

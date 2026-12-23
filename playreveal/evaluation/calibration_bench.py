@@ -255,17 +255,17 @@ def draft_keypoints(
             raise ValueError(f"anchor frame {frame}: the landmarks do not pin down the court "
                              f"(four or more, none three on a line, on a frame of the clip)")
         _walk_from(grays, matrix, frame, _shot_of(frame, edges), cfg, reached, overlay)
-    width, height = frame_size
     to_pixels = np.diag([scale, scale, 1.0])
-    draft: dict[int, dict[str, tuple[float, float]]] = {}
-    for frame in frames:
-        if frame not in reached:
-            continue
-        inverse = np.linalg.inv(reached[frame][1] @ to_pixels)
-        pixels = {lm.id: inverse @ np.array([lm.x_m, lm.y_m, 1.0]) for lm in COURT_LANDMARKS}
-        inside = {k: (float(p[0] / p[2]), float(p[1] / p[2])) for k, p in pixels.items() if p[2] != 0}
-        draft[frame] = {k: (u, v) for k, (u, v) in inside.items() if 0 <= u < width and 0 <= v < height}
-    return draft
+    return {frame: visible_landmarks(reached[frame][1] @ to_pixels, frame_size) for frame in frames if frame in reached}
+
+
+def visible_landmarks(image_to_court: np.ndarray, frame_size: tuple[int, int]) -> dict[str, tuple[float, float]]:
+    """The court landmarks inside the image (*frame_size* = width, height), in its pixels."""
+    width, height = frame_size
+    inverse = np.linalg.inv(image_to_court)
+    pixels = {lm.id: inverse @ np.array([lm.x_m, lm.y_m, 1.0]) for lm in COURT_LANDMARKS}
+    inside = {k: (float(p[0] / p[2]), float(p[1] / p[2])) for k, p in pixels.items() if p[2] != 0}
+    return {k: (u, v) for k, (u, v) in inside.items() if 0 <= u < width and 0 <= v < height}
 
 
 def load_anchors(path: Path) -> dict[int, dict[str, tuple[float, float]]]:

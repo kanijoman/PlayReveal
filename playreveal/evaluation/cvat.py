@@ -5,8 +5,8 @@ outside="1" box where a track pauses or ends; with a keyframe tolerance only the
 keyframes needed to rebuild every box by linear interpolation within that many
 pixels are kept (Ramer-Douglas-Peucker per continuous run; run ends and changes
 of visibility always stay), so a person corrects a track by moving a few
-keyframes. Court keypoints become one "court" skeleton track whose nodes are the
-landmark ids.
+keyframes. Court keypoints become one "court" skeleton track whose nodes carry the
+readable names of the landmarks (`cvat_template.NODE_NAMES`; the ids of older tasks are read too).
 Import: boxes between keyframes are interpolated linearly, as CVAT does, and a
 track without a closing outside box lasts until the last frame; only keyframe
 skeleton nodes count as court keypoints (interpolated nodes are not ground truth).
@@ -21,14 +21,14 @@ from typing import Any
 
 import numpy as np
 
-from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
+from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
     TrackAttributes,
     TrackClass,
 )
-from playreveal.evaluation.cvat_template import court_svg
+from playreveal.evaluation.cvat_template import NODE_NAMES, court_svg, landmark_of
 
 COURT_LABEL = "court"
 _LABEL_BY_CLASS = {
@@ -53,7 +53,7 @@ def cvat_labels() -> list[dict[str, Any]]:
         {"name": label, "type": "rectangle", "attributes": attrs if label in _PEOPLE_LABELS else []}
         for label in _LABEL_BY_CLASS.values()
     ]
-    sublabels = [{"name": lm.id, "type": "points", "attributes": []} for lm in COURT_LANDMARKS]
+    sublabels = [{"name": NODE_NAMES[lm.id], "type": "points", "attributes": []} for lm in COURT_LANDMARKS]
     labels.append({"name": COURT_LABEL, "type": "skeleton", "sublabels": sublabels, "svg": court_svg()})
     return labels
 
@@ -73,6 +73,19 @@ def label_attribute_updates(current: Iterable[tuple[int, str, Iterable[str]]]) -
         if missing:
             updates.append({"id": label_id, "attributes": missing})
     return updates
+
+
+def court_label_update(court_id: int, nodes: Iterable[tuple[int, str]], *, svg: str) -> dict[str, Any] | None:
+    """Patch of the task's `court` skeleton that gives its nodes their readable names (None: already named).
+
+    *nodes* is (label id, name) per node; ids and the template CVAT stored (*svg*) are kept, so the
+    annotations stay on their nodes. CVAT only renames a node through its skeleton.
+    """
+    current = list(nodes)
+    renamed = [(i, NODE_NAMES.get(name, name)) for i, name in current]
+    if renamed == current:
+        return None
+    return {"id": court_id, "svg": svg, "sublabels": [{"id": i, "name": n, "type": "points"} for i, n in renamed]}
 
 
 # --------------------------------------------------------------------------- export
@@ -151,7 +164,7 @@ def _export_court(root: ET.Element, keypoints: dict[int, dict[str, tuple[float, 
         for lm in COURT_LANDMARKS:
             point = keypoints[frame].get(lm.id)
             ET.SubElement(skeleton, "points", {
-                "label": lm.id, "keyframe": "1", "outside": "0" if point else "1", "occluded": "0",
+                "label": NODE_NAMES[lm.id], "keyframe": "1", "outside": "0" if point else "1", "occluded": "0",
                 "points": f"{point[0]!r},{point[1]!r}" if point else "0,0"})
 
 
@@ -223,10 +236,11 @@ def _court_keypoints(track: ET.Element) -> dict[int, dict[str, tuple[float, floa
         frame = int(skeleton.get("frame", "0")) + 1
         for point in skeleton.iter("points"):
             is_key = point.get("keyframe", skeleton.get("keyframe")) == "1"
-            if not is_key or point.get("outside") == "1" or point.get("label") not in LANDMARKS_BY_ID:
+            landmark = landmark_of(point.get("label", ""))
+            if not is_key or point.get("outside") == "1" or landmark is None:
                 continue
             u, v = (float(c) for c in point.get("points", "0,0").split(";")[0].split(","))
-            keypoints.setdefault(frame, {})[point.get("label", "")] = (u, v)
+            keypoints.setdefault(frame, {})[landmark] = (u, v)
     return keypoints
 
 

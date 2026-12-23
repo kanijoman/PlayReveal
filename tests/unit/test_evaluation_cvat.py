@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
@@ -14,11 +15,13 @@ from playreveal.evaluation.annotations import (
 )
 from playreveal.evaluation.cvat import (
     annotation_to_cvat_xml,
+    court_label_update,
     cvat_labels,
     cvat_xml_to_annotation,
     export_mismatches,
     label_attribute_updates,
 )
+from playreveal.evaluation.cvat_template import NODE_NAMES, landmark_of
 
 pytestmark = pytest.mark.unit
 
@@ -156,7 +159,53 @@ def test_labels_cover_every_class_and_landmark() -> None:
     assert {"player", "referee", "ball", "hoop", "other_person", "court"} <= set(labels)
     assert {a["name"] for a in labels["player"]["attributes"]} == {"team", "jersey", "name"}
     court_points = {s["name"] for s in labels["court"]["sublabels"]}
-    assert {"m_c", "ft_l_b", "3p_r_c"} <= court_points
+    assert {landmark_of(name) for name in court_points} == set(LANDMARKS_BY_ID)
+
+
+class TestCourtNodeNames:
+    """CVAT shows each court node by a name a person can place (c_bl said nothing); the bench keeps the ids."""
+
+    def test_every_landmark_has_its_own_readable_name(self) -> None:
+        names = [NODE_NAMES[lm.id] for lm in COURT_LANDMARKS]
+        assert len(set(names)) == len(COURT_LANDMARKS)
+        assert not set(names) & set(LANDMARKS_BY_ID)
+        assert NODE_NAMES["c_bl"] == "esquina izq. cerca" and NODE_NAMES["m_c"] == "centro"
+
+    def test_the_court_skeleton_and_its_template_use_the_names(self) -> None:
+        court = next(lab for lab in cvat_labels() if lab["name"] == "court")
+        assert [s["name"] for s in court["sublabels"]] == [NODE_NAMES[lm.id] for lm in COURT_LANDMARKS]
+        assert 'data-label-name="centro"' in court["svg"] and 'data-label-name="m_c"' not in court["svg"]
+
+    def test_the_export_names_the_nodes_and_the_import_gives_back_the_ids(self) -> None:
+        xml = annotation_to_cvat_xml(_annotation(), n_frames=_N_FRAMES, width=1280, height=720)
+        labels = {p.get("label") for p in ET.fromstring(xml).iter("points")}
+        assert "centro" in labels and not labels & set(LANDMARKS_BY_ID)
+        assert cvat_xml_to_annotation(xml, clip_id="c1", n_frames=_N_FRAMES).keypoints == _annotation().keypoints
+
+    @pytest.mark.parametrize(("label", "landmark"), [
+        ("centro", "m_c"), ("triple der. centro", "3p_r_c"), ("m_c", "m_c"), ("otra cosa", None)])
+    def test_a_node_label_gives_its_landmark_old_ids_included(self, label: str, landmark: str | None) -> None:
+        assert landmark_of(label) == landmark
+
+
+class TestCourtLabelUpdate:
+    """Tasks created with the landmark ids as node names: one patch of the skeleton renames them."""
+
+    _OLD = [(100 + i, lm.id) for i, lm in enumerate(COURT_LANDMARKS)]
+
+    def test_every_node_is_renamed_keeping_its_id_and_the_stored_template(self) -> None:
+        update = court_label_update(7, self._OLD, svg="<circle data-label-id='100'/>")
+        assert update is not None and update["id"] == 7 and update["svg"] == "<circle data-label-id='100'/>"
+        assert update["sublabels"][0] == {"id": 100, "name": "esquina izq. cerca", "type": "points"}
+        assert [s["id"] for s in update["sublabels"]] == [i for i, _ in self._OLD]
+
+    def test_a_task_already_renamed_needs_nothing(self) -> None:
+        current = [(i, NODE_NAMES[name]) for i, name in self._OLD]
+        assert court_label_update(7, current, svg="") is None
+
+    def test_a_node_that_is_not_a_landmark_keeps_its_name(self) -> None:
+        update = court_label_update(7, [(1, "c_bl"), (2, "extra")], svg="")
+        assert update is not None and update["sublabels"][1] == {"id": 2, "name": "extra", "type": "points"}
 
 
 def _keyframes(xml: str, label: str = "player") -> list[tuple[int, str]]:

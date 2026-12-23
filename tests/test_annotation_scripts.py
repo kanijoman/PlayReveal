@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from playreveal.config import PreannotationConfig
+from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
@@ -24,6 +25,7 @@ from playreveal.evaluation.annotations import (
 )
 from playreveal.evaluation.bench import BenchClip, BenchManifest, ClipKind, save_manifest
 from playreveal.evaluation.cvat import annotation_to_cvat_xml
+from playreveal.evaluation.cvat_template import NODE_NAMES
 from playreveal.evaluation.preannotation import SamFrame
 from tests.cvat_fakes import FakeClient as _FakeClient
 
@@ -427,3 +429,48 @@ def test_update_labels_with_clips_touches_only_those_and_fails_when_one_has_no_t
     assert _update_labels(tmp_path, client, "c2", "c3") == 1
     assert all(task.updates == [] for task in client.tasks.items)
     assert "c3" in capsys.readouterr().out
+
+
+class _CourtIdsTask(_LegacyTask):
+    """A task whose court skeleton was created with the landmark ids as node names (before #179)."""
+
+    def __init__(self, task_id: int, name: str) -> None:
+        super().__init__(task_id, name, with_name=True)
+        self.nodes = {100 + i: lm.id for i, lm in enumerate(COURT_LANDMARKS)}
+
+    def get_labels(self) -> list[SimpleNamespace]:
+        court = SimpleNamespace(id=9, name="court", attributes=[], svg="<svg/>",
+                                sublabels=[SimpleNamespace(id=i, name=n) for i, n in self.nodes.items()])
+        return [*super().get_labels(), court]
+
+    def update(self, payload: dict) -> None:
+        self.updates.append(payload)
+        for label in payload["labels"]:
+            self.nodes |= {s["id"]: s["name"] for s in label.get("sublabels", [])}
+
+
+def test_update_labels_gives_the_court_nodes_their_readable_names_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = _FakeClient()
+    task = _CourtIdsTask(1, "c1")
+    client.tasks.items = [task]
+    assert _update_labels(tmp_path, client, "c1") == 0
+    ((court,),) = [update["labels"] for update in task.updates]
+    assert court["id"] == 9 and court["svg"] == "<svg/>"
+    assert task.nodes == {100 + i: NODE_NAMES[lm.id] for i, lm in enumerate(COURT_LANDMARKS)}
+    assert "nodos de la pista" in capsys.readouterr().out
+    assert _update_labels(tmp_path, client, "c1") == 0 and len(task.updates) == 1
+
+
+def test_upload_renames_the_nodes_of_an_existing_task_before_sending_them_regression(tmp_path: Path) -> None:
+    """The file carries the readable names, and CVAT refuses it in a task whose nodes still have the ids."""
+    client, nodes_at_import = _FakeClient(), []
+    task = _CourtIdsTask(1, "c1")
+    task.get_annotations = lambda: SimpleNamespace(tracks=[1], shapes=[], tags=[])
+    task.import_annotations = lambda **kwargs: nodes_at_import.append(dict(task.nodes))
+    client.tasks.items = [task]
+    assert _load("cvat_bench").main(
+        ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)), "upload", "c1",
+         "--source", str(_pre_annotation(tmp_path)), "--force"], client_factory=lambda: client) == 0
+    assert nodes_at_import == [{100 + i: NODE_NAMES[lm.id] for i, lm in enumerate(COURT_LANDMARKS)}]

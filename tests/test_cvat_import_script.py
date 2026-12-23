@@ -12,6 +12,7 @@ from playreveal.evaluation.annotations import (
     TrackAttributes,
     TrackClass,
     load_annotation,
+    save_annotation,
 )
 from playreveal.evaluation.cvat import annotation_to_cvat_xml
 from tests.test_annotation_scripts import _load, _manifest
@@ -75,6 +76,25 @@ def _task_export(tmp_path: Path, *, name: str, size: int, boxes: tuple[int, ...]
         f'<box frame="{max(boxes)}" keyframe="1" outside="1" occluded="0" xtl="10" ytl="20" xbr="50" ybr="110"/>'
         "</track></annotations>", encoding="utf-8")
     return path
+
+
+@pytest.mark.parametrize("on_disk", [{3: {"c_bl": (11.0, 21.0)}}, None])
+def test_import_keeps_the_court_annotated_in_the_web_regression(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], on_disk: dict | None) -> None:
+    """#184: the old draft of the CVAT task replaced the points a person had placed in the web (#183)."""
+    script, (base, target) = _load("cvat_bench"), _bench(tmp_path)
+    if on_disk:
+        save_annotation(ClipAnnotation(clip_id="c1", keypoints=on_disk), target, manual=False)
+    draft = ClipAnnotation(clip_id="c1", keypoints={2: {"c_bl": (99.0, 99.0), "c_tl": (5.0, 5.0)}}, boxes=[
+        AnnotatedBox(frame=1, track_id=2, x=10, y=20, w=40, h=90, cls=TrackClass.PLAYER)])
+    export = tmp_path / "export.xml"
+    export.write_text(annotation_to_cvat_xml(draft, n_frames=6, width=320, height=180), encoding="utf-8")
+    listed = tmp_path / "court-frames.json"
+    listed.write_text('{"c1": [3]}', encoding="utf-8")
+    assert script.main([*base, "--court-frames", str(listed), "import", "c1", str(export)]) == 0
+    annotation = load_annotation(target, clip_id="c1", n_frames=6)
+    assert annotation.keypoints == (on_disk or {}) and len(annotation.boxes) == 1
+    assert "c1: la pista se anota en la web; no se importa la de CVAT" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("name", "size", "mentions"), [
