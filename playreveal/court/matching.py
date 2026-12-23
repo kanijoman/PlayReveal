@@ -21,11 +21,27 @@ _MIN_MATCHES = 4  # a homography needs four correspondences
 
 @dataclass(frozen=True)
 class FrameMotion:
-    """Homography moving the pixels of the first frame onto the second, and how well it was backed."""
+    """Homography moving the pixels of the first frame onto the second, and the matches that back it."""
 
     matrix: np.ndarray
-    inliers: int
-    inlier_ratio: float
+    first: np.ndarray  # k x 2, matched points of the first frame that agree with the homography
+    second: np.ndarray  # and where the second one sees them
+    inlier_ratio: float  # share of the matches that agree
+
+    @property
+    def inliers(self) -> int:
+        return len(self.first)
+
+
+def agreed_motion(first: np.ndarray, second: np.ndarray, threshold_px: float) -> FrameMotion | None:
+    """The homography most of the matched points (k x 2 each) agree on (RANSAC), or None without one."""
+    import cv2
+
+    matrix, mask = cv2.findHomography(first, second, cv2.RANSAC, threshold_px)
+    if matrix is None or mask is None:
+        return None
+    agree = mask.ravel().astype(bool)
+    return FrameMotion(np.asarray(matrix, dtype=np.float64), first[agree], second[agree], float(agree.mean()))
 
 
 @dataclass(frozen=True)
@@ -67,11 +83,7 @@ def match_frames(first: FrameFeatures, second: FrameFeatures, cfg: CourtTracking
         return None
     src = np.array([first.points[m.queryIdx] for m in good], dtype=np.float32)
     dst = np.array([second.points[m.trainIdx] for m in good], dtype=np.float32)
-    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_threshold_px)
-    if matrix is None or mask is None:
+    motion = agreed_motion(src, dst, cfg.ransac_threshold_px)
+    if motion is None or motion.inliers < cfg.match_min_inliers or motion.inlier_ratio < cfg.match_min_inlier_ratio:
         return None
-    inliers = int(mask.sum())
-    ratio = inliers / len(good)
-    if inliers < cfg.match_min_inliers or ratio < cfg.match_min_inlier_ratio:
-        return None
-    return FrameMotion(matrix=np.asarray(matrix, dtype=np.float64), inliers=inliers, inlier_ratio=ratio)
+    return motion

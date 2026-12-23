@@ -57,6 +57,18 @@ class TestMatchFrames:
         assert motion is not None and motion.inliers >= cfg.match_min_inliers
         assert _moved_error(motion.matrix, first, second) < 2.0  # px of a 640 px frame
 
+    def test_it_gives_the_matched_points_that_agree_with_the_motion(self) -> None:
+        """The camera is adjusted to the points themselves (#187): the players' own must not be among them."""
+        canvas = _grain_canvas(7)
+        motion = match_frames(
+            extract_features(_frame(canvas, 0, players=4), _CFG, None),
+            extract_features(_frame(canvas, 30, players=4), _CFG, None),
+            _CFG,
+        )
+        assert motion is not None and motion.first.shape == motion.second.shape == (motion.inliers, 2)
+        carried = cv2.perspectiveTransform(motion.first[:, None].astype(np.float64), _camera(30) @ np.linalg.inv(_camera(0)))
+        assert np.abs(carried[:, 0] - motion.second).max() < _CFG.ransac_threshold_px + 1.0
+
     def test_players_moving_against_the_court_do_not_drag_the_match(self) -> None:
         canvas = _grain_canvas(4)
         motion = match_frames(

@@ -132,3 +132,61 @@ class AutoAnchorConfig(BaseModel):
     keypoint_step_frames: int = Field(5, gt=0)
     pooled_ransac_m: float = Field(0.5, gt=0.0)
     min_pooled_points: int = Field(8, ge=4)
+
+
+class CameraConfig(BaseModel):
+    """One calibration per match (#187): the camera is adjusted to what its keyframes have in common and to
+    the court lines they see. Pixels are those of `CourtTrackingConfig.analysis_width`."""
+
+    model_config = {"frozen": True}
+
+    # Links between frames: matched points kept of each one, spread over what both frames see, and the
+    # inliers from which more of them do not make a link any better.
+    link_points: int = Field(24, ge=4)
+    full_weight_inliers: int = Field(200, gt=0)
+    # Map of the keyframes: starting focals tried (shortest and longest in picture widths, and how many),
+    # how wrong a link may be at each round (px), and how much at the end to say that it agrees.
+    map_focals: tuple[float, float] = (0.6, 4.0)
+    map_starts: int = Field(16, gt=0)
+    map_scales_px: tuple[float, ...] = (60.0, 15.0, 4.0, 2.0)
+    agree_px: float = Field(6.0, gt=0.0)
+    # Court lines: weight of those of a frame against its links, the distance (px) at which one stops being
+    # right, the template points a frame must have in view to weigh in full, and the distance within which
+    # a line counts as found.
+    line_weight: float = Field(1.0, gt=0.0)
+    line_scale_px: float = Field(1.5, gt=0.0)
+    min_line_points: int = Field(60, gt=0)
+    line_hit_px: float = Field(1.33, gt=0.0)
+    # Search of the court: random cameras tried, where they may stand (m: along the court, before the near
+    # sideline, height) and their focal (picture widths); the views whose lines score them, the line pixels
+    # taken of each class in each (none below `min_class_pixels`, less weight below `full_class_pixels`,
+    # both of the line model), and the distance (m) beyond which a pixel is just wrong.
+    search_cameras: int = Field(30_000, gt=0)
+    camera_ranges_m: tuple[tuple[float, float], ...] = ((3.0, 25.0), (-28.0, -1.5), (2.5, 14.0))
+    camera_focals: tuple[float, float] = (0.55, 3.2)
+    search_views: int = Field(6, gt=0)
+    search_points: int = Field(60, gt=0)
+    min_class_pixels: int = Field(25, gt=0)
+    full_class_pixels: int = Field(300, gt=0)
+    search_cap_m: float = Field(1.5, gt=0.0)
+    # The best of them, refined with the lines of more views: how many, and from how far (px) a line pulls.
+    search_starts: int = Field(8, gt=0)
+    fit_views: int = Field(24, gt=0)
+    fit_caps_px: tuple[float, ...] = (31.0, 11.0, 3.5)
+    min_fit_scale_px: float = Field(1.0, gt=0.0)
+    # Whole adjustment, coarse to fine: how wrong a link may be and from how far a line pulls (px), and how
+    # much of a lens is usual (the radial term of `camera.model.bend`; the bench spans -0.06 to 0.13).
+    adjust_stages_px: tuple[tuple[float, float], ...] = ((60.0, 24.0), (15.0, 12.0), (4.0, 6.0), (2.0, 4.0))
+    usual_lens: float = Field(0.1, gt=0.0)
+    # The court is found when at least this share of the lines in view is where the camera says. The bench
+    # leaves no doubt: 0.5 or more in the halls where it is, 0.1 or less where it is not.
+    min_score: float = Field(0.4, gt=0.0, le=1.0)
+    # Any other frame is placed by its links to the keyframes that look the most like the last one, and to
+    # some spread over all of them when those have fewer matched points than needed (after a cut).
+    locate_closest: int = Field(4, gt=0)
+    locate_spread: int = Field(16, gt=0)
+    locate_inliers: int = Field(150, gt=0)
+    locate_scales_px: tuple[float, ...] = (15.0, 4.0, 2.0)
+    # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops.
+    max_steps: int = Field(20, gt=0)
+    min_gain: float = Field(1e-5, gt=0.0)

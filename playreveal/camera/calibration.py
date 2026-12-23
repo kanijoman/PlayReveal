@@ -1,0 +1,156 @@
+"""One calibration per match (#187): the camera is found once, and every other frame is placed on it.
+
+The camera of a broadcast stands on its tripod for the whole match, so a hundred keyframes say all there is
+to know about it: where it stands, its lens, and what the hall looks like from there. They are adjusted
+together to the links between them and to the court lines in all of them. A frame is then placed by what it
+has in common with the keyframes; its own lines, half hidden by the players, would only make it worse.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+import numpy as np
+
+from playreveal.camera.adjust import Equations, Evidence, adjust, free_unknowns
+from playreveal.camera.court_search import find_court
+from playreveal.camera.keyframe_map import Motions, map_keyframes, turned_through
+from playreveal.camera.line_evidence import LineEvidence, LineMaps, line_maps, line_share
+from playreveal.camera.links import LinkEvidence, link_errors, pack_links
+from playreveal.camera.model import (
+    SHARED_UNKNOWNS,
+    VIEW_UNKNOWNS,
+    CameraViews,
+    closest_views,
+    from_centre,
+    spread_views,
+)
+from playreveal.config import CameraConfig, CourtTrackingConfig
+from playreveal.court.matching import FrameFeatures, FrameMotion, match_frames
+
+_THREADS = 8
+_MIN_KEYFRAMES = 2
+
+
+class CourtNotFoundError(ValueError):
+    """The court cannot be placed in this video; the message says why."""
+
+
+@dataclass(frozen=True)
+class MatchCamera:
+    """The calibrated camera of a match: its keyframes, in court axes."""
+
+    members: list[int]  # the keyframes it was found with, by their number
+    features: list[FrameFeatures]  # theirs
+    views: CameraViews  # theirs
+    score: float  # share of the court lines in view that are where the camera says
+    cfg: CameraConfig
+    track: CourtTrackingConfig
+
+    def locate(self, features: FrameFeatures, near: CameraViews | None = None) -> CameraViews | None:
+        """The camera (one view) in a frame with those features; None when it does not show this hall from here.
+
+        *near* is where it was a moment before: the keyframes that look the same way are tried first.
+        """
+        motions = self._links_from([] if near is None else closest_views(self.views, near, self.cfg.locate_closest), features)
+        if sum(m.inliers for m in motions.values()) < self.cfg.locate_inliers:
+            motions |= self._links_from(spread_views(self.views, self.cfg.locate_spread), features)
+            if not motions:
+                return None
+            best = max(motions, key=lambda row: motions[row].inliers)
+            alike = closest_views(self.views, self.views.take([best]), self.cfg.locate_closest)
+            motions |= self._links_from([row for row in alike if row not in motions], features)
+        return self._placed(motions)
+
+    def _links_from(self, rows: Iterable[int], features: FrameFeatures) -> dict[int, FrameMotion]:
+        found = {row: match_frames(self.features[row], features, self.track) for row in rows}
+        return {row: motion for row, motion in found.items() if motion is not None}
+
+    def _placed(self, motions: dict[int, FrameMotion]) -> CameraViews | None:
+        """The view that agrees best with its links to some keyframes, which stay where they are."""
+        known, size, last = self.views.take(list(motions)), self.views.size, len(motions)
+        links = pack_links({(i, last): m for i, m in enumerate(motions.values())}, size, self.cfg)
+        to_centre = from_centre(size)
+        starts = [_with_view(known, *turned_through(to_centre @ m.matrix @ np.linalg.inv(to_centre), rotation, focal))
+                  for m, rotation, focal in zip(motions.values(), known.rotations, known.focals, strict=True)]
+        views = min(starts, key=LinkEvidence(links, self.cfg.locate_scales_px[0]).cost)
+        free = np.zeros(VIEW_UNKNOWNS * (last + 1) + SHARED_UNKNOWNS, bool)
+        free[VIEW_UNKNOWNS * last :][:VIEW_UNKNOWNS] = True
+        for scale in self.cfg.locate_scales_px:
+            views = adjust(views, [LinkEvidence(links, scale)], free, self.cfg)
+        return views.take([last]) if link_errors(links, views).min() < self.cfg.agree_px else None
+
+
+def _with_view(views: CameraViews, rotation: np.ndarray, focal: float) -> CameraViews:
+    return CameraViews(np.concatenate([views.rotations, rotation[None]]), np.append(views.focals, focal),
+                       views.position, views.lens, views.size)
+
+
+def calibrate_camera(
+    features: Sequence[FrameFeatures],
+    labels: Sequence[np.ndarray],
+    size: tuple[int, int],
+    hidden: np.ndarray | None,
+    cfg: CameraConfig,
+    track: CourtTrackingConfig,
+) -> MatchCamera:
+    """The camera of a match from its keyframes: their local features (pixels of a picture of *size*) and court
+    lines (class images of the line model, of any width). *hidden* marks the burnt-in graphics.
+
+    Raises CourtNotFoundError when the keyframes do not show a court: better no court than a wrong one.
+    """
+    motions = _links_between(features, track)
+    found = map_keyframes(motions, len(features), size, cfg)
+    if len(found.members) < _MIN_KEYFRAMES:
+        raise CourtNotFoundError("the keyframes have nothing in common: no camera to calibrate")
+    members = found.members
+    maps = line_maps([labels[i] for i in members], size, hidden)
+    camera = find_court(found, maps, [labels[i] for i in members], cfg)
+    if camera is None:
+        raise CourtNotFoundError("no court line is seen in the keyframes")
+    row = {keyframe: i for i, keyframe in enumerate(members)}
+    camera = _adjusted(camera, {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}, maps, cfg)
+    score = line_share(maps, camera, cfg)
+    _check(camera, score, cfg)
+    return MatchCamera(members, [features[i] for i in members], camera, score, cfg, track)
+
+
+def _links_between(features: Sequence[FrameFeatures], track: CourtTrackingConfig) -> dict[tuple[int, int], FrameMotion]:
+    pairs = [(i, j) for i in range(len(features)) for j in range(i + 1, len(features))]
+    with ThreadPoolExecutor(_THREADS) as pool:
+        found = pool.map(lambda pair: match_frames(features[pair[0]], features[pair[1]], track), pairs)
+        return {pair: motion for pair, motion in zip(pairs, found, strict=True) if motion is not None}
+
+
+def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig) -> CameraViews:
+    """Every unknown at once: rotations and focals, the position and the lens, to the links and the lines."""
+    links, free = pack_links(motions, camera.size, cfg), free_unknowns(len(camera), position=True, lens=True)
+    for scale, cap in cfg.adjust_stages_px:
+        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), _UsualLens(cfg.usual_lens)]
+        camera = adjust(camera, evidence, free, cfg)
+    return camera
+
+
+@dataclass(frozen=True)
+class _UsualLens:
+    """A lens hardly bends the picture unless the rest of the evidence says so."""
+
+    spread: float
+
+    def cost(self, views: CameraViews) -> float:
+        return (views.lens / self.spread) ** 2
+
+    def equations(self, views: CameraViews) -> Equations:
+        last = VIEW_UNKNOWNS * len(views) + SHARED_UNKNOWNS - 1
+        return Equations(np.array([[last]]), np.full((1, 1, 1), self.spread**-2), np.array([[views.lens / self.spread**2]]))
+
+
+def _check(camera: CameraViews, score: float, cfg: CameraConfig) -> None:
+    low, high = np.array(cfg.camera_ranges_m).T
+    if score < cfg.min_score:
+        raise CourtNotFoundError(f"only {score:.0%} of the court lines are where they should be: the court is not found")
+    if not ((camera.position >= low) & (camera.position <= high)).all():
+        place = ", ".join(f"{v:.1f}" for v in camera.position)
+        raise CourtNotFoundError(f"the court would be seen from ({place}) m, where no camera stands")

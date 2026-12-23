@@ -18,7 +18,13 @@ from typing import TypeVar
 import numpy as np
 
 from playreveal.config import CourtTrackingConfig
-from playreveal.court.matching import FrameFeatures, FrameMotion, extract_features, match_frames
+from playreveal.court.matching import (
+    FrameFeatures,
+    FrameMotion,
+    agreed_motion,
+    extract_features,
+    match_frames,
+)
 
 _LK_WINDOW = (21, 21)
 _LK_PYRAMID_LEVELS = 3
@@ -63,19 +69,13 @@ def estimate_motion(
 
     *overlay* (see `overlay.static_overlay_mask`) marks pixels that must not give features.
     """
-    import cv2
-
     src, dst = _track_features(prev, cur, cfg, overlay)
     if len(src) < max(_MIN_MATCHES, cfg.min_inliers):
         return None
-    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, cfg.ransac_threshold_px)
-    if matrix is None or mask is None:
+    motion = agreed_motion(src, dst, cfg.ransac_threshold_px)
+    if motion is None or motion.inliers < cfg.min_inliers or motion.inlier_ratio < cfg.min_inlier_ratio:
         return None
-    inliers = int(mask.sum())
-    ratio = inliers / len(src)
-    if inliers < cfg.min_inliers or ratio < cfg.min_inlier_ratio:
-        return None
-    return FrameMotion(matrix=np.asarray(matrix, dtype=np.float64), inliers=inliers, inlier_ratio=ratio)
+    return motion
 
 
 def is_shot_cut(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> bool:

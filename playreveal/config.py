@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from playreveal.config_court import (
     AutoAnchorConfig,
     CalibrationConfig,
+    CameraConfig,
     CourtLineFitConfig,
     CourtModelsConfig,
     CourtTrackingConfig,
@@ -23,6 +24,7 @@ __all__ = [
     "AutoAnchorConfig",
     "BallContactConfig",
     "CalibrationConfig",
+    "CameraConfig",
     "CourtLineFitConfig",
     "CourtModelsConfig",
     "CourtTrackingConfig",
