@@ -64,6 +64,7 @@ export default function BenchCourtFrame({ clipId, frame, extracted, onDirtyChang
           }}
           overlay={showCourt ? overlay.data?.lines : undefined}
           markedIds={overlay.data?.deviating}
+          uncheckedIds={overlay.data?.unchecked}
         />
       </div>
       <div className="w-72 shrink-0 space-y-3">

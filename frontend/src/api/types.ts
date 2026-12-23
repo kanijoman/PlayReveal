@@ -172,7 +172,7 @@ export interface CourtPoints {
 
 /** too_few: under 4 points; degenerate: they do not fix the court (three or more on one line). */
 export type CourtOverlayStatus = 'ok' | 'too_few' | 'degenerate';
-/** exact: 4 points (the court passes through all); unclear: some disagree, too few to say which. */
+/** exact: 4 points (the court passes through all); unclear: they disagree, too few or too close to say which. */
 export type CourtCheck = 'exact' | 'agree' | 'deviating' | 'unclear';
 
 /** Returned by POST /bench/court/clips/{id}/overlay: the court the points define. */
@@ -182,4 +182,5 @@ export interface CourtOverlayResponse {
   residuals: Record<string, number>; // px from each point to the court drawn
   deviating: string[]; // points off where the others put them (the court is drawn without them)
   check: CourtCheck | null; // null when no court is drawn
+  unchecked: string[]; // points that agree but the others place too loosely to tell (#185)
 }

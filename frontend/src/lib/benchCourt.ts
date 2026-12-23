@@ -2,7 +2,7 @@
  * Court annotation of the calibration bench (#183): the saved points of a frame as the picker places
  * them and back, whether there are unsaved changes, and moving through the frames. Pure, for node tests.
  */
-import type { BenchCourtClipResponse, CourtPointMap } from '../api/types';
+import type { BenchCourtClipResponse, CourtCheck, CourtOverlayResponse, CourtPointMap } from '../api/types';
 import type { PlacedPoint } from '../court/placedPoint';
 import { REFERENCE_POINTS } from '../court/referencePoints';
 
@@ -41,7 +41,18 @@ export function annotatedFrames(clip: BenchCourtClipResponse): number {
   return clip.frames.filter((f) => f.points > 0).length;
 }
 
-/** Where the named points are among the placed ones: the indices the canvas rings in red. */
+/** Where the named points are among the placed ones: the indices the canvas rings. */
 export function indicesOf(placed: PlacedPoint[], ids: string[]): number[] {
   return placed.flatMap((p, i) => (ids.includes(p.refId) ? [i] : []));
+}
+
+/** What the panel says of a court drawn: the server's check, except that the points only all agree
+ * when the others check every one of them; otherwise only the checked ones do, if any (#185). */
+export type CourtVerdict = CourtCheck | 'agreePartly' | 'agreeUnchecked';
+
+export function verdictOf(overlay: CourtOverlayResponse): CourtVerdict {
+  const check = overlay.check ?? 'exact';
+  if (check !== 'agree' || overlay.unchecked.length === 0) return check;
+  const noneChecked = Object.keys(overlay.residuals).every((id) => overlay.unchecked.includes(id));
+  return noneChecked ? 'agreeUnchecked' : 'agreePartly';
 }

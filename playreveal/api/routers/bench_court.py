@@ -116,11 +116,13 @@ def save_points(clip_id: str, frame: int, body: CourtPoints,
 def overlay(clip_id: str, body: CourtPoints, cfg: Phase1Config = Depends(config)) -> CourtOverlayResponse:  # noqa: B008
     """The court the points define over the clip's frames, and which points disagree with the others."""
     clip = _listed(cfg, clip_id)
+    checks = PreannotationConfig()
     try:
         drawn = court_overlay(body.points, width=clip.width, height=clip.height,
                               step_m=EvaluationConfig().court_overlay_step_m,
-                              deviation_px=PreannotationConfig().court_node_deviation_px)
+                              deviation_px=checks.court_node_deviation_px,
+                              click_noise_px=checks.court_click_noise_px)
     except ValueError as err:
         raise _unprocessable(err) from err
     return CourtOverlayResponse(status=drawn.status, lines=drawn.lines, residuals=drawn.residuals,
-                                deviating=drawn.deviating, check=drawn.check)
+                                deviating=drawn.deviating, check=drawn.check, unchecked=drawn.unchecked)

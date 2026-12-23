@@ -34,10 +34,13 @@ interface Props {
   overlay?: Polylines;
   /** Points to ring in red by id (the ones that disagree with the others). */
   markedIds?: string[];
+  /** Points to ring in dashed yellow by id: the others place them too loosely to check them (#185). */
+  uncheckedIds?: string[];
 }
 
 const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
-  ({ frameUrl, outlierIndices = NO_OUTLIERS, initialPoints = NO_POINTS, onPointsChange, overlay, markedIds = NO_IDS }, ref) => {
+  ({ frameUrl, outlierIndices = NO_OUTLIERS, initialPoints = NO_POINTS, onPointsChange, overlay, markedIds = NO_IDS,
+    uncheckedIds = NO_IDS }, ref) => {
     const { placed, activeId, setActiveId, place, remove, clear } = usePlacedPoints(initialPoints, onPointsChange);
     const [isHovering, setIsHovering] = useState(false);
     // The points of the last getPoints(): the outlier indices of a verdict refer to them (#123).
@@ -50,6 +53,7 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
       placed,
       (pts) => [...outlierMarks(pts, sentRef.current, outlierIndices), ...indicesOf(pts, markedIds)],
       overlay,
+      (pts) => indicesOf(pts, uncheckedIds),
     );
     const { zoomCanvasRef, drawZoom } = useZoomLoupe(canvasRef);
 
@@ -65,7 +69,7 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
     useEffect(() => {
       redraw(placed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [outlierIndices, overlay, markedIds]);
+    }, [outlierIndices, overlay, markedIds, uncheckedIds]);
 
     /** Bitmap pixel under the pointer, or null when it is in a letterbox band (#117). */
     function pixelUnderPointer(e: React.MouseEvent<HTMLCanvasElement>): { x: number; y: number } | null {

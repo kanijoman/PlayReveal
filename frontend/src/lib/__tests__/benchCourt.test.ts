@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BenchCourtClipResponse } from '../../api/types';
-import { annotatedFrames, indicesOf, samePoints, stepFrame, toPlaced, toPointMap } from '../benchCourt';
+import type { BenchCourtClipResponse, CourtCheck, CourtOverlayResponse } from '../../api/types';
+import { annotatedFrames, indicesOf, samePoints, stepFrame, toPlaced, toPointMap, verdictOf } from '../benchCourt';
 
 describe('saved points and placed points (#183)', () => {
   it('the saved points come back in the order of the catalogue', () => {
@@ -67,5 +67,29 @@ describe('indicesOf', () => {
   it('gives where the named points are among the placed ones (the marks of the canvas)', () => {
     const placed = toPlaced({ c_bl: [1, 2], m_c: [5, 6], m_bl: [3, 4] });
     expect(indicesOf(placed, ['m_bl', 'zz'])).toEqual([1]);
+  });
+});
+
+describe('verdictOf (#185)', () => {
+  // A court is only checked with five points or more: the ones the panel lists.
+  const PLACED = ['ft_r_t', 'ft_r_b', 'ln_r_bt', 'ln_r_bb', '3p_r_c'];
+  const drawn = (check: CourtCheck | null, unchecked: string[] = []): CourtOverlayResponse => ({
+    status: 'ok', lines: [], residuals: Object.fromEntries(PLACED.map((id) => [id, 2])), deviating: [],
+    check, unchecked,
+  });
+
+  it('says every point agrees only when the others check every one of them', () => {
+    expect(verdictOf(drawn('agree'))).toBe('agree');
+    expect(verdictOf(drawn('agree', ['ln_r_bb']))).toBe('agreePartly');
+  });
+
+  it('does not say the points agree when the others check none of them (claret-tgn-1, frame 1876)', () => {
+    expect(verdictOf(drawn('agree', [...PLACED].reverse()))).toBe('agreeUnchecked');
+  });
+
+  it('keeps the other verdicts as the server gives them', () => {
+    expect(verdictOf(drawn('unclear'))).toBe('unclear');
+    expect(verdictOf(drawn('deviating', ['ln_r_bb']))).toBe('deviating');
+    expect(verdictOf(drawn('exact'))).toBe('exact');
   });
 });

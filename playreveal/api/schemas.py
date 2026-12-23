@@ -194,5 +194,6 @@ class CourtOverlayResponse(BaseModel):
     residuals: dict[str, float]  # px from each point to the court drawn
     deviating: list[str]  # points off where the others put them (the court is drawn without them)
     # How far they could be checked (null when no court is drawn): exact (4 points, the court passes
-    # through all of them), agree, deviating, unclear (some disagree, too few to say which).
+    # through all of them), agree, deviating, unclear (they disagree, too few or too close to say which).
     check: Literal["exact", "agree", "deviating", "unclear"] | None
+    unchecked: list[str]  # points that agree but the others place too loosely to tell (#185)

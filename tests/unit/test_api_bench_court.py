@@ -98,9 +98,16 @@ class TestTheCourtDrawn:
         body = api.request("POST", "/bench/court/clips/c1/overlay", json={"points": points}).json()
         assert body["deviating"] == ["m_bl"]
 
+    def test_points_the_others_cannot_place_are_listed(self, api, bench) -> None:
+        """The jump ball: they agree, but only cc_t is placed by the others (#185)."""
+        points = _points(("ft_l_t", "ft_r_t", "cc_b", "cc_t", "m_bl"))
+        body = api.request("POST", "/bench/court/clips/c1/overlay", json={"points": points}).json()
+        assert body["check"] == "agree" and body["unchecked"] == ["cc_b", "ft_l_t", "ft_r_t", "m_bl"]
+
     def test_too_few_points_draw_nothing(self, api, bench) -> None:
         body = api.request("POST", "/bench/court/clips/c1/overlay", json={"points": _points(_SURE[:3])}).json()
-        assert body == {"status": "too_few", "lines": [], "residuals": {}, "deviating": [], "check": None}
+        assert body == {"status": "too_few", "lines": [], "residuals": {}, "deviating": [], "check": None,
+                        "unchecked": []}
 
     def test_an_unknown_point_is_a_422_that_names_it(self, api, bench) -> None:
         response = api.request("POST", "/bench/court/clips/c1/overlay", json={"points": {"zz": [1, 2]}})

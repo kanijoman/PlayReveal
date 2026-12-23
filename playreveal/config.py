@@ -391,6 +391,11 @@ class PreannotationConfig(BaseModel):
     # Measured on bfl-zamora-1: well-annotated frames stay under ~13 px, the misplaced nodes found
     # were 30-170 px off.
     court_node_deviation_px: float = Field(default=20.0, gt=0.0)
+    # How far (px) a careful click lands from the crossing it marks. A court node only counts as
+    # checked when, with the other clicks this far off, the place the others give it moves less than
+    # half of court_node_deviation_px (#185). With 3 px, a simulation of the bench frames reproduced
+    # the leave-one-out error measured on line crossings (median 0.13 m simulated, 0.11 m measured).
+    court_click_noise_px: float = Field(default=3.0, gt=0.0)
     # Importing from CVAT suggests merging a track with the one that ended up to this many frames
     # before it (5 s at 30 fps) if the jump is at most this many body heights per frame (a sprint
     # is ~0.15 heights/frame at 30 fps; the broadcast camera pans, hence the slack).

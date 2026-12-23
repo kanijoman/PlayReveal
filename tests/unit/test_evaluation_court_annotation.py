@@ -126,6 +126,24 @@ class TestCourtOverlay:
         assert check({k: truth[k] for k in _SURE} | {"m_bl": _pixel(14.0, 3.0)}) == "deviating"
         assert check({k: truth[k] for k in _SURE[:3]}) is None  # nothing drawn, nothing checked
 
+    def test_five_points_no_four_of_which_place_the_fifth_are_not_said_to_agree_regression(self) -> None:
+        """Regression (#185): claret-tgn-1 frame 1040 was «every point agrees» with the court drawn off
+        the painted lines. No four of its five points put the fifth within the threshold (nothing could
+        be told), and the check fell back to the residuals of the fit of all five, small with 2 degrees
+        of freedom left."""
+        claret_1040 = {"ln_l_bb": (206.0, 1111.0), "3p_l_c": (1773.0, 1083.0), "ft_l_t": (1486.0, 969.0),
+                       "ft_l_c": (1308.0, 1074.0), "c_tl": (1020.0, 832.0)}
+        overlay = court_overlay(claret_1040, width=2548, height=1394, step_m=_STEP, deviation_px=_DEVIATION)
+        assert overlay.status == "ok" and overlay.deviating == [] and overlay.check == "unclear"
+
+    def test_points_the_others_cannot_place_are_named_unchecked(self) -> None:
+        """The jump ball (coruna-valencia-1 115): the centre circle, the free-throw ends and the half-court
+        crossing. They agree, but only cc_t is placed by the others (#185)."""
+        truth = _truth()
+        overlay = court_overlay({k: truth[k] for k in ("ft_l_t", "ft_r_t", "cc_b", "cc_t", "m_bl")},
+                                width=_W, height=_H, step_m=_STEP, deviation_px=_DEVIATION, click_noise_px=3.0)
+        assert overlay.check == "agree" and overlay.unchecked == ["cc_b", "ft_l_t", "ft_r_t", "m_bl"]
+
     @pytest.mark.parametrize(("ids", "status"), [
         ((), "too_few"),
         (("c_bl", "c_tl", "m_bl"), "too_few"),

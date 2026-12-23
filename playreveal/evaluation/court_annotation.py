@@ -17,7 +17,7 @@ from typing import Literal
 
 import numpy as np
 
-from playreveal.config import CourtTrackingConfig
+from playreveal.config import CourtTrackingConfig, PreannotationConfig
 from playreveal.court.auto_anchor import has_well_spread_quad
 from playreveal.court.court_lines import line_polylines
 from playreveal.court.landmarks import LANDMARKS_BY_ID
@@ -28,7 +28,7 @@ from playreveal.evaluation.annotations import (
     save_annotation,
 )
 from playreveal.evaluation.bench import BenchClip
-from playreveal.evaluation.court_check import deviating_landmarks
+from playreveal.evaluation.court_check import NodeCheck, check_nodes
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography, project
 
 COURT_FRAMES_SUBDIR = "court-frames"  # <bench_dir>/court-frames/<clip>/<frame>.jpg
@@ -39,7 +39,8 @@ Points = Mapping[str, tuple[float, float]]
 Status = Literal["ok", "too_few", "degenerate"]
 # How far the points could be checked against each other (None when they draw no court):
 # exact: 4 points, the court passes through all of them whatever they are; agree: every point within
-# the threshold of the court drawn; deviating: some are named; unclear: some disagree, too few to say which.
+# the threshold of the court drawn; deviating: some are named; unclear: they do not agree and are too
+# few, or too close together, to tell which is wrong (#185).
 Check = Literal["exact", "agree", "deviating", "unclear"]
 
 
@@ -50,6 +51,7 @@ class CourtOverlay:
     residuals: dict[str, float] = field(default_factory=dict)  # px from the court drawn
     deviating: list[str] = field(default_factory=list)  # points off where the others put them (not drawn from)
     check: Check | None = None
+    unchecked: list[str] = field(default_factory=list)  # agreeing points the others place too loosely (#185)
 
 
 def load_court_frames(path: Path, clips: Mapping[str, BenchClip]) -> dict[str, list[int]]:
@@ -148,31 +150,36 @@ def _fit(points: Points, min_triangle_m2: float) -> tuple[Status, np.ndarray | N
 
 
 def court_overlay(points: Points, *, width: int, height: int, step_m: float, deviation_px: float,
+                  click_noise_px: float = PreannotationConfig().court_click_noise_px,
                   min_triangle_m2: float = CourtTrackingConfig().anchor_min_triangle_m2) -> CourtOverlay:
     """The court the points define, drawn over the image, and how far each point is from it.
 
     Points that deviate from the others are left out of the drawing: the court follows the points that
-    agree, and the wrong one stands visibly off its line.
+    agree, and the wrong one stands visibly off its line. Points that agree but that the others place
+    too loosely to tell are named as unchecked (`court_check`, #185).
     """
     status, matrix = _fit(points, min_triangle_m2)
     if matrix is None:
         return CourtOverlay(status)
-    deviating = [name for name, _ in deviating_landmarks(points, threshold_px=deviation_px,
-                                                         min_triangle_m2=min_triangle_m2)]
+    nodes = check_nodes(points, threshold_px=deviation_px, click_noise_px=click_noise_px,
+                        min_triangle_m2=min_triangle_m2)
+    deviating = [name for name, _ in nodes.deviating]
     if deviating:
         _, agreeing = _fit({k: p for k, p in points.items() if k not in deviating}, min_triangle_m2)
         matrix = matrix if agreeing is None else agreeing
     pixels = project(matrix, _court_of(points))
     residuals = {k: round(float(np.hypot(*(pixels[i] - points[k]))), 1) for i, k in enumerate(points)}
     return CourtOverlay(status, project_court_lines(matrix, width=width, height=height, step_m=step_m),
-                        residuals, deviating, _check(residuals, deviating, deviation_px))
+                        residuals, deviating, _check(residuals, nodes, deviation_px), nodes.unchecked)
 
 
-def _check(residuals: Mapping[str, float], deviating: list[str], deviation_px: float) -> Check:
-    if deviating:
+def _check(residuals: Mapping[str, float], nodes: NodeCheck, deviation_px: float) -> Check:
+    if nodes.deviating:
         return "deviating"
     if len(residuals) == MIN_PLACED_POINTS:
         return "exact"
+    if nodes.agreed is False:  # no four place the others: small residuals of the fit of all prove nothing
+        return "unclear"
     return "agree" if max(residuals.values()) <= deviation_px else "unclear"
 
 
