@@ -28,6 +28,22 @@ export function samePoints(a: CourtPointMap, b: CourtPointMap): boolean {
     && ids.every((id) => id in b && a[id][0] === b[id][0] && a[id][1] === b[id][1]);
 }
 
+/** The edits left to save once the points *sent* are stored: those made while they were on their way. */
+export function unsavedAfter(edited: CourtPointMap | null, sent: CourtPointMap): CourtPointMap | null {
+  return edited !== null && !samePoints(edited, sent) ? edited : null;
+}
+
+/** What the server said of some points, and which points they were. */
+export interface CheckedPoints {
+  points: CourtPointMap;
+  overlay: CourtOverlayResponse;
+}
+
+/** What is known of *points*: nothing while the last answer is about the ones before an edit. */
+export function checkOf(checked: CheckedPoints | undefined, points: CourtPointMap): CourtOverlayResponse | undefined {
+  return checked && samePoints(checked.points, points) ? checked.overlay : undefined;
+}
+
 /** The frame *step* places from *current* in the list, kept at its ends; the first if *current* is not listed. */
 export function stepFrame(frames: number[], current: number, step: number): number | null {
   if (frames.length === 0) return null;

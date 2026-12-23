@@ -8,3 +8,16 @@ export function runIfConfirmed(
   action();
   return true;
 }
+
+/** A navigation the router may be holding (useBlocker): waiting for an answer only when `blocked`. */
+interface HeldNavigation {
+  state: 'unblocked' | 'blocked' | 'proceeding';
+  proceed?: () => void;
+  reset?: () => void;
+}
+
+/** Let the navigation held go on only if the user confirms *message*; otherwise stay on the page. */
+export function settleBlocked(held: HeldNavigation, message: string, confirm?: (message: string) => boolean): void {
+  if (held.state !== 'blocked') return;
+  if (!runIfConfirmed(message, () => held.proceed?.(), confirm)) held.reset?.();
+}

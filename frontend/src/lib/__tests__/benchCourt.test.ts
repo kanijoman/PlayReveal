@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BenchCourtClipResponse, CourtCheck, CourtOverlayResponse } from '../../api/types';
-import { annotatedFrames, indicesOf, samePoints, stepFrame, toPlaced, toPointMap, verdictOf } from '../benchCourt';
+import {
+  annotatedFrames, checkOf, indicesOf, samePoints, stepFrame, toPlaced, toPointMap, unsavedAfter, verdictOf,
+} from '../benchCourt';
 
 describe('saved points and placed points (#183)', () => {
   it('the saved points come back in the order of the catalogue', () => {
@@ -31,6 +33,36 @@ describe('samePoints', () => {
     expect(samePoints({ c_bl: [1, 3], m_c: [5, 6] }, saved)).toBe(false);
     expect(samePoints({ ...saved, c_br: [9, 9] }, saved)).toBe(false);
     expect(samePoints({ c_bl: [1, 2] }, saved)).toBe(false);
+  });
+});
+
+describe('unsavedAfter', () => {
+  const sent = { c_bl: [1, 2] as [number, number] };
+
+  it('keeps the edits made while the points were being saved regression', () => {
+    const meanwhile = { c_bl: [1, 9] as [number, number] };
+    expect(unsavedAfter(meanwhile, sent)).toBe(meanwhile);
+  });
+
+  it('has nothing left to save when the points are still those sent', () => {
+    expect(unsavedAfter({ c_bl: [1, 2] }, sent)).toBeNull();
+    expect(unsavedAfter(null, sent)).toBeNull();
+  });
+});
+
+describe('checkOf', () => {
+  const overlay: CourtOverlayResponse = {
+    status: 'ok', lines: [], residuals: { c_bl: 1 }, deviating: [], check: 'agree', unchecked: [],
+  };
+  const checked = { points: { c_bl: [1, 2] as [number, number] }, overlay };
+
+  it('is what the server said of these points', () => {
+    expect(checkOf(checked, { c_bl: [1, 2] })).toBe(overlay);
+  });
+
+  it('says nothing of points moved since: the last verdict was about others regression', () => {
+    expect(checkOf(checked, { c_bl: [1, 60] })).toBeUndefined();
+    expect(checkOf(undefined, {})).toBeUndefined();
   });
 });
 

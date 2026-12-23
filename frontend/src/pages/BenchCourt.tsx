@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useBlocker } from 'react-router-dom';
 import { listBenchCourtClips } from '../api/benchCourt';
 import BenchCourtFrame from '../components/BenchCourtFrame';
 import BenchFrameChips from '../components/BenchFrameChips';
 import { useT } from '../i18n';
 import { annotatedFrames, stepFrame } from '../lib/benchCourt';
-import { runIfConfirmed } from '../lib/confirmAction';
+import { runIfConfirmed, settleBlocked } from '../lib/confirmAction';
 
 /**
  * Court annotation of the calibration bench (#183): the frames of bench/court-frames.json, one at a
- * time, with the court the points draw. Leaving a frame with changes not saved asks first.
+ * time, with the court the points draw. Leaving a frame with changes not saved asks first, whether to
+ * another frame, to another page (a link, Back) or closing the tab.
  */
 export default function BenchCourt() {
   const t = useT();
@@ -28,9 +30,14 @@ export default function BenchCourt() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
+  const leaving = useBlocker(({ currentLocation, nextLocation }) => (
+    dirty.current && nextLocation.pathname !== currentLocation.pathname
+  ));
+  useEffect(() => settleBlocked(leaving, t.benchCourtUnsaved), [leaving, t]);
 
   if (clips.isLoading) return <p className="p-6 text-sm text-gray-400">{t.loading}</p>;
-  if (clips.isError) {
+  // Only when there is nothing to show: leaving the editor would lose the points not saved yet.
+  if (clips.isLoadingError) {
     return <p role="alert" className="p-6 text-sm text-red-400">{t.benchCourtLoadError} {clips.error.message}</p>;
   }
   const list = clips.data ?? [];
@@ -57,6 +64,9 @@ export default function BenchCourt() {
         <h1 className="text-xl font-bold mb-1">{t.benchCourtTitle}</h1>
         <p className="text-sm text-gray-400">{t.benchCourtHint}</p>
       </div>
+      {clips.isRefetchError && (
+        <p role="alert" className="text-sm text-red-400">{t.benchCourtLoadError} {clips.error.message}</p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-gray-400">
           {t.benchCourtClip}

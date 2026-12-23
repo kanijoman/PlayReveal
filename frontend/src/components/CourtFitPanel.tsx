@@ -5,6 +5,7 @@ import { verdictOf, type CourtVerdict } from '../lib/benchCourt';
 import { courtPointLabel } from '../lib/enumLabels';
 
 interface Props {
+  /** What is known of the points as they are now; undefined while the server checks them. */
   overlay: CourtOverlayResponse | undefined;
   error: Error | null;
 }
@@ -52,7 +53,7 @@ function rowTone(overlay: CourtOverlayResponse, id: string): string {
 export default function CourtFitPanel({ overlay, error }: Props) {
   const t = useT();
   if (error) return <p role="alert" className="text-sm text-red-400">{t.benchCourtFitError} {error.message}</p>;
-  if (!overlay) return null;
+  if (!overlay) return <p className="text-sm text-gray-400">{t.benchCourtChecking}</p>;
   if (overlay.status !== 'ok') {
     return (
       <p className="text-sm text-yellow-400">
