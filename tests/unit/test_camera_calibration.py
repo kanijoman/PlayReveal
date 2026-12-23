@@ -50,15 +50,24 @@ def match() -> tuple[CameraViews, MatchCamera]:
 
 
 class TestCalibrateCamera:
-    def test_it_finds_where_the_camera_stands_and_its_lens(self, match: tuple[CameraViews, MatchCamera]) -> None:
+    def test_it_finds_where_the_camera_stands(self, match: tuple[CameraViews, MatchCamera]) -> None:
+        """And part of its lens: it is held back towards none (`usual_lens`), which hardly moves the court."""
         truth, camera = match
-        assert camera.views.position == pytest.approx(truth.position, abs=0.15)
-        assert camera.views.lens == pytest.approx(0.06, abs=0.01) and camera.score > 0.95
+        assert camera.views.position == pytest.approx(truth.position, abs=0.15) and camera.score > 0.95
+        assert 0.02 < camera.views.lens < 0.07
 
     def test_the_court_is_in_its_place_in_every_keyframe(self, match: tuple[CameraViews, MatchCamera]) -> None:
         truth, camera = match
         members = truth.take([3 * i for i in camera.members])
         assert len(members) == 17 and _court_error_m(camera.views, members) < 0.06
+
+    def test_a_line_out_of_its_place_does_not_pass_for_a_lens(self) -> None:
+        """The lens took in what the sideline was off, moved the camera 70 cm and the whole court with it."""
+        truth = panning_camera(17, position=(13.9, -7.2, 4.9))
+        labels = line_labels(truth, near_sideline_m=0.3)
+        camera = calibrate_camera(features_of(truth, _HALL, seed=1), labels, SIZE, None, _CFG, _TRACK)
+        assert camera.views.lens == pytest.approx(0.0, abs=0.01)
+        assert _court_error_m(camera.views, truth.take(camera.members)) < 0.04
 
     @pytest.mark.parametrize("name", ["no lines", "lines of somewhere else", "nothing in common", "no frames"])
     def test_it_says_that_there_is_no_court_instead_of_inventing_one(self, name: str) -> None:

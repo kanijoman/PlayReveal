@@ -137,12 +137,13 @@ class CameraConfig(BaseModel):
     fit_caps_px: tuple[float, ...] = (31.0, 11.0, 3.5)
     min_fit_scale_px: float = Field(1.0, gt=0.0)
     # Whole adjustment, coarse to fine: how wrong a link may be and from how far a line pulls (px), and how
-    # much of a lens is usual (the radial term of `camera.model.bend`; the bench spans -0.06 to 0.13).
+    # much of a lens is usual (the radial term of `camera.model.bend`; 0.03 moves the corners by 1 %). Any
+    # line out of its place asks for a lens that is not there; one that is there and is held back costs 7 cm at most.
     adjust_stages_px: tuple[tuple[float, float], ...] = ((60.0, 24.0), (15.0, 12.0), (4.0, 6.0), (2.0, 4.0))
-    usual_lens: float = Field(0.1, gt=0.0)
-    # The court is found when at least this share of the lines in view is where the camera says. The bench
-    # leaves no doubt: 0.5 or more in the halls where it is, 0.1 or less where it is not.
-    min_score: float = Field(0.4, gt=0.0, le=1.0)
+    usual_lens: float = Field(0.03, gt=0.0)
+    # The court is found when at least this share of the lines in view is where the camera says. On the bench,
+    # 0.39 to 0.85 in the ten halls where it is, and up to 0.19 by chance, with lines that are not the court's.
+    min_score: float = Field(0.3, gt=0.0, le=1.0)
     # Any other frame is placed by its links to the keyframes that look the most like the last one, and to
     # some spread over all of them when those have fewer matched points than needed (after a cut).
     locate_closest: int = Field(4, gt=0)

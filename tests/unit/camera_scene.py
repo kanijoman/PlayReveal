@@ -89,14 +89,20 @@ def _painting(seed: int, size: tuple[int, int] = (3000, 1500), shapes: int = 900
     return cv2.GaussianBlur(painting, (0, 0), 1.0)
 
 
-def line_labels(views: CameraViews, width: int = 960, thickness: int = 3) -> list[np.ndarray]:
-    """The court lines of each view as the class of every pixel (0: no line), *width* px wide."""
+def line_labels(
+    views: CameraViews, width: int = 960, thickness: int = 3, *, near_sideline_m: float = 0.0
+) -> list[np.ndarray]:
+    """The court lines of each view as the class of every pixel (0: no line), *width* px wide.
+
+    The near sideline may be seen so many metres inside its place, as when it is not the line that is seen.
+    """
     zoom = width / views.size[0]
     labels = []
     for i in range(len(views)):
 
         def to_pixels(court: np.ndarray, view: int = i) -> tuple[np.ndarray, np.ndarray]:
-            pixels, front = project(views.take([view]), np.column_stack([court, np.zeros(len(court))]))
+            painted = np.column_stack([court[:, 0], np.maximum(court[:, 1], near_sideline_m), np.zeros(len(court))])
+            pixels, front = project(views.take([view]), painted)
             return pixels[0] * zoom - 0.5, front[0]
 
         labels.append(draw_line_classes(np.zeros((round(views.size[1] * zoom), width), np.uint8), to_pixels, thickness))
