@@ -156,10 +156,8 @@ class CameraConfig(BaseModel):
     locate_spread: int = Field(16, gt=0)
     locate_inliers: int = Field(150, gt=0)
     locate_scales_px: tuple[float, ...] = (15.0, 4.0, 2.0)
-    # Following the camera: one frame placed every so many seconds, and how far apart two of them may be to
-    # suppose how it got from one to the other.
+    # Following the camera: one frame placed every so many seconds, the rest interpolated.
     sample_every_s: float = Field(0.4, gt=0.0)
-    sample_max_gap_s: float = Field(1.0, gt=0.0)
     # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops.
     max_steps: int = Field(20, gt=0)
     min_gain: float = Field(1e-5, gt=0.0)

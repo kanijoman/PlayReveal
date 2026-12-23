@@ -72,11 +72,14 @@ class TestFollow:
         path = follow(camera, [*pictures_of(play, _HALL), *pictures_of(_PLAY.take(range(20)), _ELSEWHERE)], _FPS)
         assert path.cuts == (25,) and path.frames.tolist() == list(range(25))
 
-    def test_between_samples_too_far_apart_nothing_is_supposed(self, camera: MatchCamera) -> None:
-        strict = MatchCamera(camera.members, camera.features, camera.views, 1.0, None,
-                             _CFG.model_copy(update={"sample_max_gap_s": 0.3}), _TRACK)
-        path = follow(strict, pictures_of(_PLAY.take(range(24)), _HALL), _FPS)
-        assert path.frames.tolist() == [0, 10, *range(20, 24)]  # the last two samples are close enough
+    def test_the_camera_does_not_travel_across_a_wipe_regression(self, camera: MatchCamera) -> None:
+        """adareva-sevilla-1 (review of #192): a graphic covers the picture between live play and a replay, too
+        gradually to be a cut, and the camera was made to turn up to 18 degrees behind it."""
+        grays = pictures_of(_PLAY.take([*range(40, 60), *range(75, 96)]), _HALL)
+        for i in range(12, 29):  # the same greys, so no cut, but nothing of the hall
+            grays[i] = np.random.default_rng(i).permutation(grays[i].ravel()).reshape(grays[i].shape)
+        path = follow(camera, grays, _FPS)
+        assert path.cuts == () and path.frames.tolist() == [*range(11), *range(30, 41)]  # not placed: 20
 
     @pytest.mark.parametrize("count", [0, 1, 2])
     def test_a_video_of_hardly_any_frames(self, camera: MatchCamera, count: int) -> None:

@@ -2,15 +2,16 @@
 
 Placing a frame on the keyframes takes a tenth of a second, so only some are: one every so often and both
 sides of each cut. In between the camera is taken to turn and zoom smoothly: on the bench that is 1 cm away
-from placing every frame with the camera at rest, and 5 to 7 cm in the fastest turns.
+from placing every frame with the camera at rest, and up to 22 cm on average, 44 in the worst frame, where it
+starts or stops the most abruptly (#193).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import islice, pairwise
+from itertools import islice
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -37,29 +38,36 @@ class CameraPath:
 def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> CameraPath:
     """The camera in every frame of a video, given in order as grey pictures of the analysis size.
 
-    Frames that do not show the hall from where the camera stands, and those of a shot whose samples are too
-    far apart to suppose how it got from one to the next, are left out.
+    Frames that do not show the hall from where the camera stands are left out, and so are those between them
+    and the closest samples that do: the graphic that wipes the picture hides the jump to another shot.
     """
     cuts: list[int] = []
-    placed = _placed(camera, _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts))
-    gap = max(1, int(camera.cfg.sample_max_gap_s * fps))
-    shots = [_between([n for n in placed if start <= n < end], placed, gap)
-             for start, end in pairwise([0, *cuts, max(placed, default=0) + 1])]
-    known = [shot for shot in shots if shot is not None]
+    samples = _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts)
+    known = [_between(run) for run in _runs(_located(camera, samples), cuts)]
     if not known:
         return CameraPath(np.empty(0, dtype=int), camera.views.take([]), tuple(cuts))
     return CameraPath(np.concatenate([frames for frames, _ in known]), _joined([views for _, views in known]), tuple(cuts))
 
 
-def _placed(camera: MatchCamera, samples: Iterator[tuple[int, np.ndarray]]) -> dict[int, CameraViews]:
-    """The camera in the samples that show the hall, looked for around where it was in the one before."""
-    placed: dict[int, CameraViews] = {}
+def _located(camera: MatchCamera, samples: Iterator[tuple[int, np.ndarray]]) -> dict[int, CameraViews | None]:
+    """The camera in every sample, looked for around where it was in the one before; None where it is not found."""
+    located: dict[int, CameraViews | None] = {}
     near = None
     for number, features in _features_ahead(camera, samples):
-        near = camera.locate(features, near)
-        if near is not None:
-            placed[number] = near
-    return placed
+        near = located[number] = camera.locate(features, near)
+    return located
+
+
+def _runs(located: Mapping[int, CameraViews | None], cuts: Iterable[int]) -> list[dict[int, CameraViews]]:
+    """The samples where the camera is found one after the other, with no cut in between."""
+    runs: list[dict[int, CameraViews]] = [{}]
+    starts = set(cuts)
+    for number, views in located.items():
+        if views is None or number in starts:
+            runs.append({})
+        if views is not None:
+            runs[-1][number] = views
+    return [run for run in runs if run]
 
 
 def _samples(
@@ -90,18 +98,12 @@ def _features_ahead(
             yield from zip([number for number, _ in batch], features, strict=True)
 
 
-def _between(
-    samples: Sequence[int], placed: dict[int, CameraViews], gap: int
-) -> tuple[np.ndarray, CameraViews] | None:
-    """Every frame of one shot from its first sample to its last, but for those between two over *gap* apart."""
-    if not samples:
-        return None
-    views, at = _joined([placed[n] for n in samples]), np.array(samples)
+def _between(run: Mapping[int, CameraViews]) -> tuple[np.ndarray, CameraViews]:
+    """Every frame from the first sample of a run to its last."""
+    at, views = np.array(list(run)), _joined(list(run.values()))
     if len(at) == 1:
         return at, views
-    every = np.arange(at[0], at[-1] + 1)
-    after = np.searchsorted(at, every).clip(1)
-    frames = every[np.isin(every, at) | (at[after] - at[after - 1] <= gap)]
+    frames = np.arange(at[0], at[-1] + 1)
     middle = Rotation.from_matrix(views.rotations[len(at) // 2])
     turns = (Rotation.from_matrix(views.rotations) * middle.inv()).as_rotvec()
     smooth = PchipInterpolator(at, np.column_stack([turns, np.log(views.focals)]))(frames)
