@@ -41,17 +41,22 @@ class CourtTrackingConfig(BaseModel):
     # on the court spans at least this area (m²). Otherwise the homography is free along a line.
     anchor_min_triangle_m2: float = Field(1.0, gt=0.0)
     # Graphics burnt into the picture (score bar, logo) do not move with the camera, so their corners
-    # vote for "no motion" and hold the court registration back (#164). They are the pixels that stay
-    # put while the camera moves: grey std over `overlay_sample_frames` frames spread over the clip
-    # below `overlay_max_std`, cleaned by an opening and grown by a dilation (kernel sides in px).
-    overlay_sample_frames: int = Field(60, gt=1)
+    # vote for "no motion" and hold the court registration back (#164). They are the edges that stay on
+    # the same pixels over frames with different views (#186): up to `overlay_sample_frames` of them,
+    # each at least `overlay_min_change` grey levels (mean of a thumbnail) from the others. With fewer
+    # than `overlay_min_frames` the camera hardly moves and nothing tells the graphics from the court.
+    overlay_sample_frames: int = Field(48, gt=1)
+    overlay_min_change: float = Field(8.0, gt=0.0)
     overlay_min_frames: int = Field(8, gt=1)
-    overlay_max_std: float = Field(4.0, gt=0.0)
-    overlay_open_px: int = Field(5, gt=0)
+    # A steady edge: median gradient (Sobel) above this, and a typical deviation below this share of it.
+    overlay_min_edge: float = Field(40.0, gt=0.0)
+    overlay_max_deviation: float = Field(0.3, gt=0.0)
+    # Edges this close (px) are one graphic; smaller blobs (px²) are noise; the mask grows by the dilation.
+    overlay_close_px: int = Field(15, gt=0)
+    overlay_min_blob_px: int = Field(60, gt=0)
     overlay_dilate_px: int = Field(9, gt=0)
-    # More static pixels than this share of the frame means the camera hardly moves: nothing tells
-    # the graphics from the court, and masking them all would leave no feature to follow.
-    overlay_max_fraction: float = Field(0.4, gt=0.0, le=1.0)
+    # A mask over more than this share of the frame is not graphics.
+    overlay_max_fraction: float = Field(0.25, gt=0.0, le=1.0)
     # Registration against keyframes (#168): a broadcast camera only pans and zooms, so any two frames
     # of a shot are related by a homography (stands and boards included). Each frame is matched with
     # local features directly against the anchor and the latest keyframes instead of being chained

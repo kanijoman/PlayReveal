@@ -30,7 +30,8 @@ from playreveal.court.auto_anchor import (
 )
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 from playreveal.court.line_fit import LineMaps
-from playreveal.court.propagation import is_shot_cut, propagate, static_overlay_mask
+from playreveal.court.overlay import static_overlay_mask
+from playreveal.court.propagation import is_shot_cut, propagate
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography
 from playreveal.evaluation.metrics import reprojection_scores

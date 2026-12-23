@@ -267,9 +267,9 @@ class TestLoadAnchors:
 class TestBroadcastGraphics:
     """A score bar and a logo fixed on the screen must not hold the court registration back (#164)."""
 
-    # The camera pans fast, then slowly: the whole clip tells graphics from court, the slow part is
-    # where graphics pass as inliers of the court motion.
-    _STEPS = [float(t) for t in range(12)] + [11 + 0.3 * k for k in range(1, 13)]
+    # The camera pans fast, then slowly: the fast part shows enough different views to tell graphics
+    # from court, the slow part is where graphics pass as inliers of the court motion.
+    _STEPS = [3.0 * t for t in range(12)] + [33 + 0.3 * k for k in range(1, 13)]
 
     def _clip(self) -> list[np.ndarray]:
         canvas = _canvas(15)

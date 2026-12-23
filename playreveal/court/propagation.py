@@ -27,27 +27,7 @@ _FEATURE_QUALITY = 0.01
 _MIN_MATCHES = 4  # a homography needs four correspondences
 _T = TypeVar("_T")
 
-__all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate", "static_overlay_mask"]
-
-
-def static_overlay_mask(grays: Sequence[np.ndarray], cfg: CourtTrackingConfig) -> np.ndarray | None:
-    """Pixels of burnt-in graphics (score bar, logo): the ones that do not change while the camera moves.
-
-    True where a feature must not be taken. None when the clip cannot tell graphics from court: too
-    few frames, or a camera that hardly moves (most of the picture is static).
-    """
-    import cv2
-
-    if len(grays) < cfg.overlay_min_frames:
-        return None
-    picks = np.unique(np.linspace(0, len(grays) - 1, min(len(grays), cfg.overlay_sample_frames)).astype(int))
-    spread = np.stack([grays[i] for i in picks]).astype(np.float32).std(axis=0)
-    still = (spread < cfg.overlay_max_std).astype(np.uint8)
-    if still.mean() > cfg.overlay_max_fraction:
-        return None
-    still = cv2.morphologyEx(still, cv2.MORPH_OPEN, np.ones((cfg.overlay_open_px,) * 2, np.uint8))
-    still = cv2.dilate(still, np.ones((cfg.overlay_dilate_px,) * 2, np.uint8))
-    return still.astype(bool)
+__all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate"]
 
 
 def _track_features(
@@ -81,7 +61,7 @@ def estimate_motion(
 ) -> FrameMotion | None:
     """Homography from *prev* to *cur* (grey frames), or None when it cannot be trusted.
 
-    *overlay* (see `static_overlay_mask`) marks pixels that must not give features.
+    *overlay* (see `overlay.static_overlay_mask`) marks pixels that must not give features.
     """
     import cv2
 
