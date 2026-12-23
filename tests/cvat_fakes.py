@@ -45,6 +45,10 @@ class FakeTask:
             track.set("id", str(position))
         return ET.tostring(root, encoding="unicode")
 
+    def get_labels(self) -> list:
+        """Created with the current labels: nothing to update."""
+        return []
+
     def get_annotations(self):
         has = self.xml is not None and "<track" in self.xml
         return type("Labeled", (), {"tracks": [1] if has else [], "shapes": [], "tags": []})()

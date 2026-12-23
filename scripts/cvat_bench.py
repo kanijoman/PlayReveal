@@ -12,9 +12,10 @@
 
 import (and download) replaces boxes, track attributes and court keypoints of
 <bench_dir>/annotations/<clip>/ and never rewrites its segments, events, clock readings and identity
-links. It refuses (FALLO, nothing written) an export whose task name, frame count or frame size are not
-the clip's, as when the zip of another clip is passed (--force imports it anyway), and always a keyframe
-past the clip's last frame, which would otherwise be cut silently. It warns
+links, nor the court of a clip annotated in the web (bench/court-frames.json, #184). It refuses (FALLO,
+nothing written) an export whose task name, frame count or frame size are not the clip's, as when the
+zip of another clip is passed (--force imports it anyway), and always a keyframe past the clip's last
+frame, which would otherwise be cut silently. It warns
 (AVISO, never blocks), on live play only when segments are declared, about attributes that break the conventions of docs/DATA_FORMATS.md and
 about court nodes far from where the others of their keyframe put them, and suggests
 (SUGERENCIA, read-only) which cut person tracks look like one person to merge in CVAT.
@@ -28,7 +29,8 @@ wherever its id moved to and rewrites links.json with the new ids. A link that c
 with an AVISO. Download before linking: the ids are those the bench holds.
 upload/download talk to the CVAT server in CVAT_URL with CVAT_USER/CVAT_PASSWORD
 (.env); the task of a clip is named after its id. upload refuses a task that
-already has annotations (a person's corrections) unless --force.
+already has annotations (a person's corrections) unless --force, and brings its labels up to date
+first (CVAT refuses a file with node names the task does not have).
 update-labels adds to existing tasks the label attributes they lack (a task keeps the labels
 it was created with) and gives the court nodes their readable names; it never touches annotations
 or existing attributes, and a task that is up to date is left alone (no clips = every clip of the
@@ -82,6 +84,7 @@ from playreveal.evaluation.consistency import (  # noqa: E402
     keypoint_warnings,
     live_view,
 )
+from playreveal.evaluation.court_annotation import court_is_annotated_in_the_web  # noqa: E402
 from playreveal.evaluation.cvat import (  # noqa: E402
     COURT_LABEL,
     annotation_to_cvat_xml,
@@ -121,6 +124,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bench-dir", type=Path, default=cfg.bench_dir)
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
+    parser.add_argument("--court-frames", type=Path, default=cfg.bench_court_frames_path)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("labels")
     exp = sub.add_parser("export")
@@ -180,13 +184,15 @@ def _export(clip: BenchClip, args: argparse.Namespace) -> int:
 _LINKS_FILE = "links.json"  # identity links, a manual part applied (not merged) at import
 
 
-def _with_manual_parts(joined: ClipAnnotation, target: Path, clip: BenchClip) -> ClipAnnotation:
+def _with_manual_parts(joined: ClipAnnotation, target: Path, clip: BenchClip, *, web_court: bool) -> ClipAnnotation:
     """The imported annotation plus the hand-edited parts already in the bench, checked against the clip.
 
     Only validated: those parts are never rewritten (a key the model does not know would be lost).
+    With *web_court* the court is one of them, also when there is none yet: CVAT only has old drafts.
     """
-    merged = ClipAnnotation.model_validate({
-        **joined.model_dump(), **read_json_parts(target, MANUAL_PARTS), "clip_id": clip.id})
+    parts = read_json_parts(target, (*MANUAL_PARTS, "keypoints") if web_court else MANUAL_PARTS)
+    court = {"keypoints": {}} if web_court else {}
+    merged = ClipAnnotation.model_validate({**joined.model_dump(), **court, **parts, "clip_id": clip.id})
     merged.check_fits_clip(clip.frames)
     return merged
 
@@ -236,14 +242,17 @@ def _import(clip: BenchClip, args: argparse.Namespace) -> int:
         print(f"FALLO {clip.id}: {err}")
         return 1
     joined, followed, link_warnings = apply_links(imported, links)
+    web_court = court_is_annotated_in_the_web(args.court_frames, clip.id)
     try:
-        merged = _with_manual_parts(joined, target, clip)
+        merged = _with_manual_parts(joined, target, clip, web_court=web_court)
     except ValueError as err:  # a mistyped key or a frame beyond the clip: nothing is written
         print(f"FALLO {clip.id}: la anotación resultante no es válida, no se escribe nada: {describe_error(err)}")
         return 1
     save_annotation(merged, target, manual=False)
     load_annotation(target, clip_id=clip.id, n_frames=clip.frames)  # validates the result
     print(f"{clip.id}: {len(merged.boxes)} cajas, {len(merged.keypoints)} frames con keypoints")
+    if web_court:
+        print(f"{clip.id}: la pista se anota en la web; no se importa la de CVAT")
     if followed != links:  # CVAT renumbered the tracks: links.json follows them (their signatures found them)
         write_text_atomic(target / _LINKS_FILE, followed.to_text())
         print(f"{clip.id}: CVAT cambió los ids de los tracks enlazados; enlaces ahora {_listing(followed)}")
@@ -308,6 +317,8 @@ def _upload(clip: BenchClip, args: argparse.Namespace, client: Any) -> int:
             spec={"name": clip.id, "labels": cvat_labels()},
             resources=[str(args.bench_dir / CLIPS_SUBDIR / clip.file)],
         )
+    elif updates := _label_updates(task)[0]:
+        task.update({"labels": updates})
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "annotations.xml"
         path.write_text(xml, encoding="utf-8")

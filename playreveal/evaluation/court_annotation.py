@@ -67,6 +67,12 @@ def load_court_frames(path: Path, clips: Mapping[str, BenchClip]) -> dict[str, l
     return {clip_id: _clip_frames(path.name, clip_id, listed, clips.get(clip_id)) for clip_id, listed in raw.items()}
 
 
+def court_is_annotated_in_the_web(path: Path, clip_id: str) -> bool:
+    """Whether the list of frames to annotate (`load_court_frames`) names the clip: then its court comes
+    from the web only, never from CVAT (#184)."""
+    return path.is_file() and clip_id in json.loads(path.read_text(encoding="utf-8"))
+
+
 def _clip_frames(file_name: str, clip_id: str, listed: object, clip: BenchClip | None) -> list[int]:
     """The frames listed for one clip, sorted; ValueError naming what does not fit the manifest."""
     if clip is None:

@@ -462,3 +462,15 @@ def test_update_labels_gives_the_court_nodes_their_readable_names_once(
     assert "nodos de la pista" in capsys.readouterr().out
     assert _update_labels(tmp_path, client, "c1") == 0 and len(task.updates) == 1
 
+
+def test_upload_renames_the_nodes_of_an_existing_task_before_sending_them_regression(tmp_path: Path) -> None:
+    """The file carries the readable names, and CVAT refuses it in a task whose nodes still have the ids."""
+    client, nodes_at_import = _FakeClient(), []
+    task = _CourtIdsTask(1, "c1")
+    task.get_annotations = lambda: SimpleNamespace(tracks=[1], shapes=[], tags=[])
+    task.import_annotations = lambda **kwargs: nodes_at_import.append(dict(task.nodes))
+    client.tasks.items = [task]
+    assert _load("cvat_bench").main(
+        ["--bench-dir", str(tmp_path / "bench"), "--manifest", str(_manifest(tmp_path)), "upload", "c1",
+         "--source", str(_pre_annotation(tmp_path)), "--force"], client_factory=lambda: client) == 0
+    assert nodes_at_import == [{100 + i: NODE_NAMES[lm.id] for i, lm in enumerate(COURT_LANDMARKS)}]
