@@ -1,5 +1,5 @@
 # Percepción y modelos (para Claude)
-Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada para la emisión FEB TV y la política de licencias. Los umbrales viven en `playreveal/config.py`; aquí se explican.
+Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada para la emisión FEB TV y la política de licencias. Los umbrales viven en `playreveal/config.py` y, los de la pista y la cámara, en `playreveal/config_court.py`; aquí se explican.
 
 ## Mapa del documento
 - Estado actual por etapa -> detección, tracking, balón, calibración, señales, equipos, calidad.
