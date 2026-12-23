@@ -6,6 +6,8 @@ the processed fps, so the configuration speaks seconds and one helper converts.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -96,5 +98,23 @@ def test_court_tracking_settings_come_from_the_environment(monkeypatch: pytest.M
         tracking = config.get_config().court_tracking
         assert (tracking.feature_detector, tracking.use_keyframes, tracking.orb_fast_threshold) == ("orb", False, 7)
         assert tracking.feature_count == 2000  # the rest keeps its default
+    finally:
+        config._default_config = None
+
+
+def test_camera_and_line_model_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of #192: neither had a PLAYREVEAL_* override; a list of thresholds is written as JSON."""
+    import playreveal.config as config
+
+    monkeypatch.setattr(config, "_default_config", None)
+    monkeypatch.setenv("PLAYREVEAL_CAMERA_KEYFRAME_EVERY_S", "4")
+    monkeypatch.setenv("PLAYREVEAL_CAMERA_FIT_CAPS_PX", "[20, 5]")
+    monkeypatch.setenv("PLAYREVEAL_COURT_MODELS_LINE_WEIGHTS", "models/other.pt")
+    try:
+        cfg = config.get_config()
+        assert (cfg.camera.keyframe_every_s, cfg.camera.fit_caps_px) == (4.0, (20.0, 5.0))
+        assert cfg.camera.min_score == config.CameraConfig().min_score  # the rest keeps its default
+        assert cfg.court_models.line_weights == Path("models/other.pt")
+        assert cfg.court_tracking == config.CourtTrackingConfig()  # COURT_MODELS_* is not of COURT_*
     finally:
         config._default_config = None

@@ -18,8 +18,11 @@ _CFG = CameraConfig()
 
 
 class TestKeyframeNumbers:
-    @pytest.mark.parametrize(("seconds", "fps", "count"), [(60, 25.0, 30), (60, 50.0, 30), (3, 30.0, 2), (0.4, 25.0, 1), (7200, 25.0, 150)])
-    def test_one_every_two_seconds_and_no_more_than_the_maximum(self, seconds: float, fps: float, count: int) -> None:
+    @pytest.mark.parametrize(("seconds", "fps", "count"), [
+        (60, 25.0, 30), (60, 50.0, 30), (3, 30.0, 2), (7200, 25.0, 150),
+        (2, 25.0, 2), (0.08, 25.0, 2), (0.04, 25.0, 1),  # one is not enough to calibrate, if there are two
+    ])
+    def test_one_every_two_seconds_from_two_to_the_maximum(self, seconds: float, fps: float, count: int) -> None:
         total = round(seconds * fps)
         numbers = keyframe_numbers(total, fps, _CFG)
         assert len(numbers) == count and 0 <= numbers[0] and numbers[-1] < total

@@ -32,7 +32,7 @@ from playreveal.court.matching import FrameFeatures, FrameMotion, extract_featur
 from playreveal.court.overlay import static_overlay_mask
 
 _THREADS = 8
-_MIN_KEYFRAMES = 2
+MIN_KEYFRAMES = 2
 
 
 class CourtNotFoundError(ValueError):
@@ -124,7 +124,7 @@ def calibrate_camera(
     """
     motions = _links_between(features, track)
     found = map_keyframes(motions, len(features), size, cfg)
-    if len(found.members) < _MIN_KEYFRAMES:
+    if len(found.members) < MIN_KEYFRAMES:
         raise CourtNotFoundError("the keyframes have nothing in common: no camera to calibrate")
     members = found.members
     maps = line_maps([labels[i] for i in members], size, hidden)

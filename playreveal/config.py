@@ -319,11 +319,32 @@ class PreannotationConfig(BaseModel):
 _default_config: Phase1Config | None = None
 
 
-def _section_overrides() -> dict[str, object]:
-    """Sub-configs (`ball_contact`, `calibration`, `play_filter`, `court_tracking`) built from their PLAYREVEAL_* variables."""
+# Sections where any field can be set in the environment, by its name in capitals after the prefix.
+_BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
+    ("court_tracking", CourtTrackingConfig, "PLAYREVEAL_COURT_"),
+    ("court_models", CourtModelsConfig, "PLAYREVEAL_COURT_MODELS_"),
+    ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
+)
+
+
+def _set_by_field() -> dict[str, object]:
+    """The sections of `_BY_FIELD` with something set. Pydantic reads the values; those of a tuple come as JSON."""
+    import json
     import os
 
-    kwargs: dict[str, object] = {}
+    sections: dict[str, object] = {}
+    for name, section, prefix in _BY_FIELD:
+        given = {field: value for field in section.model_fields if (value := os.getenv(prefix + field.upper()))}
+        if given:
+            sections[name] = section(**{f: json.loads(v) if v.startswith("[") else v for f, v in given.items()})
+    return sections
+
+
+def _section_overrides() -> dict[str, object]:
+    """Sub-configs built from their PLAYREVEAL_* variables."""
+    import os
+
+    kwargs = _set_by_field()
     contact = {f: float(v) for f, env in (("min_contact_s", "PLAYREVEAL_BALL_MIN_CONTACT_S"),
                                           ("gap_s", "PLAYREVEAL_BALL_GAP_S"),
                                           ("margin_frac", "PLAYREVEAL_BALL_MARGIN_FRAC"))
@@ -335,9 +356,6 @@ def _section_overrides() -> dict[str, object]:
                    if (v := os.getenv(env))}
     if calibration:
         kwargs["calibration"] = CalibrationConfig(**calibration)
-    court = {f: v for f in CourtTrackingConfig.model_fields if (v := os.getenv(f"PLAYREVEAL_COURT_{f.upper()}"))}
-    if court:
-        kwargs["court_tracking"] = CourtTrackingConfig(**court)  # pydantic coerces the strings
     margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
     if margin:
         kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

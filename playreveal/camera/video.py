@@ -8,7 +8,7 @@ from typing import Protocol
 
 import numpy as np
 
-from playreveal.camera.calibration import MatchCamera, calibrate_match
+from playreveal.camera.calibration import MIN_KEYFRAMES, MatchCamera, calibrate_match
 from playreveal.config import CameraConfig, Phase1Config
 from playreveal.court.matching import grey_picture
 from playreveal.ingestion.video_reader import VideoReader
@@ -22,7 +22,8 @@ class LineModel(Protocol):
 
 def keyframe_numbers(total: int, fps: float, cfg: CameraConfig) -> list[int]:
     """The frames (from 0) of a video of *total* to calibrate the match with, spread over all of it."""
-    count = min(cfg.max_keyframes, math.ceil(total / (cfg.keyframe_every_s * fps)))
+    wanted = max(MIN_KEYFRAMES, math.ceil(total / (cfg.keyframe_every_s * fps)))
+    count = min(total, wanted, cfg.max_keyframes)
     return [int((i + 0.5) * total / count) for i in range(count)]
 
 

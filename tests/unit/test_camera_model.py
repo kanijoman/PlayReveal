@@ -83,6 +83,16 @@ class TestImageToCourt:
         matrix = image_to_court(stands)[0]
         assert np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > 0
 
+    @pytest.mark.parametrize("lens", [0.0, 0.02])
+    def test_the_horizon_may_go_through_the_first_corner_of_the_picture_regression(self, lens: float) -> None:
+        """Review of #192: there the last term of the matrix is 0, and it was divided by it."""
+        down, ahead = np.array([_H / 2, _W]) / np.hypot(_H / 2, _W)  # half a picture below the horizon
+        tilted = np.array([[[1.0, 0, 0], [0, -down, -ahead], [0, ahead, -down]]])
+        views = CameraViews(tilted, np.array([float(_W)]), np.array([14.0, -9.0, 5.5]), lens, SIZE)
+        pixels, _ = project(views, np.array([[14.0, 7.5, 0.0], [10.0, 3.0, 0.0]]))
+        back = np.column_stack([pixels[0], np.ones(2)]) @ image_to_court(views)[0].T
+        assert back[:, :2] / back[:, 2:] == pytest.approx(np.array([[14.0, 7.5], [10.0, 3.0]]), abs=0.1 if lens else 1e-6)
+
 
 class TestPickingViews:
     def test_spread_ones_cover_the_whole_pan_and_begin_in_the_middle(self) -> None:

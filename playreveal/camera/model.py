@@ -154,5 +154,4 @@ def _straight_homographies(views: CameraViews) -> np.ndarray:
     )
     to_camera[:, :2] *= views.focals[:, None, None]
     to_camera[:, :2] += np.array(views.size)[None, :, None] / 2 * to_camera[:, 2:]
-    inverse = np.linalg.inv(to_camera)
-    return np.asarray(inverse / inverse[:, 2:, 2:])
+    return np.asarray(np.linalg.inv(to_camera))  # not over its last term: 0 if the horizon goes through the corner

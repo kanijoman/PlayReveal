@@ -124,6 +124,15 @@ class TestDatasetWriter:
 
 
 class TestLineTraining:
+    @pytest.mark.parametrize("split", ["train", "test"])
+    def test_data_without_one_of_the_splits_is_reported_regression(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], split: str
+    ) -> None:
+        """Review of #192: with no arena held out there is no `test` folder, and it died listing it."""
+        (tmp_path / split).mkdir()
+        assert train_court_lines.main([str(tmp_path)]) == 1
+        assert "no held-out arena" in capsys.readouterr().out
+
     def test_augmented_crop_keeps_labels(self) -> None:
         image = np.full((300, 500, 3), 120, np.uint8)
         mask = np.zeros((300, 500), np.uint8)
