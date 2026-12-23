@@ -114,6 +114,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 ## Decisiones tomadas (no re-debatir; detalle en [docs/DECISIONS.md](docs/DECISIONS.md))
 - **Repo aparte, producto de la suite BasketLab, integrado por contratos** (14/12/2026); fusión reevaluada cuando BasketLab consuma la salida.
 - **Emisión tipo FEB TV primero** (14/12/2026): calibración por frame, planos y repeticiones; cámara fija después.
+- **Una sola calibración por partido** (23/12/2026): la cámara gira y hace zoom, pero no se mueve; automática y solo con las líneas de la pista (#187).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
 - **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
