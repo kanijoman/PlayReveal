@@ -12,7 +12,13 @@ import pytest
 
 from playreveal.config import CourtTrackingConfig
 from playreveal.evaluation.annotations import ClipAnnotation, save_annotation
-from playreveal.evaluation.bench import BenchManifest, ClipKind, register_clip, save_manifest
+from playreveal.evaluation.bench import (
+    BenchManifest,
+    ClipKind,
+    load_manifest,
+    register_clip,
+    save_manifest,
+)
 from playreveal.evaluation.calibration_bench import grey_frames
 from playreveal.evaluation.metrics import reprojection_scores
 from playreveal.evaluation.predictions import load_prediction
@@ -73,10 +79,18 @@ def test_a_clip_without_court_points_is_skipped_and_only_fails_when_asked_for(tm
     assert script.main(_args(bench, manifest, tmp_path / "out", "--clips", "c1")) == 1
 
 
+def test_the_speed_counts_the_frames_read_not_those_of_the_manifest_regression(tmp_path: Path) -> None:
+    """A video cut short was reported as processed at the speed of the whole clip."""
+    bench, manifest = _setup(tmp_path)
+    clip = load_manifest(manifest).clips[0]
+    save_manifest(BenchManifest(clips=[clip.model_copy(update={"frames": 3 * _N})]), manifest)
+    assert _load_script().main(_args(bench, manifest, tmp_path / "out")) == 0
+    run = load_prediction(tmp_path / "out" / "c1", clip_id="c1", n_frames=3 * _N).run
+    assert run is not None and run.processed_fps * run.wall_s == pytest.approx(_N)
+
+
 def test_frames_are_analysed_at_the_configured_width_and_the_scale_is_reported(tmp_path: Path) -> None:
     bench, manifest = _setup(tmp_path)
-    from playreveal.evaluation.bench import load_manifest
-
     clip = load_manifest(manifest).clips[0]
     grays, scale = grey_frames(bench / "clips" / clip.file, clip, CourtTrackingConfig(analysis_width=320))
     assert scale == 0.5 and len(grays) == _N and grays[0].shape == (_H // 2, _W // 2)

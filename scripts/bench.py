@@ -41,7 +41,11 @@ from playreveal.evaluation.bench import (  # noqa: E402
     save_manifest,
     verify_bench,
 )
-from playreveal.evaluation.court_annotation import extract_court_frames, load_court_frames  # noqa: E402
+from playreveal.evaluation.court_annotation import (  # noqa: E402
+    court_frame_path,
+    extract_court_frames,
+    load_court_frames,
+)
 from playreveal.evaluation.frozen import frozen_warning, incomplete_scan_warning, scan_frozen  # noqa: E402
 from playreveal.ingestion.video_reader import VideoReadError  # noqa: E402
 
@@ -92,6 +96,10 @@ def _court_frames(manifest: BenchManifest, args: argparse.Namespace) -> int:
                 failures += 1
                 continue
         print(f"{clip_id}: {len(written)} fotogramas nuevos")
+        absent = [f for f in frames if not court_frame_path(args.bench_dir, clip_id, f).is_file()]
+        if absent:  # a video cut short ends without an error
+            print(f"FALLO {clip_id}: el vídeo {clip.file} no llega a los fotogramas {', '.join(map(str, absent))}")
+            failures += 1
     return 1 if failures else 0
 
 

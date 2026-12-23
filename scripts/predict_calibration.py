@@ -89,9 +89,8 @@ def _grays(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> tupl
                            progress_cb=lambda done: bar.update(done - bar.n))
 
 
-def _auto_calibration(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config,
-                      annotated: Keypoints) -> ClipCalibration:
-    grays, scale = _grays(clip, args, cfg)
+def _auto_calibration(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config, annotated: Keypoints,
+                      grays: list, scale: float) -> ClipCalibration:
     shots = auto_shots(grays, cfg.court_tracking)
     keypoints, maps = _model_outputs(args.bench_dir / CLIPS_SUBDIR / clip.file, clip, shots, cfg)
     return predict_clip_auto(grays, shots, keypoints, maps, annotated, scale=scale,
@@ -107,13 +106,13 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> s
     if not annotation.keypoints:
         return "sin puntos de pista anotados"
     start = time.perf_counter()
+    grays, scale = _grays(clip, args, cfg)
     if args.auto:
-        result = _auto_calibration(clip, args, cfg, annotation.keypoints)
+        result = _auto_calibration(clip, args, cfg, annotation.keypoints, grays, scale)
     else:
-        grays, scale = _grays(clip, args, cfg)
         result = predict_clip(grays, annotation.keypoints, scale=scale, cfg=cfg.court_tracking)
     wall_s = time.perf_counter() - start
-    run = RunStats(wall_s=wall_s, processed_fps=clip.frames / wall_s)
+    run = RunStats(wall_s=wall_s, processed_fps=len(grays) / wall_s)  # those read, not those of the manifest
     homographies = {f: m.tolist() for f, m in result.homographies.items()}
     save_prediction(ClipPrediction(clip_id=clip.id, homographies=homographies, run=run), args.out / clip.id)
     _print_clip(clip, result, frame_errors(annotation.keypoints, result))

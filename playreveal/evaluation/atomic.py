@@ -20,6 +20,18 @@ def write_text_atomic(path: Path, text: str) -> None:
     write_files_atomic({path: text})
 
 
+def write_bytes_atomic(path: Path, content: bytes) -> None:
+    """Write a binary file whole or not at all: a write cut short leaves what there was."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = _temporary_for(path)
+    try:
+        temporary.write_bytes(content)
+        os.replace(temporary, path)
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
 def _temporary_for(target: Path) -> Path:
     return target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")
 
@@ -63,10 +75,4 @@ def _put_back(target: Path, content: bytes | None) -> None:
     if content is None:
         target.unlink(missing_ok=True)
         return
-    temporary = _temporary_for(target)
-    try:
-        temporary.write_bytes(content)
-        os.replace(temporary, target)
-    finally:
-        with contextlib.suppress(OSError):
-            temporary.unlink(missing_ok=True)
+    write_bytes_atomic(target, content)

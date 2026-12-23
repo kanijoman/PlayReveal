@@ -129,12 +129,12 @@ def _placed_by(court: np.ndarray, pixels: np.ndarray, target: np.ndarray) -> np.
     return None if matrix is None else project(matrix, target[None, :])[0]
 
 
-def _placement_spread(court: np.ndarray, pixels: np.ndarray, node: int, *, click_noise_px: float,
-                     min_triangle_m2: float) -> float:
-    """How far (px, root mean square) the place the other nodes give *node* moves when each of their
-    clicks is off by *click_noise_px*: linearised by finite differences, so deterministic. Infinite
-    when the others fix no court."""
-    others = np.arange(len(court)) != node
+def _placement_spread(court: np.ndarray, pixels: np.ndarray, agree: np.ndarray, node: int, *,
+                     click_noise_px: float, min_triangle_m2: float) -> float:
+    """How far (px, root mean square) the place the other agreeing nodes give *node* moves when each of
+    their clicks is off by *click_noise_px*: linearised by finite differences, so deterministic.
+    Infinite when the others fix no court."""
+    others = agree & (np.arange(len(court)) != node)
     rest_court, rest_pixels = court[others], pixels[others]
     if not has_well_spread_quad(rest_court, min_triangle_m2):
         return math.inf
@@ -164,8 +164,10 @@ def check_nodes(
     names, court, pixels, agree = found
     if agree is None:
         return NodeCheck(agreed=False)
-    agreeing = np.flatnonzero(agree)
-    loose = [names[i] for n, i in enumerate(agreeing)
-             if 2 * _placement_spread(court[agree], pixels[agree], n, click_noise_px=click_noise_px,
-                                     min_triangle_m2=min_triangle_m2) > threshold_px]
-    return NodeCheck(agreed=True, deviating=_off(names, court, pixels, agree, threshold_px), unchecked=loose)
+    deviating = _off(names, court, pixels, agree, threshold_px)
+    off = {name for name, _ in deviating}
+    # Every node not called wrong, also one the largest agreement left out that came under the threshold.
+    loose = [name for i, name in enumerate(names) if name not in off
+             and 2 * _placement_spread(court, pixels, agree, i, click_noise_px=click_noise_px,
+                                       min_triangle_m2=min_triangle_m2) > threshold_px]
+    return NodeCheck(agreed=True, deviating=deviating, unchecked=loose)

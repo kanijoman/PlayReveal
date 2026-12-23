@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -11,6 +14,7 @@ import pytest
 
 from playreveal.court.landmarks import COURT_LANDMARKS
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+from playreveal.evaluation import court_annotation
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     ClipAnnotation,
@@ -236,6 +240,25 @@ class TestSaveCourtFrame:
             save_court_frame(directory, clip_id="c1", n_frames=50, frame=frame, points=points)
         assert not directory.exists()
 
+    def test_two_frames_saved_at_the_same_time_are_both_kept_regression(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Both read the clip before either wrote it, and the second write dropped the first frame."""
+        truth = _truth()
+        directory, points = tmp_path / "c1", {k: truth[k] for k in _SURE}
+        save_court_frame(directory, clip_id="c1", n_frames=50, frame=3, points=points)
+        both_have_read = threading.Barrier(2)
+
+        def slow_load(*args: object, **kwargs: object) -> ClipAnnotation:
+            annotation = load_annotation(*args, **kwargs)
+            with contextlib.suppress(threading.BrokenBarrierError):  # saved one at a time, nobody else comes
+                both_have_read.wait(timeout=0.3)
+            return annotation
+
+        monkeypatch.setattr(court_annotation, "load_annotation", slow_load)
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda f: save_court_frame(directory, clip_id="c1", n_frames=50, frame=f, points=points), (7, 20)))
+        assert set(load_annotation(directory, clip_id="c1", n_frames=50).keypoints) == {3, 7, 20}
+
     def test_a_frame_never_annotated_has_no_points(self, tmp_path: Path) -> None:
         assert frame_points(tmp_path / "c1", frame=4) == {}
 
@@ -274,3 +297,21 @@ class TestExtractCourtFrames:
         _grey_video(video, frames=3)
         assert extract_court_frames(video, [2, 9], tmp_path / "bench", clip_id="c1", fps=30.0) == [2]
         assert not court_frame_path(tmp_path / "bench", "c1", 9).exists()
+
+    def test_a_picture_cut_short_by_a_write_error_is_not_taken_for_extracted_regression(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A full disk left half a JPEG, and the next run skipped that frame because the file was there."""
+        video, bench = tmp_path / "c1.mp4", tmp_path / "bench"
+        _grey_video(video, frames=3)
+
+        def half(path: Path, content: bytes) -> int:
+            with path.open("wb") as handle:
+                handle.write(content[: len(content) // 2])
+            raise OSError(28, "No space left on device")
+
+        with monkeypatch.context() as full_disk:
+            full_disk.setattr(Path, "write_bytes", half)
+            with pytest.raises(OSError, match="No space"):
+                extract_court_frames(video, [2], bench, clip_id="c1", fps=30.0)
+        assert list(court_frame_path(bench, "c1", 2).parent.iterdir()) == []
+        assert extract_court_frames(video, [2], bench, clip_id="c1", fps=30.0) == [2]

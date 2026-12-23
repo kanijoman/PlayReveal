@@ -10,6 +10,8 @@ no interpolation between frames and no automatic draft, so the reference comes f
 from __future__ import annotations
 
 import json
+import math
+import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +29,7 @@ from playreveal.evaluation.annotations import (
     read_json_parts,
     save_annotation,
 )
+from playreveal.evaluation.atomic import write_bytes_atomic
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_check import NodeCheck, check_nodes
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography, project
@@ -34,6 +37,7 @@ from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography,
 COURT_FRAMES_SUBDIR = "court-frames"  # <bench_dir>/court-frames/<clip>/<frame>.jpg
 _DRAW_MARGIN = 1.5  # image sizes around the centre: farther strokes come from near-horizon projections
 _JPEG_QUALITY = 95  # the painted lines must stay sharp to click on them
+_SAVING = threading.Lock()  # a save reads the clip, changes one frame and writes it whole: one at a time
 
 Points = Mapping[str, tuple[float, float]]
 Status = Literal["ok", "too_few", "degenerate"]
@@ -104,9 +108,8 @@ def extract_court_frames(video: Path, frames: Iterable[int], bench_dir: Path, *,
     for number, frame in enumerate(VideoReader(video, target_fps=fps).frames() if missing else (), start=1):
         if number in missing:
             jpeg = cv2.imencode(".jpg", frame.bgr, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])[1]
-            path = court_frame_path(bench_dir, clip_id, number)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(jpeg.tobytes())  # not cv2.imwrite: it fails on non-ASCII paths on Windows
+            # Not cv2.imwrite: it fails on non-ASCII paths on Windows.
+            write_bytes_atomic(court_frame_path(bench_dir, clip_id, number), jpeg.tobytes())
             written.append(number)
             if on_frame is not None:
                 on_frame()
@@ -119,6 +122,9 @@ def _court_of(points: Points) -> np.ndarray:
     unknown = sorted(set(points) - set(LANDMARKS_BY_ID))
     if unknown:
         raise ValueError(f"puntos de la pista desconocidos: {unknown}")
+    endless = sorted(k for k, (u, v) in points.items() if not (math.isfinite(u) and math.isfinite(v)))
+    if endless:  # 1e309 reads as infinity, which JSON cannot hold
+        raise ValueError(f"puntos con coordenadas que no son finitas: {endless}")
     return np.array([[LANDMARKS_BY_ID[k].x_m, LANDMARKS_BY_ID[k].y_m] for k in points], dtype=np.float64)
 
 
@@ -203,14 +209,15 @@ def save_court_frame(directory: Path, *, clip_id: str, n_frames: int, frame: int
     complete one. Points that do not fix the court are saved too (a central view shows little more
     than the halfway line, and its points still measure a calibration): the page says they cannot be
     checked. Raises ValueError, before writing anything, for a frame outside the clip and for a point
-    that is not a court landmark.
+    that is not a court landmark or has no finite place.
     """
     if not 1 <= frame <= n_frames:
         raise ValueError(f"el fotograma {frame} está fuera del clip (1..{n_frames})")
     _court_of(points)
-    annotation = (load_annotation(directory, clip_id=clip_id, n_frames=n_frames)
-                  if (directory / "tracks.txt").is_file() else ClipAnnotation(clip_id=clip_id))
-    keypoints = {f: dict(p) for f, p in annotation.keypoints.items() if f != frame}
-    if points:
-        keypoints[frame] = {k: (float(u), float(v)) for k, (u, v) in points.items()}
-    save_annotation(annotation.model_copy(update={"keypoints": keypoints}), directory, manual=False)
+    with _SAVING:
+        annotation = (load_annotation(directory, clip_id=clip_id, n_frames=n_frames)
+                      if (directory / "tracks.txt").is_file() else ClipAnnotation(clip_id=clip_id))
+        keypoints = {f: dict(p) for f, p in annotation.keypoints.items() if f != frame}
+        if points:
+            keypoints[frame] = {k: (float(u), float(v)) for k, (u, v) in points.items()}
+        save_annotation(annotation.model_copy(update={"keypoints": keypoints}), directory, manual=False)

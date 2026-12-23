@@ -185,6 +185,14 @@ class TestCheckNodes:
         sloppy = check_nodes(placed, threshold_px=_THRESHOLD, click_noise_px=4 * _NOISE).unchecked
         assert set(careful) < set(sloppy)
 
+    def test_a_node_left_out_of_the_agreement_but_near_it_is_checked_too_regression(self) -> None:
+        """c_tr was out of the largest agreement, came under the threshold with the court of the others,
+        and nobody said that those others place it only within 23 px (review of PR #190)."""
+        placed = {"m_c": (639.7, 347.2), "c_tr": (910.4, 229.4), "ln_l_bb": (214.7, 417.4), "ft_r_c": (842.4, 347.2),
+                  "cc_t": (636.4, 308.0), "ft_r_t": (826.7, 290.2), "3p_l_c": (492.6, 359.3), "3p_r_c": (785.6, 353.3)}
+        found = check_nodes(placed, threshold_px=_THRESHOLD, click_noise_px=_NOISE)
+        assert found.agreed and found.deviating == [] and found.unchecked == ["c_tr", "ln_l_bb"]
+
     def test_the_result_does_not_depend_on_node_order(self) -> None:
         reversed_order = dict(reversed(list(_CORUNA_115.items())))
         assert self._check(reversed_order) == self._check(_CORUNA_115)

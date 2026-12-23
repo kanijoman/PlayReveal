@@ -138,3 +138,13 @@ class TestSavingAFrame:
         response = api.request("PUT", "/bench/court/clips/c1/frames/8/points", json={"points": _points()})
         assert response.status_code == 404 and "court-frames.json" in response.json()["detail"]
         assert not (bench.bench_dir / "annotations").exists()
+
+    @pytest.mark.parametrize(("method", "url"), [("PUT", "/bench/court/clips/c1/frames/7/points"),
+                                                 ("POST", "/bench/court/clips/c1/overlay")])
+    def test_a_coordinate_that_is_not_finite_is_a_422_and_nothing_is_saved_regression(
+            self, api, bench, method: str, url: str) -> None:
+        """1e309 reads as infinity: it was saved as `Infinity`, which is not JSON (review of PR #190)."""
+        response = api.request(method, url, content=b'{"points": {"c_bl": [1e309, 2]}}',
+                               headers={"content-type": "application/json"})
+        assert response.status_code == 422 and "c_bl" in response.json()["detail"]
+        assert not (bench.bench_dir / "annotations").exists()

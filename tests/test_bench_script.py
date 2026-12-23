@@ -194,3 +194,17 @@ class TestCourtFrames:
         out = capsys.readouterr().out
         assert "FALLO c1: falta el vídeo c1.mp4" in out and "c2: 1 fotogramas nuevos" in out
         assert str(tmp_path) not in out
+
+    def test_a_frame_the_video_does_not_reach_fails_by_number_regression(
+            self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """A video cut short extracted fewer pictures and the command still said everything went well."""
+        bench = _load_script()
+        common = _add_still_clip(bench, tmp_path)  # 20 frames
+        _rewrite_the_clip(tmp_path / "manifest.json", frames=30)
+        listed = tmp_path / "court-frames.json"
+        listed.write_text('{"c1": [3, 25, 28]}', encoding="utf-8")
+        capsys.readouterr()
+
+        assert bench.main([*common, "court-frames", "--court-frames", str(listed)]) == 1
+        assert "FALLO c1: el vídeo c1.mp4 no llega a los fotogramas 25, 28" in capsys.readouterr().out
+        assert [p.name for p in (tmp_path / "bench" / "court-frames" / "c1").iterdir()] == ["3.jpg"]
