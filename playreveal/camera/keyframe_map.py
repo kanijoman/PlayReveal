@@ -21,9 +21,6 @@ from playreveal.court.matching import FrameMotion
 
 Motions = Mapping[tuple[int, int], FrameMotion]  # by pair of keyframes, from the first to the second
 
-_HOP_COST = 100.0  # a link of 100 inliers costs as much as one more hop: few hops, and well backed
-_RESTARTS = 2
-
 
 @dataclass(frozen=True)
 class KeyframeMap:
@@ -45,13 +42,13 @@ def map_keyframes(motions: Motions, count: int, size: tuple[int, int], cfg: Came
     """Map of the largest group of the *count* keyframes that their links join."""
     if not motions:
         return KeyframeMap(list(range(min(count, 1))), _still(min(count, 1), size[0], size))
-    members = sorted(_best_paths(motions, count).order)
+    members = sorted(_best_paths(motions, count, cfg).order)
     row = {keyframe: i for i, keyframe in enumerate(members)}
     known = {(row[a], row[b]): m for (a, b), m in motions.items() if a in row}
     links = pack_links(known, size, cfg)
-    tree = _best_paths(known, len(members))
+    tree = _best_paths(known, len(members), cfg)
     views = _fitted(_first_guess(known, tree, links, size, cfg), links, cfg.map_scales_px, tree, cfg)
-    for _ in range(_RESTARTS):
+    for _ in range(cfg.map_restarts):
         again = _agreeing_paths(known, links, views, cfg, root=tree.order[0])
         views = _fitted(_along(known, again, views), links, cfg.map_scales_px[1:], tree, cfg)
     group = _agreeing_paths(known, links, views, cfg).order
@@ -73,13 +70,13 @@ def _still(count: int, focal: float, size: tuple[int, int]) -> CameraViews:
     return CameraViews(np.tile(np.eye(3), (count, 1, 1)), np.full(count, float(focal)), np.zeros(3), 0.0, size)
 
 
-def _best_paths(motions: Motions, count: int, root: int | None = None) -> _Tree:
+def _best_paths(motions: Motions, count: int, cfg: CameraConfig, root: int | None = None) -> _Tree:
     """Paths from *root*, or from the keyframe that reaches the most others and has them closest."""
     from scipy.sparse import csr_matrix  # noqa: PLC0415 (lazy)
     from scipy.sparse.csgraph import dijkstra  # noqa: PLC0415 (lazy)
 
     pairs = np.array(list(motions), dtype=int).reshape(-1, 2)
-    cost = [1 + _HOP_COST / m.inliers for m in motions.values()]
+    cost = [1 + cfg.map_hop_inliers / m.inliers for m in motions.values()]
     graph = csr_matrix((cost, (pairs[:, 0], pairs[:, 1])), shape=(count, count))
     distance, previous = dijkstra(graph, directed=False, return_predecessors=True)
     reached = np.isfinite(distance)
@@ -94,7 +91,7 @@ def _agreeing_paths(motions: Motions, links: Links, views: CameraViews, cfg: Cam
     """Paths through the links that agree with the views only."""
     agree = link_errors(links, views) < cfg.agree_px
     good = {pair: motion for (pair, motion), ok in zip(motions.items(), agree, strict=True) if ok}
-    return _best_paths(good, len(views), root)
+    return _best_paths(good, len(views), cfg, root)
 
 
 def _along(motions: Motions, tree: _Tree, views: CameraViews) -> CameraViews:

@@ -30,7 +30,6 @@ from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 
 _CELL_M, _MARGIN_M = 0.05, 3.0  # of the map of the floor
 _THREADS, _CHUNK = 8, 3000
-_POORER_SHARE = 40  # percentile: the views with the fewest line pixels do not take part in the search
 _PARTS_OF_CAP = 8  # a line this part of the way to the cap already pulls as hard as it will
 _MIN_DEPTH = 0.05
 
@@ -63,8 +62,9 @@ def find_court(
 
     *maps* and *labels* (the class images they come from) are those of the members, in their order.
     """
-    counts = np.array([sum(min(400, int((image == cls).sum())) for cls in range(1, len(LINE_CLASSES))) for image in labels])
-    rich = np.flatnonzero(counts >= max(1.0, np.percentile(counts, _POORER_SHARE)))
+    counts = np.array([np.bincount(image.ravel(), minlength=len(LINE_CLASSES))[1:].clip(max=cfg.rich_class_pixels).sum()
+                       for image in labels])
+    rich = np.flatnonzero(counts >= max(1.0, np.percentile(counts, 100 * cfg.poorer_share)))
     if not len(rich):
         return None
     picked = rich[spread_views(found.views.take(rich), cfg.search_views)]
@@ -180,11 +180,11 @@ def _floor_distances() -> np.ndarray:
 def _best_apart(guesses: _Guesses, misses: np.ndarray, size: tuple[int, int], cfg: CameraConfig) -> list[CameraViews]:
     """The best guesses that put the picture on different places of the court."""
     corners = np.array([[0.0, 0.05, 1.0], [-0.3, 0.2, 1.0], [0.3, 0.2, 1.0]]) * [size[0], size[1], 1]
-    order = np.argsort(misses, kind="stable")[: 75 * cfg.search_starts]
+    order = np.argsort(misses, kind="stable")[: cfg.starts_pool * cfg.search_starts]
     where, _ = _on_floor(guesses.take(order), corners)
     kept: list[int] = []
     for i in range(len(order)):
-        if len(kept) < cfg.search_starts and all(np.abs(where[i] - where[k]).max() > 1.0 for k in kept):
+        if len(kept) < cfg.search_starts and all(np.abs(where[i] - where[k]).max() > cfg.starts_apart_m for k in kept):
             kept.append(i)
     return [CameraViews(guesses.rotations[order[i]][None], guesses.focals[order[i]][None],
                         guesses.positions[order[i]], 0.0, size) for i in kept]
