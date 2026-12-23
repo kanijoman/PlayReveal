@@ -2,6 +2,25 @@
 
 Medidas del 23/12/2026 sobre la rama `feat/20-calibracion-en-el-analisis`, que parte de `2a216b0`. Continúa [2026-12-23_una-camara-por-partido.md](2026-12-23_una-camara-por-partido.md), donde se eligió el método.
 
+## Los 13 pabellones, con la pista anotada en todos (#179)
+El usuario terminó de anotar la pista de los clips nuevos el 23/12/2026. `scripts/predict_calibration.py --auto` y `scripts/evaluate.py`, sin puntos manuales, con los cambios de esta rama:
+
+| Clip | Media / p90 | Peor fotograma anotado | Encaje |
+|---|---|---|---|
+| `castell-salou-1` | 0,07 / 0,11 m (4) | 0,08 m | 0,50 |
+| `melilla-canarias-1` | 0,07 / 0,11 m (4) | 0,15 m | 0,49 |
+| `mollet-sese-1` | 0,07 / 0,12 m (4) | 0,09 m | 0,74 |
+| `casablanca-manresa-1` | 0,08 / 0,16 m (10) | 0,13 m | 0,64 |
+| `coruna-valencia-1` | 0,09 / 0,14 m (10) | 0,13 m | 0,52 |
+| `domusa-caceres-1` | 0,10 / 0,19 m (17) | 0,17 m | 0,85 |
+| `oses-castellon-1` | 0,10 / 0,19 m (4) | 0,13 m | 0,78 |
+| `zamora-domusa-1` | 0,11 / 0,22 m (12) | 0,23 m | 0,42 |
+| `bfl-zamora-1` | 0,15 / 0,20 m (16) | 0,27 m | 0,74 |
+| `culleredo-gijon-1` | 0,21 / 0,43 m (4) | 0,24 m | 0,56 |
+| `limahorta-domusa-1`, `adareva-sevilla-1`, `claret-tgn-1` | sin pista, con aviso | — | 0,19 · 0,18 · 0,06 |
+
+Entre paréntesis, los fotogramas puntuados. **En los diez pabellones donde se encuentra la pista, ningún fotograma anotado pasa de 0,27 m**; el límite fijado por el usuario es 0,5 m. En ocho de los diez, la media está entre 0,07 y 0,11 m, que es lo que se equivoca quien marca los puntos. Los cuatro clips anotados al final confirman lo que ya se veía sin sus puntos. De los tres sin pista, uno se rechaza de más (`limahorta-domusa-1`, a 0,10 m de sus puntos: #176), otro con razón y del tercero el modelo no ve las líneas (#188).
+
 ## Seguir la cámara: cortes que no se veían y arranques bruscos (#193)
 La verdad de esta medida es colocar **todos** los fotogramas uno a uno en 9 tramos de 30 s del partido entero de Coruña-Valencia y en los 13 clips, y compararlos con lo que da `follow`, que solo coloca algunos. El error es la distancia media en la pista entre donde las dos cámaras ponen los mismos píxeles.
 
