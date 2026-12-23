@@ -51,6 +51,18 @@ class TestCourtLineModel:
         assert seen == [(3, -(-height // 32) * 32, width)]  # rows padded to a multiple of 32
         assert labels.shape == (height, width) and labels.dtype == np.uint8 and labels[0, 0] == 3 and labels[-1, -1] == 0
 
+    def test_the_lines_go_up_what_the_weights_draw_them_too_low(self) -> None:
+        def network(x: np.ndarray) -> np.ndarray:
+            classes = np.zeros(x.shape[1:], np.uint8)
+            classes[40] = 1
+            classes[50:] = 2  # on the padding, which is not part of the picture
+            return classes
+
+        cfg = CourtModelsConfig(line_work_width=64, line_drop_px=3)
+        labels = CourtLineModel(Path("unused.pt"), cfg, device="cpu", loader=lambda: network).labels(np.zeros((50, 64, 3), np.uint8))
+        assert labels.shape == (50, 64)
+        assert np.flatnonzero(labels.any(axis=1)).tolist() == [37]
+
 
 def test_phase1_config_carries_the_court_models() -> None:
     assert Phase1Config().court_models == CourtModelsConfig()

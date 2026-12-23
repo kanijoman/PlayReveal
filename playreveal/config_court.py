@@ -88,6 +88,9 @@ class CourtModelsConfig(BaseModel):
     # Width at which the frames are segmented: the lines of FEB TV, thinner than those it learnt from, are found
     # better at the full size of the video (#187). Only the keyframes go through the model.
     line_work_width: int = Field(1920, gt=0)
+    # Rows of that width by which these weights draw the lines below the painted ones, all classes alike: 1 to 2
+    # in the 13 halls of the bench, and 2 is what takes the most error off the calibration.
+    line_drop_px: int = Field(2, ge=0)
 
 
 class CameraConfig(BaseModel):

@@ -98,6 +98,7 @@ El **encaje** (`MatchCamera.score`) es la parte de la plantilla a la vista que c
 `CourtLineModel` (`playreveal/court/court_models.py`) es una U-Net ResNet34 que da la clase de cada píxel entre las 7 de `court_lines.py`: banda, fondo, central, círculo central, zona, círculo de tiro libre y triple, sin lado (a qué lado pertenece una línea lo dice la cámara). Las clases evitan que las líneas de otros deportes y los logos del suelo atraigan la plantilla. Entrenado con DeepSportRadar y poses sintéticas (`docs/evaluaciones/2026-12-22_calibracion-automatica-lineas.md`).
 
 - **Mira el vídeo a 1.920 px** (`line_work_width`), aunque aprendió a 960: las líneas de FEB TV son más finas que las del entrenamiento. Solo pasan por él los fotogramas clave.
+- **Dibuja las líneas 1 o 2 filas por debajo de las pintadas** a ese tamaño, en los 13 pabellones del banco. `CourtLineModel` las sube 2 (`line_drop_px`); hay que volver a medirlo con otros pesos (#188).
 - **No ve** las líneas amarillas finas de `claret-tgn-1`, y marca mal los centros con varios círculos y las bandas con una franja de color al lado (#188).
 
 ## Licencias

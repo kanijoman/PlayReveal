@@ -77,4 +77,6 @@ class CourtLineModel:
         width = self._cfg.line_work_width
         height = round(bgr.shape[0] * width / bgr.shape[1])
         way = cv2.INTER_AREA if width < bgr.shape[1] else cv2.INTER_LINEAR
-        return self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]
+        seen = self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]
+        drop = self._cfg.line_drop_px
+        return np.pad(seen[drop:], ((0, drop), (0, 0)))
