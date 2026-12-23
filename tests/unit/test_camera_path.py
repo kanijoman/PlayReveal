@@ -50,7 +50,7 @@ def _placed_frames(camera: MatchCamera, grays: Sequence[np.ndarray], monkeypatch
 
 
 class TestFollow:
-    def test_every_frame_of_a_shot_has_its_camera_with_one_in_ten_placed(
+    def test_every_frame_of_a_shot_has_its_camera_with_one_in_five_placed(
         self, camera: MatchCamera, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         play = _PLAY.take(np.arange(40, 105))  # where it turns the fastest, some 20 degrees a second
@@ -58,7 +58,14 @@ class TestFollow:
         path = follow(camera, grays, _FPS)
         assert path.frames.tolist() == list(range(65)) and path.cuts == ()
         assert _off_px(path, play).mean() < 1.0 and _off_px(path, play).max() < 2.5
-        assert _placed_frames(camera, grays, monkeypatch) == 8  # 0, 10, … 60 and the last one
+        assert _placed_frames(camera, grays, monkeypatch) == 14  # 0, 5, … 60 and the last one
+
+    def test_a_camera_that_stops_dead_is_followed_regression(self, camera: MatchCamera) -> None:
+        """mollet-sese-1 (#193): it stops in four frames, and with one placed every 0.4 s it was 28 cm off meanwhile."""
+        speeds = [4] * 16 + [3, 2, 1] + [0] * 21  # quarters of what it turns in a frame of the match
+        play = panning_camera(1000).take(160 + np.cumsum([0, *speeds]))
+        path = follow(camera, pictures_of(play, _HALL), _FPS)
+        assert path.frames.tolist() == list(range(41)) and _off_px(path, play).mean() < 0.8
 
     def test_the_camera_does_not_travel_across_a_cut(self, camera: MatchCamera) -> None:
         """From one basket to the other in one frame: halfway there would be the middle of the court."""
@@ -76,19 +83,22 @@ class TestFollow:
         """adareva-sevilla-1 (review of #192): a graphic covers the picture between live play and a replay, too
         gradually to be a cut, and the camera was made to turn up to 18 degrees behind it."""
         grays = pictures_of(_PLAY.take([*range(40, 60), *range(75, 96)]), _HALL)
-        for i in range(12, 29):  # the same greys, so no cut, but nothing of the hall
-            grays[i] = np.random.default_rng(i).permutation(grays[i].ravel()).reshape(grays[i].shape)
+        graphic = pictures_of(_PLAY.take([0]), _ELSEWHERE)[0]
+        for i in range(12, 29):  # it comes in five frames, stays for eight and goes in another five
+            shows = min(i - 11, 29 - i, 5) / 5
+            grays[i] = np.round((1 - shows) * grays[i] + shows * graphic).astype(np.uint8)
         path = follow(camera, grays, _FPS)
-        assert path.cuts == () and path.frames.tolist() == [*range(11), *range(30, 41)]  # not placed: 20
+        assert path.cuts == () and path.frames.tolist() == [*range(11), *range(30, 41)]  # not placed: 15, 20 and 25
 
     @pytest.mark.parametrize("count", [0, 1, 2])
     def test_a_video_of_hardly_any_frames(self, camera: MatchCamera, count: int) -> None:
         path = follow(camera, pictures_of(_PLAY.take(range(count)), _HALL), _FPS)
         assert path.frames.tolist() == list(range(count)) and len(path.views) == count
 
+    @pytest.mark.parametrize(("fps", "placed"), [(50.0, 5), (24.9989, 9)])  # one in ten; one in five, not in four
     def test_the_samples_are_as_far_apart_in_time_at_any_frame_rate(
-        self, camera: MatchCamera, monkeypatch: pytest.MonkeyPatch
+        self, camera: MatchCamera, monkeypatch: pytest.MonkeyPatch, fps: float, placed: int
     ) -> None:
         grays = pictures_of(_PLAY.take([0] * 41), _HALL)
-        monkeypatch.setattr("tests.unit.test_camera_path._FPS", 50.0)
-        assert _placed_frames(camera, grays, monkeypatch) == 3  # 0, 20 and 40
+        monkeypatch.setattr("tests.unit.test_camera_path._FPS", fps)
+        assert _placed_frames(camera, grays, monkeypatch) == placed

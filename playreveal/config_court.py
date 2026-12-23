@@ -35,8 +35,11 @@ class CourtTrackingConfig(BaseModel):
     # The motion is trusted with at least this many agreeing features and this share of those tracked.
     min_inliers: int = Field(25, gt=0)
     min_inlier_ratio: float = Field(0.5, gt=0.0, le=1.0)
-    # Correlation of the grey histograms of two consecutive frames below this is a shot cut.
-    cut_min_correlation: float = Field(0.6, ge=-1.0, le=1.0)
+    # Two consecutive frames are of different shots when their pictures, this wide, correlate less than this (#193).
+    # In an hour of two matches and the clips of the bench every cut is at 0.64 or less and every wipe goes below it;
+    # play stays over 0.82 in the matches and over 0.74 in the clips, some of which skip frames.
+    cut_picture_width: int = Field(32, gt=1)
+    cut_min_correlation: float = Field(0.7, ge=-1.0, le=1.0)
     # Landmarks anchor a frame only if four of them have no three on a line: every triangle they form
     # on the court spans at least this area (m²). Otherwise the homography is free along a line.
     anchor_min_triangle_m2: float = Field(1.0, gt=0.0)
@@ -166,8 +169,9 @@ class CameraConfig(BaseModel):
     locate_spread: int = Field(16, gt=0)
     locate_inliers: int = Field(150, gt=0)
     locate_scales_px: tuple[float, ...] = (15.0, 4.0, 2.0)
-    # Following the camera: one frame placed every so many seconds, the rest interpolated.
-    sample_every_s: float = Field(0.4, gt=0.0)
+    # Following the camera: one frame placed every so many seconds, the rest interpolated. In a match, twice as many
+    # frames in between multiply by three what the camera is off when it starts, stops or turns back (#193).
+    sample_every_s: float = Field(0.2, gt=0.0)
     # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops.
     max_steps: int = Field(20, gt=0)
     min_gain: float = Field(1e-5, gt=0.0)

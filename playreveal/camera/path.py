@@ -1,9 +1,8 @@
 """Where the camera looks in every frame of a video, once it is calibrated (#187).
 
 Placing a frame on the keyframes takes a tenth of a second, so only some are: one every so often and both
-sides of each cut. In between the camera is taken to turn and zoom smoothly: on the bench that is 1 cm away
-from placing every frame with the camera at rest, and up to 22 cm on average, 44 in the worst frame, where it
-starts or stops the most abruptly (#193).
+sides of each cut. In between the camera is taken to turn and zoom smoothly: in a match that is 0.6 cm away
+from placing every frame, and 2.9 cm in the worst hundredth of them (#193).
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from scipy.spatial.transform import Rotation
 
 from playreveal.camera.calibration import MatchCamera
 from playreveal.camera.model import CameraViews
-from playreveal.config import CourtTrackingConfig, seconds_to_frames
+from playreveal.config import CourtTrackingConfig
 from playreveal.court.matching import FrameFeatures
 from playreveal.court.propagation import is_shot_cut
 
@@ -42,7 +41,8 @@ def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> Came
     and the closest samples that do: the graphic that wipes the picture hides the jump to another shot.
     """
     cuts: list[int] = []
-    samples = _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts)
+    step = max(1, round(camera.cfg.sample_every_s * fps))  # to the nearest: videos say 24.9989 fps
+    samples = _samples(grays, step, camera.track, cuts)
     known = [_between(run) for run in _runs(_located(camera, samples), cuts)]
     if not known:
         return CameraPath(np.empty(0, dtype=int), camera.views.take([]), tuple(cuts))

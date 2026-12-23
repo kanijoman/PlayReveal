@@ -28,7 +28,6 @@ from playreveal.court.matching import (
 
 _LK_WINDOW = (21, 21)
 _LK_PYRAMID_LEVELS = 3
-_HISTOGRAM_BINS = 64
 _FEATURE_QUALITY = 0.01
 _MIN_MATCHES = 4  # a homography needs four correspondences
 _T = TypeVar("_T")
@@ -79,12 +78,25 @@ def estimate_motion(
 
 
 def is_shot_cut(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> bool:
-    """True when the grey histograms of two consecutive frames barely correlate (another camera)."""
+    """True when two consecutive frames, seen very small, have little in common: another shot, or a graphic wiping it.
+
+    Their histograms do not tell (#193): all the shots of a hall have the same greys, and what changes them is
+    a translucent graphic over one.
+    """
+    before, now = (_small_picture(grey, cfg.cut_picture_width) for grey in (prev, cur))
+    contrast = np.linalg.norm(before) * np.linalg.norm(now)
+    if contrast == 0:  # one of them is of a single grey: only another one like it is the same
+        return bool(before.any() or now.any())
+    return bool(before @ now < cfg.cut_min_correlation * contrast)
+
+
+def _small_picture(grey: np.ndarray, width: int) -> np.ndarray:
+    """The picture at that width, as a vector of differences from its mean: its brightness does not count."""
     import cv2
 
-    hists = [cv2.calcHist([img], [0], None, [_HISTOGRAM_BINS], [0, 256]) for img in (prev, cur)]
-    correlation = cv2.compareHist(hists[0], hists[1], cv2.HISTCMP_CORREL)
-    return not correlation >= cfg.cut_min_correlation  # a flat histogram gives NaN: also a cut
+    height = max(1, round(grey.shape[0] * width / grey.shape[1]))
+    small = cv2.resize(grey, (width, height), interpolation=cv2.INTER_AREA).astype(np.float64).ravel()
+    return np.asarray(small - small.mean())
 
 
 @dataclass(frozen=True)

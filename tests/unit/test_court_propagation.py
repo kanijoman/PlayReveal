@@ -28,7 +28,8 @@ _CFG = CourtTrackingConfig()
 def _canvas(seed: int, *, grain: float = 15.0) -> np.ndarray:
     """A court-sized grey canvas with enough blobs and lines to give corners everywhere.
 
-    *grain* (grey levels) adds noise: no flat patch is left, as on a real floor or stands.
+    It is darker towards one corner, as a hall has dark stands and a light floor. *grain* (grey levels) adds
+    noise: no flat patch is left.
     """
     rng = np.random.default_rng(seed)
     canvas = np.full((900, 1600), 128, np.uint8)
@@ -39,8 +40,8 @@ def _canvas(seed: int, *, grain: float = 15.0) -> np.ndarray:
             cv2.rectangle(canvas, (x, y), (x + int(rng.integers(8, 60)), y + int(rng.integers(8, 60))), shade, -1)
         else:
             cv2.circle(canvas, (x, y), int(rng.integers(5, 30)), shade, -1)
-    if grain:
-        canvas = np.clip(canvas + rng.normal(0, grain, canvas.shape), 0, 255).astype(np.uint8)
+    shade = np.linspace(-30, 30, 1600)[None, :] + np.linspace(-30, 30, 900)[:, None]
+    canvas = np.clip(canvas + shade + rng.normal(0, grain, canvas.shape), 0, 255).astype(np.uint8)
     return cv2.GaussianBlur(canvas, (3, 3), 0)
 
 
@@ -114,8 +115,25 @@ class TestShotCut:
         assert not is_shot_cut(_frame(canvas, 0), _frame(canvas, 1), _CFG)
 
     def test_another_scene_is_a_cut(self) -> None:
-        dark = np.full((_H, _W), 30, np.uint8)
-        assert is_shot_cut(_frame(_canvas(5), 0), dark, _CFG)
+        assert is_shot_cut(_frame(_canvas(5), 34), _frame(_canvas(50), 34)[::-1], _CFG)
+
+    def test_another_view_with_the_same_greys_is_a_cut_regression(self) -> None:
+        """Two shots of one hall (#193): the histograms, all that was looked at, are the same. In four and a half
+        minutes of a match six such cuts went by, and the camera travelled for metres from one shot to the next."""
+        here = _frame(_canvas(5), 0)
+        assert is_shot_cut(here, np.fliplr(here), _CFG)
+
+    def test_a_translucent_table_over_the_shot_is_not_a_cut_regression(self) -> None:
+        """The statistics that come and go over the hall at the break changed the histogram, and passed for cuts."""
+        here = _frame(_canvas(6), 0)
+        covered = here.copy()
+        covered[30:330, 60:580] = np.round(0.7 * covered[30:330, 60:580] + 0.3 * 235)
+        assert not is_shot_cut(here, covered, _CFG)
+
+    def test_a_black_picture_is_another_shot_only_the_first_time(self) -> None:
+        hall, black = _frame(_canvas(5), 0), np.zeros((_H, _W), np.uint8)
+        assert is_shot_cut(hall, black, _CFG) and is_shot_cut(black, hall, _CFG)
+        assert not is_shot_cut(black, black, _CFG)
 
 
 class TestPropagate:
