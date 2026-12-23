@@ -77,61 +77,17 @@ class CourtTrackingConfig(BaseModel):
     keyframe_window: int = Field(4, gt=0)
 
 
-class CourtLineFitConfig(BaseModel):
-    """Fitting a homography to the court lines, each template line only to its own class (#172).
-
-    Pixel sizes are at the scale of the line maps. Measured on 5 unseen arenas (#170): from the
-    keypoint model's 0.65-1.5 m to 0.12-0.26 m; starts off by 2-3 m still converge.
-    """
-
-    model_config = {"frozen": True}
-
-    template_step_m: float = Field(0.1, gt=0.0)
-    # Coarse to fine: distances are capped at each of these (px), so far lines stop pulling.
-    coarse_to_fine_px: tuple[float, ...] = (48.0, 16.0, 5.0)
-    # Robust (soft L1) scale: this share of the cap, at least `min_robust_scale_px`.
-    robust_scale_fraction: float = Field(0.125, gt=0.0)
-    min_robust_scale_px: float = Field(1.5, gt=0.0)
-    # Inside a thick predicted band the distance is 0: (1 - probability) × this pulls to its centre.
-    probability_weight_px: float = Field(3.0, ge=0.0)
-    jacobian_step_px: float = Field(0.25, gt=0.0)
-    max_evaluations: int = Field(200, gt=0)
-    # Fewer template points in view than this, or a view narrower than this (m), is no fit.
-    min_visible_points: int = Field(50, gt=0)
-    min_extent_m: float = Field(1.0, gt=0.0)
-    # Score: share of the template points in view within this distance (px) of their line.
-    score_px: float = Field(2.0, gt=0.0)
-    # Starts tried (court metres added to the initial homography); the best score wins.
-    start_offsets_m: tuple[tuple[float, float], ...] = (
-        (0.0, 0.0), (2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0),
-        (2.0, 2.0), (-2.0, 2.0), (2.0, -2.0), (-2.0, -2.0), (4.0, 0.0), (-4.0, 0.0),
-    )
-
-
 class CourtModelsConfig(BaseModel):
-    """Court models trained on DeepSportRadar with synthetic camera poses (#170, #173): landmark
-    keypoints (YOLOv8-pose, the 25 landmarks) and line classes (U-Net, the 7 classes of court_lines)."""
+    """The court line model, trained on DeepSportRadar with synthetic camera poses (#170, #173): a U-Net with
+    the 7 classes of `court_lines`."""
 
     model_config = {"frozen": True}
 
-    keypoint_weights: Path = Path("models/court_keypoints.pt")
     line_weights: Path = Path("models/court_lines.pt")
-    keypoint_imgsz: int = Field(960, gt=0)
-    keypoint_box_conf: float = Field(0.1, ge=0.0, le=1.0)  # court box; each landmark has its own score
-    keypoint_min_conf: float = Field(0.3, ge=0.0, le=1.0)
     line_encoder: str = "resnet34"
-    line_work_width: int = Field(960, gt=0)  # frames are segmented at this width
-
-
-class AutoAnchorConfig(BaseModel):
-    """Automatic anchor of a shot (#175): keypoints of every `keypoint_step_frames` frames, carried to the
-    reference frame by the registration and fitted together (RANSAC, court metres), then to the lines."""
-
-    model_config = {"frozen": True}
-
-    keypoint_step_frames: int = Field(5, gt=0)
-    pooled_ransac_m: float = Field(0.5, gt=0.0)
-    min_pooled_points: int = Field(8, ge=4)
+    # Width at which the frames are segmented: the lines of FEB TV, thinner than those it learnt from, are found
+    # better at the full size of the video (#187). Only the keyframes go through the model.
+    line_work_width: int = Field(1920, gt=0)
 
 
 class CameraConfig(BaseModel):

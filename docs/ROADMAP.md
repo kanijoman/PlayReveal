@@ -32,7 +32,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
-- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2. El registro por fotogramas clave (#20, #168: 0,10-0,14 m de error medio en los tres clips del banco) y el ancla automática por plano (#175: 0,13-0,26 m, sin puntos manuales) están medidos pero no integrados en el pipeline. La automática por plano se sustituye por **una sola calibración por partido** (#187, DECISIONS 23/12/2026), que es lo siguiente y se conecta al pipeline con #20. Quedan fuera las pistas polideportivas con líneas poco visibles, como la de `claret-tgn-1` (#188), y está sin medir un partido entero (#189).
+- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2. La calibración automática, **una por partido** (#187), está medida en el banco pero no integrada en el pipeline (#20). Quedan fuera las pistas con líneas poco visibles, como la de `claret-tgn-1` (#188), y las que no miden 28 m se calibran con más error (#191).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
 - **No escala a un partido completo**: línea temporal en memoria y un JSON único.

@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 
 from playreveal.court.coordinates import CourtCoordinateTransformer
-from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
+from playreveal.court.homography import (
+    CourtHomographyEstimator,
+    InsufficientControlPointsError,
+    has_well_spread_quad,
+)
 from playreveal.court.models import ControlPoint, CourtPoint, HomographyMatrix
 
 pytestmark = pytest.mark.unit
@@ -42,6 +46,16 @@ class TestCourtHomographyEstimator:
 
         assert court.x_m == pytest.approx(pt.court.x_m, abs=0.5)
         assert court.y_m == pytest.approx(pt.court.y_m, abs=0.5)
+
+
+class TestWellSpread:
+    def test_repeated_points_on_a_line_are_not_spread(self) -> None:
+        line = np.array([[0.0, y] for y in (0.0, 0.9, 5.05, 9.95)] * 50)
+        assert not has_well_spread_quad(line, 1.0)
+
+    def test_a_quad_among_many_repeats(self) -> None:
+        court = np.array([[0.0, 0.0], [14.0, 0.0], [14.0, 15.0], [0.0, 15.0]] * 100)
+        assert has_well_spread_quad(court, 1.0)
 
 
 class TestHomographyMatrixSerialization:

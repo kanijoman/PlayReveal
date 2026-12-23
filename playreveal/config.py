@@ -12,20 +12,16 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from playreveal.config_court import (
-    AutoAnchorConfig,
     CalibrationConfig,
     CameraConfig,
-    CourtLineFitConfig,
     CourtModelsConfig,
     CourtTrackingConfig,
 )
 
 __all__ = [
-    "AutoAnchorConfig",
     "BallContactConfig",
     "CalibrationConfig",
     "CameraConfig",
-    "CourtLineFitConfig",
     "CourtModelsConfig",
     "CourtTrackingConfig",
     "EvaluationConfig",
@@ -182,8 +178,6 @@ class Phase1Config(BaseModel):
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
     court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
-    court_line_fit: CourtLineFitConfig = Field(default_factory=CourtLineFitConfig)
-    auto_anchor: AutoAnchorConfig = Field(default_factory=AutoAnchorConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
 
     # --- Quality thresholds ---

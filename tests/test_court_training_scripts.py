@@ -1,5 +1,5 @@
 """Court model data and training scripts (#174): DeepSportRadar reading, synthetic camera poses,
-the dataset writer and the pure parts of both trainings."""
+the dataset writer and the pure parts of the training."""
 
 from __future__ import annotations
 
@@ -16,11 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import court_synthetic  # noqa: E402
 import deepsport  # noqa: E402
 import deepsport_court_dataset  # noqa: E402
-import train_court_keypoints  # noqa: E402
 import train_court_lines  # noqa: E402
 
 from playreveal.court.court_lines import LINE_CLASSES  # noqa: E402
-from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID  # noqa: E402
+from playreveal.court.landmarks import COURT_LANDMARKS  # noqa: E402
 
 # A real DeepSportRadar calibration (Blois, view 1), lens distortion left out.
 _CALIBRATION = {
@@ -98,21 +97,6 @@ class TestSyntheticView:
             assert synthetic.visible_landmarks >= court_synthetic.MIN_VISIBLE_LANDMARKS
 
 
-class TestKeypointLabel:
-    def test_yolo_pose_line(self) -> None:
-        px = np.zeros((len(COURT_LANDMARKS), 2))
-        visible = np.zeros(len(COURT_LANDMARKS), bool)
-        px[0], px[1] = (100, 50), (300, 150)
-        visible[:2] = True
-        fields = deepsport_court_dataset.keypoint_label(px, visible, (400, 200)).split()
-        assert fields[0] == "0"
-        box = [float(v) for v in fields[1:5]]
-        assert all(0 <= v <= 1 for v in box)
-        assert fields[5:8] == ["0.250000", "0.250000", "2"]
-        assert fields[11:14] == ["0", "0", "0"]
-        assert len(fields) == 5 + 3 * len(COURT_LANDMARKS)
-
-
 class TestDatasetWriter:
     def test_splits_by_arena_with_synthetic_views_for_training(self, tmp_path: Path) -> None:
         source, out = tmp_path / "ds", tmp_path / "out"
@@ -126,10 +110,6 @@ class TestDatasetWriter:
         mask = cv2.imread(str(out / "train" / "KS-FR-BLOIS" / "masks" / "a_v1_orig.png"), 0)
         assert set(np.unique(mask)) - {0} <= set(range(1, len(LINE_CLASSES)))
         assert (mask > 0).sum() > 100
-        label = (out / "train" / "KS-FR-BLOIS" / "labels" / "a_v1_s0.txt").read_text(encoding="utf-8")
-        assert len(label.split()) == 5 + 3 * len(COURT_LANDMARKS)
-        truth = json.loads((out / "test" / "landmarks.json").read_text(encoding="utf-8"))
-        assert set(truth) == {"KS-FR-NANTES/b_v1_orig"}
 
     def test_refuses_an_output_with_an_earlier_split_regression(self, tmp_path: Path) -> None:
         """Writing over an earlier output kept its training pictures: an arena held out now could still
@@ -141,39 +121,6 @@ class TestDatasetWriter:
         assert deepsport_court_dataset.main([*args, "--held-out", "KS-FR-BLOIS"]) == 0
         assert deepsport_court_dataset.main([*args, "--held-out", "KS-FR-NANTES"]) == 1
         assert not (out / "test" / "KS-FR-NANTES").exists()
-
-
-class TestKeypointTraining:
-    def test_flip_index_mirrors_the_length(self) -> None:
-        flip = train_court_keypoints.flip_index()
-        ids = [lm.id for lm in COURT_LANDMARKS]
-        assert ids[flip[ids.index("c_bl")]] == "c_br"
-        assert ids[flip[ids.index("m_c")]] == "m_c"
-        assert [flip[i] for i in flip] == list(range(len(ids)))
-        for i, j in enumerate(flip):
-            a, b = LANDMARKS_BY_ID[ids[i]], LANDMARKS_BY_ID[ids[j]]
-            assert (a.x_m, a.y_m) == pytest.approx((28 - b.x_m, b.y_m))
-
-    def test_dataset_yaml(self, tmp_path: Path) -> None:
-        yaml_path = train_court_keypoints.write_dataset_yaml(tmp_path, ["a.jpg", "b.jpg"], tmp_path / "val")
-        text = yaml_path.read_text(encoding="utf-8")
-        assert "kpt_shape:" in text and "flip_idx:" in text
-        assert (tmp_path / "train.txt").read_text(encoding="utf-8").splitlines() == [
-            str(Path(name).resolve()) for name in ("a.jpg", "b.jpg")]
-
-    def test_dataset_paths_are_absolute_regression(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Ultralytics joins relative dataset paths to the folder of the YAML: with the documented
-        relative command the validation folder was looked up under the runs folder and training aborted."""
-        import yaml
-
-        monkeypatch.chdir(tmp_path)
-        (tmp_path / "runs").mkdir()
-        (tmp_path / "val").mkdir()
-        spec = yaml.safe_load(train_court_keypoints.write_dataset_yaml(Path("runs"), ["a.jpg"], Path("val"))
-                              .read_text(encoding="utf-8"))
-        assert Path(spec["train"]) == (tmp_path / "runs" / "train.txt").resolve()
-        assert Path(spec["val"]) == (tmp_path / "val").resolve()
-        assert Path((tmp_path / "runs" / "train.txt").read_text(encoding="utf-8").strip()).is_absolute()
 
 
 class TestLineTraining:

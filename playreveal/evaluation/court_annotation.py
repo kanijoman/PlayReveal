@@ -20,8 +20,8 @@ from typing import Literal
 import numpy as np
 
 from playreveal.config import CourtTrackingConfig, PreannotationConfig
-from playreveal.court.auto_anchor import has_well_spread_quad
 from playreveal.court.court_lines import line_polylines
+from playreveal.court.homography import has_well_spread_quad
 from playreveal.court.landmarks import LANDMARKS_BY_ID
 from playreveal.evaluation.annotations import (
     ClipAnnotation,

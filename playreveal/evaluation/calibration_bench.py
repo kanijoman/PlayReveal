@@ -20,16 +20,13 @@ from pathlib import Path
 
 import numpy as np
 
-from playreveal.config import AutoAnchorConfig, CourtLineFitConfig, CourtTrackingConfig
-from playreveal.court.auto_anchor import (
-    Shot,
-    calibrate_shot,
-    has_well_spread_quad,
-    plan_shots,
-    register_shot,
-)
+from playreveal.camera.calibration import MatchCamera
+from playreveal.camera.model import image_to_court
+from playreveal.camera.path import follow
+from playreveal.config import CourtTrackingConfig
+from playreveal.court.homography import has_well_spread_quad
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
-from playreveal.court.line_fit import LineMaps
+from playreveal.court.matching import grey_picture
 from playreveal.court.overlay import static_overlay_mask
 from playreveal.court.propagation import is_shot_cut, propagate
 from playreveal.evaluation.bench import BenchClip
@@ -55,17 +52,12 @@ def grey_frames(
 
     *progress_cb* receives the number of frames read so far.
     """
-    import cv2
-
-    scale = min(1.0, cfg.analysis_width / clip.width)
-    size = (round(clip.width * scale), round(clip.height * scale))
     grays = []
     for frame in VideoReader(path, target_fps=clip.fps).frames():
-        grey = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2GRAY)
-        grays.append(grey if scale == 1.0 else cv2.resize(grey, size, interpolation=cv2.INTER_AREA))
+        grays.append(grey_picture(frame.bgr, cfg))
         if progress_cb is not None:
             progress_cb(len(grays))
-    return grays, scale
+    return grays, min(1.0, cfg.analysis_width / clip.width)
 
 
 def anchor_matrix(
@@ -166,43 +158,19 @@ def predict_clip(
     return ClipCalibration(homographies, tuple(sorted(anchors)), tuple(cuts), uncovered)
 
 
-def auto_shots(grays: Sequence[np.ndarray], track: CourtTrackingConfig) -> list[Shot]:
-    """The shots of the clip, split at the cuts, each referenced on its middle frame."""
-    return plan_shots(len(grays), find_cuts(grays, track))
-
-
 def predict_clip_auto(
-    grays: Sequence[np.ndarray],
-    shots: Sequence[Shot],
-    keypoints: Keypoints,
-    maps: Mapping[int, LineMaps],
-    annotated: Keypoints,
-    *,
-    scale: float,
-    track: CourtTrackingConfig,
-    auto: AutoAnchorConfig,
-    fit: CourtLineFitConfig,
+    camera: MatchCamera, grays: Sequence[np.ndarray], annotated: Keypoints, *, fps: float, frame_size: tuple[int, int]
 ) -> ClipCalibration:
-    """Calibrate every shot without manual points (#175): no frame is an anchor, all of them are scored.
+    """Calibrate the clip without manual points, following its *camera* (#187): no frame is an anchor.
 
-    *keypoints* are the court keypoint model's landmarks of the sampled frames and *maps* the line maps
-    of each shot's reference frame (real pixels, the maps carry their own scale); *annotated* only says
-    which frames the bench scores, to report those left without a homography.
+    *annotated* only says which frames the bench scores, to report those left without a homography;
+    *frame_size* is the (width, height) of the real video.
     """
-    overlay = static_overlay_mask(grays, track)
-    to_analysis = np.diag([scale, scale, 1.0])
-    homographies: dict[int, np.ndarray] = {}
-    for shot in shots:
-        if shot.reference not in maps:
-            continue
-        registrations = register_shot(grays, shot, track, overlay)
-        shot_points = {f: p for f, p in keypoints.items() if shot.start <= f <= shot.end}
-        calibration = calibrate_shot(shot, registrations, shot_points, maps[shot.reference], scale, overlay,
-                                     auto, fit, track)
-        if calibration is not None:
-            homographies |= {f: m @ to_analysis for f, m in calibration.homographies.items()}
+    path = follow(camera, grays, fps)
+    to_analysis = np.diag([*(np.array(path.views.size) / frame_size), 1.0])
+    homographies = dict(zip((path.frames + 1).tolist(), image_to_court(path.views) @ to_analysis, strict=True))
     uncovered = tuple(sorted(f for f in annotated if f not in homographies))
-    return ClipCalibration(homographies, (), tuple(s.start for s in shots[1:]), uncovered)
+    return ClipCalibration(homographies, (), tuple(cut + 1 for cut in path.cuts), uncovered)
 
 
 @dataclass(frozen=True)

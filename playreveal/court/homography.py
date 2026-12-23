@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,23 @@ from playreveal.court.models import ControlPoint, HomographyMatrix
 _MIN_CONTROL_POINTS = 4
 # Leaving one point out must still leave a fit of four: five points are needed to verify anything.
 _MIN_VERIFIABLE_POINTS = 5
+
+
+def has_well_spread_quad(court: np.ndarray, min_triangle_m2: float) -> bool:
+    """True when four of the court points have no three on (or near) a line.
+
+    Four points with three on a line still give a homography, free along that line. Repeated points are
+    checked once.
+    """
+    distinct = np.unique(np.round(np.asarray(court, float), 3), axis=0)
+    return any(
+        all(_triangle_m2(*triple) >= min_triangle_m2 for triple in combinations(quad, 3))
+        for quad in combinations(distinct, 4)
+    )
+
+
+def _triangle_m2(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+    return float(abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2)
 
 
 class InsufficientControlPointsError(ValueError):

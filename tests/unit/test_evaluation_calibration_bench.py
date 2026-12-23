@@ -11,11 +11,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from playreveal.config import AutoAnchorConfig, CourtLineFitConfig, CourtTrackingConfig
+from playreveal.camera.calibration import MatchCamera
+from playreveal.camera.model import project
+from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.landmarks import COURT_LANDMARKS
+from playreveal.court.matching import extract_features
 from playreveal.evaluation.calibration_bench import (
     anchor_matrix,
-    auto_shots,
     draft_keypoints,
     find_cuts,
     frame_errors,
@@ -24,6 +26,7 @@ from playreveal.evaluation.calibration_bench import (
     predict_clip_auto,
 )
 from playreveal.evaluation.metrics import reprojection_scores
+from tests.unit.camera_scene import panning_camera, pictures_of
 from tests.unit.test_court_propagation import _H, _W, _broadcast_graphics, _canvas, _frame, _truth
 
 _CFG = CourtTrackingConfig()
@@ -289,39 +292,31 @@ class TestBroadcastGraphics:
 
 
 class TestPredictClipAuto:
-    """No manual points (#175): each shot is anchored from the keypoint model and the court lines."""
+    """No manual points (#187): the calibrated camera is followed through the clip."""
 
-    def _inputs(self, n: int, bias: tuple[float, float]) -> tuple[list[np.ndarray], list, dict, dict]:
-        from playreveal.court.auto_anchor import sample_frames
-        from tests.unit.test_court_auto_anchor import _keypoints, _maps, _shift
+    _PLAY = panning_camera(250).take(range(40, 80))
 
-        canvas = _canvas(5)
-        grays = [_frame(canvas, t) for t in range(n)]
-        shots = auto_shots(grays, _CFG)
-        frames = sample_frames(shots, 5)
-        keypoints = {f: _keypoints(_shift(*bias) @ _truth(f - 1)) for f in frames}
-        maps = {s.reference: _maps(s.reference - 1) for s in shots}
-        return grays, shots, keypoints, maps
+    def _camera(self) -> MatchCamera:
+        keyframes = self._PLAY.take([0, 13, 26, 39])
+        features = [extract_features(grey, _CFG, None) for grey in pictures_of(keyframes, 1)]
+        return MatchCamera([0, 1, 2, 3], features, keyframes, 1.0, None, CameraConfig(), _CFG)
+
+    def _annotated(self, frames: tuple[int, ...]) -> Keypoints:
+        """Every landmark in view of those frames, in the pixels of a video twice as large."""
+        points = np.array([[lm.x_m, lm.y_m, 0.0] for lm in COURT_LANDMARKS])
+        pixels, _ = project(self._PLAY.take([f - 1 for f in frames]), points)
+        return {f: {lm.id: (float(2 * u), float(2 * v)) for lm, (u, v) in zip(COURT_LANDMARKS, px, strict=True)
+                    if 0 <= u < 640 and 0 <= v < 360} for f, px in zip(frames, pixels, strict=True)}
 
     def test_every_frame_is_calibrated_and_none_is_an_anchor(self) -> None:
-        grays, shots, keypoints, maps = self._inputs(12, (0.9, 0.5))
-        truth = {f: _seen(f - 1) for f in (2, 6, 11)}
-        result = predict_clip_auto(grays, shots, keypoints, maps, truth, scale=1.0, track=_CFG,
-                                   auto=AutoAnchorConfig(), fit=CourtLineFitConfig())
-        assert result.anchors == ()
-        assert set(result.homographies) == set(range(1, 13))
-        assert result.uncovered == ()
-        assert _error(result.homographies, truth) < 0.1
+        truth = self._annotated((1, 7, 24, 40))
+        result = predict_clip_auto(self._camera(), pictures_of(self._PLAY, 1), truth, fps=25.0, frame_size=(1280, 720))
+        assert set(result.homographies) == set(range(1, 41))
+        assert result.anchors == () and result.uncovered == () and result.cuts == ()
+        assert _error(result.homographies, truth) < 0.05
 
-    def test_a_shot_without_line_maps_is_left_uncovered(self) -> None:
-        grays, shots, keypoints, _ = self._inputs(12, (0.0, 0.0))
-        truth = {6: _seen(5)}
-        result = predict_clip_auto(grays, shots, keypoints, {}, truth, scale=1.0, track=_CFG,
-                                   auto=AutoAnchorConfig(), fit=CourtLineFitConfig())
-        assert result.homographies == {} and result.uncovered == (6,)
-
-    def test_shots_follow_the_cuts(self) -> None:
-        canvas = _canvas(1)
-        dark = np.full((_H, _W), 30, np.uint8)
-        shots = auto_shots([_frame(canvas, t) for t in range(4)] + [dark] * 3, _CFG)
-        assert [(s.start, s.end) for s in shots] == [(1, 4), (5, 7)]
+    def test_frames_of_somewhere_else_are_left_uncovered(self) -> None:
+        elsewhere = pictures_of(panning_camera(250).take(range(120, 130)), 2)  # a cut, as bright as the other end
+        grays = [*pictures_of(self._PLAY.take(range(12)), 1), *elsewhere]
+        result = predict_clip_auto(self._camera(), grays, self._annotated((5, 20)), fps=25.0, frame_size=(1280, 720))
+        assert result.cuts == (13,) and result.uncovered == (20,) and set(result.homographies) == set(range(1, 13))
