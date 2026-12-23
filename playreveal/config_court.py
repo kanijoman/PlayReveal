@@ -71,6 +71,12 @@ class CourtTrackingConfig(BaseModel):
     match_ratio: float = Field(0.75, gt=0.0, lt=1.0)  # Lowe's ratio test between the two nearest descriptors
     match_min_inliers: int = Field(40, gt=0)
     match_min_inlier_ratio: float = Field(0.25, gt=0.0, le=1.0)
+    # Matches that stay on the same pixels (within so many px) mean that the camera did not move only if they are
+    # this share of the features of the poorer frame: fewer are a graphic that the mask above missed, or could not
+    # find in a short clip (#187). On the bench without the mask, 0.03 to 0.18 the graphics, which are 97 % of all
+    # the wrong links, and from 0.2 the frames that do show the same view.
+    still_max_px: float = Field(1.5, gt=0.0)
+    still_min_share: float = Field(0.15, gt=0.0, le=1.0)
     # A frame whose best match has fewer inliers than this becomes a keyframe (the view has moved on).
     keyframe_min_inliers: int = Field(150, gt=0)
     # Keyframes tried per frame: the anchor (no accumulated error) and the latest ones.

@@ -90,11 +90,26 @@ def match_frames(first: FrameFeatures, second: FrameFeatures, cfg: CourtTracking
     norm = cv2.NORM_L2 if cfg.feature_detector == "sift" else cv2.NORM_HAMMING
     pairs = cv2.BFMatcher(norm).knnMatch(first.descriptors, second.descriptors, k=2)
     good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < cfg.match_ratio * p[1].distance]
-    if len(good) < max(_MIN_MATCHES, cfg.match_min_inliers):
+    src = first.points[[m.queryIdx for m in good]]
+    dst = second.points[[m.trainIdx for m in good]]
+    motion = _backed_motion(src, dst, cfg)
+    if motion is not None and _is_a_graphic(motion, min(len(first.points), len(second.points)), cfg):
+        moved = np.linalg.norm(dst - src, axis=1) > cfg.ransac_threshold_px
+        motion = _backed_motion(src[moved], dst[moved], cfg)
+    return motion
+
+
+def _backed_motion(src: np.ndarray, dst: np.ndarray, cfg: CourtTrackingConfig) -> FrameMotion | None:
+    """The motion that enough of the matched points agree on."""
+    if len(src) < max(_MIN_MATCHES, cfg.match_min_inliers):
         return None
-    src = np.array([first.points[m.queryIdx] for m in good], dtype=np.float32)
-    dst = np.array([second.points[m.trainIdx] for m in good], dtype=np.float32)
     motion = agreed_motion(src, dst, cfg.ransac_threshold_px)
     if motion is None or motion.inliers < cfg.match_min_inliers or motion.inlier_ratio < cfg.match_min_inlier_ratio:
         return None
     return motion
+
+
+def _is_a_graphic(motion: FrameMotion, features: int, cfg: CourtTrackingConfig) -> bool:
+    """True when nothing moves, but only a few points of the picture say so: the score or a logo, not the hall."""
+    moved_px = np.median(np.linalg.norm(motion.second - motion.first, axis=1))
+    return bool(moved_px < cfg.still_max_px and motion.inliers < cfg.still_min_share * features)
