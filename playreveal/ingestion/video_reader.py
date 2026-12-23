@@ -7,7 +7,7 @@ No detection, tracking, or business logic.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -125,6 +125,22 @@ class VideoReader:
         if self._target_fps >= source_fps:
             return 1
         return max(1, round(source_fps / self._target_fps))
+
+    def pictures_at(self, numbers: Iterable[int]) -> Iterator[np.ndarray]:
+        """The pictures (BGR) of those source frames, jumping to each; one that cannot be read is left out."""
+        import cv2  # noqa: PLC0415 (lazy)
+
+        cap = cv2.VideoCapture(str(self._path))
+        if not cap.isOpened():
+            raise VideoReadError(f"Cannot open video: {self._path}")
+        try:
+            for number in numbers:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, number)
+                ok, bgr = cap.read()
+                if ok:
+                    yield bgr
+        finally:
+            cap.release()
 
     def frames(self) -> Iterator[VideoFrame]:
         """Yields VideoFrame objects, downsampled to target_fps."""

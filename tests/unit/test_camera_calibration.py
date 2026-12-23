@@ -5,11 +5,24 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from playreveal.camera.calibration import CourtNotFoundError, MatchCamera, calibrate_camera
+from playreveal.camera.calibration import (
+    CourtNotFoundError,
+    MatchCamera,
+    calibrate_camera,
+    calibrate_match,
+)
 from playreveal.camera.model import CameraViews, image_to_court, project
 from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.matching import FrameFeatures
-from tests.unit.camera_scene import SIZE, features_of, line_labels, panning_camera, scenery
+from tests.unit.camera_scene import (
+    SCORE_BAR,
+    SIZE,
+    features_of,
+    line_labels,
+    panning_camera,
+    pictures_of,
+    scenery,
+)
 
 _CFG = CameraConfig(search_cameras=10_000)
 _TRACK = CourtTrackingConfig()
@@ -67,6 +80,21 @@ class TestCalibrateCamera:
         strict = _CFG.model_copy(update={"camera_ranges_m": ((3.0, 25.0), (-28.0, -12.0), (2.5, 14.0))})
         with pytest.raises(CourtNotFoundError, match="where no camera stands"):
             calibrate_camera(features_of(truth, _HALL), line_labels(truth), SIZE, None, strict, _TRACK)
+
+
+class TestCalibrateMatch:
+    def test_from_the_pictures_of_the_keyframes_to_the_camera(self) -> None:
+        """With the score bar of the broadcast, which would tie every keyframe to the same view."""
+        truth = panning_camera(17)
+        camera = calibrate_match(pictures_of(truth, 1, graphics=True), line_labels(truth), _CFG, _TRACK)
+        assert camera.hidden is not None and camera.hidden[SCORE_BAR].all() and camera.hidden.mean() < 0.1
+        assert _court_error_m(camera.views, truth.take(camera.members)) < 0.06
+        placed = camera.locate(camera.see(pictures_of(truth.take([5]), 1)[0]))
+        assert placed is not None and _court_error_m(placed, truth.take([5])) < 0.08
+
+    def test_without_keyframes_there_is_no_court(self) -> None:
+        with pytest.raises(CourtNotFoundError):
+            calibrate_match([], [], _CFG, _TRACK)
 
 
 class TestLocate:

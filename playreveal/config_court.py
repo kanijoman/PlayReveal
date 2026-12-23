@@ -140,6 +140,9 @@ class CameraConfig(BaseModel):
 
     model_config = {"frozen": True}
 
+    # Keyframes the match is calibrated with: one every so many seconds, spread evenly if they were too many.
+    keyframe_every_s: float = Field(2.0, gt=0.0)
+    max_keyframes: int = Field(150, ge=2)
     # Links between frames: matched points kept of each one, spread over what both frames see, and the
     # inliers from which more of them do not make a link any better.
     link_points: int = Field(24, ge=4)
@@ -187,6 +190,10 @@ class CameraConfig(BaseModel):
     locate_spread: int = Field(16, gt=0)
     locate_inliers: int = Field(150, gt=0)
     locate_scales_px: tuple[float, ...] = (15.0, 4.0, 2.0)
+    # Following the camera: one frame placed every so many seconds, and how far apart two of them may be to
+    # suppose how it got from one to the other.
+    sample_every_s: float = Field(0.4, gt=0.0)
+    sample_max_gap_s: float = Field(1.0, gt=0.0)
     # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops.
     max_steps: int = Field(20, gt=0)
     min_gain: float = Field(1e-5, gt=0.0)

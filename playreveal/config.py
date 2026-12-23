@@ -184,6 +184,7 @@ class Phase1Config(BaseModel):
     court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
     court_line_fit: CourtLineFitConfig = Field(default_factory=CourtLineFitConfig)
     auto_anchor: AutoAnchorConfig = Field(default_factory=AutoAnchorConfig)
+    camera: CameraConfig = Field(default_factory=CameraConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)

@@ -28,7 +28,8 @@ from playreveal.camera.model import (
     spread_views,
 )
 from playreveal.config import CameraConfig, CourtTrackingConfig
-from playreveal.court.matching import FrameFeatures, FrameMotion, match_frames
+from playreveal.court.matching import FrameFeatures, FrameMotion, extract_features, match_frames
+from playreveal.court.overlay import static_overlay_mask
 
 _THREADS = 8
 _MIN_KEYFRAMES = 2
@@ -46,8 +47,13 @@ class MatchCamera:
     features: list[FrameFeatures]  # theirs
     views: CameraViews  # theirs
     score: float  # share of the court lines in view that are where the camera says
+    hidden: np.ndarray | None  # the burnt-in graphics
     cfg: CameraConfig
     track: CourtTrackingConfig
+
+    def see(self, grey: np.ndarray) -> FrameFeatures:
+        """What `locate` needs to know of a frame: a grey picture of the analysis size."""
+        return extract_features(grey, self.track, self.hidden)
 
     def locate(self, features: FrameFeatures, near: CameraViews | None = None) -> CameraViews | None:
         """The camera (one view) in a frame with those features; None when it does not show this hall from here.
@@ -88,6 +94,21 @@ def _with_view(views: CameraViews, rotation: np.ndarray, focal: float) -> Camera
                        views.position, views.lens, views.size)
 
 
+def calibrate_match(
+    grays: Sequence[np.ndarray], labels: Sequence[np.ndarray], cfg: CameraConfig, track: CourtTrackingConfig
+) -> MatchCamera:
+    """The camera of a match from the pictures of its keyframes (grey, of the analysis size) and their court lines.
+
+    Raises CourtNotFoundError like `calibrate_camera`, which says what the lines are.
+    """
+    if not grays:
+        raise CourtNotFoundError("there are no keyframes to calibrate with")
+    hidden, (height, width) = static_overlay_mask(grays, track), grays[0].shape
+    with ThreadPoolExecutor(_THREADS) as pool:
+        features = list(pool.map(lambda grey: extract_features(grey, track, hidden), grays))
+    return calibrate_camera(features, labels, (width, height), hidden, cfg, track)
+
+
 def calibrate_camera(
     features: Sequence[FrameFeatures],
     labels: Sequence[np.ndarray],
@@ -114,7 +135,7 @@ def calibrate_camera(
     camera = _adjusted(camera, {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}, maps, cfg)
     score = line_share(maps, camera, cfg)
     _check(camera, score, cfg)
-    return MatchCamera(members, [features[i] for i in members], camera, score, cfg, track)
+    return MatchCamera(members, [features[i] for i in members], camera, score, hidden, cfg, track)
 
 
 def _links_between(features: Sequence[FrameFeatures], track: CourtTrackingConfig) -> dict[tuple[int, int], FrameMotion]:

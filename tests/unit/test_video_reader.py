@@ -79,6 +79,29 @@ class TestVideoReader:
             VideoReader(path=Path("nonexistent_file.mp4"), target_fps=25.0)
 
 
+class TestPicturesAt:
+    @pytest.fixture
+    def video(self, tmp_path: Path) -> Path:
+        """Forty frames, each of them as bright as five times its number."""
+        import cv2
+
+        path = tmp_path / "v.mp4"
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (64, 48))
+        for number in range(40):
+            writer.write(np.full((48, 64, 3), 5 * number, np.uint8))
+        writer.release()
+        return path
+
+    def test_it_jumps_to_the_frames_asked_for(self, video: Path) -> None:
+        in_a_row = [frame.bgr for frame in VideoReader(video).frames()]
+        for number, picture in zip([3, 20, 39], VideoReader(video).pictures_at([3, 20, 39]), strict=True):
+            assert np.array_equal(picture, in_a_row[number])
+        assert len({picture.mean() for picture in in_a_row}) == 40  # no two frames alike
+
+    def test_frames_that_are_not_there_are_left_out(self, video: Path) -> None:
+        assert len(list(VideoReader(video).pictures_at([5, 400]))) == 1
+
+
 class TestVideoReaderEffectiveFpsRegression:
     """Regression #23: consumers mixed the source fps with resampled frame indices.
 

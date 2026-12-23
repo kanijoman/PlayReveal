@@ -6,6 +6,7 @@ the same thing; the court gives its lines, drawn as the line model would label t
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 from playreveal.camera.model import CameraViews, project
@@ -14,6 +15,7 @@ from playreveal.court.matching import FrameFeatures
 
 SIZE = (640, 360)  # px, the analysis size
 POSITION = (14.6, -9.0, 5.5)  # m: half-way, high up in the stands
+SCORE_BAR = (slice(320, 350), slice(240, 400))  # rows and columns
 
 
 def look_at(position: tuple[float, float, float], target: tuple[float, float, float]) -> np.ndarray:
@@ -53,6 +55,38 @@ def features_of(
         noisy = px[seen] - 0.5 + rng.normal(0, noise_px, (int(seen.sum()), 2))  # as OpenCV counts them
         found.append(FrameFeatures(noisy.astype(np.float32), descriptors[seen]))
     return found
+
+
+def pictures_of(views: CameraViews, seed: int, *, graphics: bool = False) -> list[np.ndarray]:
+    """Grey pictures of a hall painted at random, darker on the left; with a burnt-in score bar if asked for.
+
+    The camera only turns and zooms, so the hall may as well be a painting at any distance. No lens.
+    """
+    painting, middle = _painting(seed), look_at(tuple(views.position), (14.0, 6.5, 0.5))
+    from_painting = np.linalg.inv(_to_index(SIZE[0], (painting.shape[1], painting.shape[0])))
+    pictures = []
+    for rotation, focal in zip(views.rotations, views.focals, strict=True):
+        matrix = _to_index(focal, views.size) @ rotation @ middle.T @ from_painting
+        picture = cv2.warpPerspective(painting, matrix, views.size, flags=cv2.INTER_LINEAR)
+        if graphics:
+            picture[SCORE_BAR] = np.kron(np.indices((6, 32)).sum(axis=0) % 2, np.ones((5, 5))) * 215 + 20
+        pictures.append(picture)
+    return pictures
+
+
+def _to_index(focal: float, size: tuple[int, int]) -> np.ndarray:
+    """From the rays of a camera to the pixels of its picture, as OpenCV numbers them."""
+    return np.array([[focal, 0, size[0] / 2 - 0.5], [0, focal, size[1] / 2 - 0.5], [0, 0, 1]])
+
+
+def _painting(seed: int, size: tuple[int, int] = (3000, 1500), shapes: int = 9000) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    painting = np.tile(np.linspace(40, 200, size[0]), (size[1], 1)).astype(np.uint8)
+    for x, y, w, h, change in zip(rng.integers(0, size[0], shapes), rng.integers(0, size[1], shapes),
+                                  *rng.integers(4, 40, (2, shapes)), rng.integers(-40, 40, shapes), strict=True):
+        shade = int(np.clip(40 + 160 * x / size[0] + change, 0, 255))
+        cv2.rectangle(painting, (int(x), int(y)), (int(x + w), int(y + h)), shade, -1)
+    return cv2.GaussianBlur(painting, (0, 0), 1.0)
 
 
 def line_labels(views: CameraViews, width: int = 960, thickness: int = 3) -> list[np.ndarray]:

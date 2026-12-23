@@ -52,6 +52,17 @@ class FrameFeatures:
     descriptors: np.ndarray
 
 
+def grey_picture(bgr: np.ndarray, cfg: CourtTrackingConfig) -> np.ndarray:
+    """A frame of the video as everything here takes it: grey, `analysis_width` wide (never enlarged)."""
+    import cv2
+
+    grey = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    scale = cfg.analysis_width / bgr.shape[1]
+    if scale >= 1:
+        return grey
+    return cv2.resize(grey, (cfg.analysis_width, round(bgr.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+
+
 def extract_features(grey: np.ndarray, cfg: CourtTrackingConfig, overlay: np.ndarray | None) -> FrameFeatures:
     """Local features of *grey*, none on the pixels flagged in *overlay* (burnt-in graphics)."""
     import cv2
