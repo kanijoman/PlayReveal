@@ -5,6 +5,8 @@ Medida del 23/12/2026 en laboratorio (código de prueba fuera del repo, fotogram
 ## Idea
 La cámara de la realización está en un trípode: gira y hace zoom, pero no se mueve. Todos los fotogramas del partido, a través de cortes y repeticiones, son vistas de la misma cámara. En vez de calibrar cada plano por separado (#175), se encuentra la pista una vez para todo el vídeo. Es el supuesto de trabajos como [PTZ-Calib](https://arxiv.org/html/2502.09075v1).
 
+Vale para una posición de cámara. `adareva-sevilla-1` tiene además una cámara a la altura del banquillo: sus planos necesitan su propia calibración y nunca se ajustan junto con los de la cámara principal.
+
 1. **Enlazar**: cada fotograma muestreado con sus vecinos y con fotogramas clave de todo el clip (SIFT + RANSAC), sin distinguir planos.
 2. **Ajustar la cámara**: rotación y focal de todos los fotogramas a la vez, con coste robusto.
 3. **Encontrar la pista solo con las líneas**: 120.000 cámaras físicas al azar en 6 fotogramas, puntuadas contra los mapas de líneas por clase, y ajuste conjunto de una única homografía sobre 24 fotogramas repartidos. Sin modelo de puntos ni puntos manuales.
