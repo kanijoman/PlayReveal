@@ -37,7 +37,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 - **Velocidades y distancias sin suavizar**: salen de más (#194).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
-- **No escala a un partido completo**: línea temporal en memoria y un JSON único.
+- **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Medido con 6 minutos: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB).
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).

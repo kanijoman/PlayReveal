@@ -76,7 +76,7 @@ Primer issue de la fase 2, medido en el banco de evaluación (fase 1) con: HOTA/
 - **A**: RF-DETR + ByteTrack/BoT-SORT con ReID (rápido, permisivo).
 - **B**: RF-DETR inicia los tracks y SAM 2.1 (Apache) o SAM 3.1 (Object Multiplex) propaga máscaras; el detector filtra trayectorias.
 - **C**: SAM 3.1 solo, con prompts de texto («basketball player», «referee», «basketball», «hoop»).
-- **Resultado (21/12/2026, #16):** A supera a la línea base (RF-DETR Small: HOTA medio +0,11) con el mismo ByteTrack sin apariencia (la evaluación de ReID sigue pendiente) y cumple el presupuesto de ≤ 40 min por partido de 40 min en el pipeline medido, sin homografía (el análisis calibrado completo no se ha cronometrado); B (SAM 2.1, ≈ 2 fps) y C (SAM 3 de `transformers`, ≈ 0,5 fps; SAM 3.1 no se evaluó) lo incumplen entre 15 y 60 veces y quedan fuera del producto. C sigue siendo la herramienta de pre-anotación. Detalle y límites en el informe.
+- **Resultado (21/12/2026, #16):** A supera a la línea base (RF-DETR Small: HOTA medio +0,11) con el mismo ByteTrack sin apariencia (la evaluación de ReID sigue pendiente) y cumple el presupuesto de ≤ 40 min por partido de 40 min en el pipeline medido, sin homografía; con la pista encontrada y seguida también lo cumple: 29,9 fps, 33,5 min por cada 40 de un partido completo (23/12/2026, #189); B (SAM 2.1, ≈ 2 fps) y C (SAM 3 de `transformers`, ≈ 0,5 fps; SAM 3.1 no se evaluó) lo incumplen entre 15 y 60 veces y quedan fuera del producto. C sigue siendo la herramienta de pre-anotación. Detalle y límites en el informe.
 - Además, SAM 3.1 como profesor: auto-etiqueta frames de FEB TV para afinar RF-DETR (destilación), siempre con revisión humana del banco.
 Resultado en un informe `comparativa-deteccion-seguimiento` de `docs/evaluaciones/`.
 
@@ -128,7 +128,7 @@ Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue s
 Desarrollo en una RTX 5070 Laptop (Blackwell, sm_120, 8 GB): PyTorch ≥ 2.7 con CUDA ≥ 12.8 (instalación en [OPERATIONS.md](OPERATIONS.md)). Presupuesto orientativo: el pipeline completo debe caber en 8 GB a la vez o por etapas secuenciales (una etapa, un modelo en memoria).
 
 ## Rendimiento
-Lenguaje único Python (DECISIONS). El tiempo se gana, por orden de impacto esperado:
+Lenguaje único Python (DECISIONS). **Medido en seis minutos de un partido entero (23/12/2026, #189)**: 29,9 fps, con la detección en el 63 % del tiempo, seguir la cámara en el 29 % (cerca de la mitad, decodificar) y el seguimiento en el 5 %; la GPU trabaja al 25 %. El tiempo se gana, por orden de impacto esperado:
 - **Inferencia optimizada** (#60): lotes de frames, FP16 y motores ONNX Runtime/TensorRT exportados desde el modelo de PyTorch. El motor es un artefacto versionado (manifiesto y suma de control), regenerado al cambiar el modelo y validado por un test de equivalencia (salidas dentro de una tolerancia sobre clips del banco); sin motor, se usa PyTorch.
 - **Decodificación por GPU** (#59): NVDEC con los frames y el preprocesado en la GPU, en lugar de OpenCV en CPU.
 - **Etapas solapadas** (#61): colas acotadas entre decodificación, inferencia y postprocesado, con orden de frames garantizado.

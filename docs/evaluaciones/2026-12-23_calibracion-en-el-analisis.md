@@ -76,3 +76,46 @@ La columna de la izquierda es la de RF-DETR Small en la [comparativa del 21/12](
 
 ### Las velocidades todavía no son de fiar (#194)
 Las posiciones son buenas, pero la velocidad se mide de un fotograma al siguiente y manda el temblor de la caja: entre el 4 y el 5 % pasan de 9 m/s, y la distancia recorrida sale un 50-70 % de más.
+
+## Un partido entero (#189)
+Coruña-Valencia completo: 141,4 minutos (212.049 fotogramas, 1080p a 25 fps), con calentamiento, tiempos muertos, descansos y repeticiones. Se lee donde está, sin copiarlo.
+
+### Una sola cámara para los 141 minutos
+Se calibra una vez, con 150 fotogramas clave repartidos por todo el vídeo, en **79 s** (encaje 0,59). Después se sigue la cámara por los 212.049 fotogramas:
+
+- **Tiene pista el 99,4 % de los fotogramas.** Los 91 huecos suman 52 s y solo dos pasan de un segundo. Mirados los 25 más largos, 23 son cortinillas de la realización y los dos mayores, fundidos a negro: donde se ve el pabellón, hay pista.
+- **La cámara no se desvía con el tiempo.** En 150 fotogramas repartidos por el partido, la cámara seguida se compara con la que dan las líneas de ese fotograma por sí solas:
+
+| Fotogramas | Media | p90 | Máx. |
+|---|---|---|---|
+| Todos (150) | 1,6 cm | 2,8 cm | 7 cm |
+| Con la cámara quieta (91) | 1 cm | 3 cm | 7 cm |
+| Con la cámara en marcha (59) | 2 cm | 3 cm | 5 cm |
+
+Esto dice que no hay deriva, no cuál es el error total: las dos cámaras comparten la posición del trípode y el modelo de líneas. El error frente a los puntos anotados de este partido es de 0,08 m de media y 0,14 m de p90 ([informe anterior](2026-12-23_una-camara-por-partido.md)).
+
+### Lo que tarda
+Minutos 30 a 36 analizados enteros (9.000 fotogramas, RF-DETR Small, sin nada más en la GPU), con `StageTimer`:
+
+| Etapa | Tiempo (s) | % | ms por fotograma |
+|---|---:|---:|---:|
+| Detección | 192,8 | 63,1 % | 21,4 |
+| Seguir la cámara, con la decodificación | 89,3 | 29,2 % | 9,9 |
+| Seguimiento | 14,2 | 4,7 % | 1,6 |
+| Carga del modelo (una vez por partido) | 4,4 | 1,4 % | — |
+| Señales, exportación, posiciones y resto | 4,9 | 1,6 % | 0,5 |
+
+**29,9 fps, 1,19 veces el tiempo real: 40 minutos de vídeo tardan 33,5 más 1,3 de buscar la pista, dentro del presupuesto de 40.** Cerca de la mitad de lo que cuesta seguir la cámara es decodificar el vídeo. La grabación completa, con descansos y tiempos muertos, tardaría unas 2 horas. La GPU trabaja al 25 % de media, así que hay margen en procesar por lotes y solapar etapas (#60, #61).
+
+### Lo que ocupa
+| | 6 minutos (medido) | 40 minutos (estimado) | 141 minutos (estimado) |
+|---|---|---|---|
+| Registros | 97.479 | 650.000 | 2,3 millones |
+| Memoria del proceso, máximo | 4,8 GB | 7-8 GB | 15-18 GB |
+| `timeline.json` | 86 MB | 0,6 GB | 2 GB |
+
+De los 4,8 GB, 4,4 son fijos (modelos y CUDA). Lo estimado sale de lo que ocupa cada registro: 3,3 KB en memoria, más 0,8 KB al exportar el JSON y 1,4 KB al exportar el CSV. **Cuarenta minutos caben; la grabación completa, no** en un equipo de 32 GB con lo demás abierto, y la web descarga el JSON entero (#17, #118).
+
+### Encontrado por el camino
+- **Los fotogramas no van a distancias iguales**: tras el primero hay un hueco de 0,43 s (0,18 s en Claret-TGN) y el resto va a 25 fps exactos. El balón interpolado calculaba su instante como `frame_idx / fps` y quedaba hasta 0,39 s antes de su sitio (#197, corregido).
+- **Una camiseta muy saturada tumbaba la extracción de colores**, y con ella el análisis de `limahorta-domusa-1` (#196, corregido).
