@@ -137,8 +137,8 @@ class TestAnalysisWithAMovingCamera:
                 seen.append(weakref.ref(frame))
                 yield frame
 
-        def enriched(frames: Iterable[TrackFrame], *rest: object) -> object:
-            found = enrich_video(noted(frames), *rest)  # type: ignore[arg-type]
+        def enriched(frames: Iterable[TrackFrame], *rest: object, **settings: object) -> object:
+            found = enrich_video(noted(frames), *rest, **settings)  # type: ignore[arg-type]
             left.extend(filter(None, (ref() for ref in seen)))
             return found
 

@@ -27,7 +27,7 @@ def clean_records(
     """Fill ball gaps, and drop short tracks and people out of play.
 
     *stretches* are the frames in a row that see the court (`VideoCourt.stretches`). Ball in hand vs in
-    flight and the speed between detections need court positions (#36), and mean nothing across a cut.
+    flight and its way between two detections need court positions (#36), and mean nothing across a cut.
     """
     records = _resolve_ball(records, fps, cfg, stretches)
     records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
@@ -48,8 +48,7 @@ def _resolve_ball(
             inside[k].append(i)
     for indices in inside.values():
         resolved = interpolate_ball_positions(
-            resolve_ball_contact([records[i] for i in indices], fps=fps, config=cfg.ball_contact,
-                                 stationary_threshold_ms=cfg.stationary_threshold_ms),
+            resolve_ball_contact([records[i] for i in indices], fps=fps, config=cfg.ball_contact),
             fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
             max_gap_frames=seconds_to_frames(cfg.ball_interp_max_gap_s, fps),
         )

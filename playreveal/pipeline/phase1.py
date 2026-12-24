@@ -28,7 +28,6 @@ from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
-from playreveal.signals.derivator import SignalDerivator
 from playreveal.signals.enrichment import enrich_video
 from playreveal.tracking.cleaning import clean_proximity, clean_records
 from playreveal.tracking.models import TrackFrame
@@ -126,8 +125,7 @@ class Phase1Pipeline:
 
         _cb(82.0, AnalysisStep.SIGNALS)
         turned = (seen.popleft() for _ in range(len(seen)))  # let go one by one: those of a match take gigabytes
-        records, proximity = enrich_video(
-            turned, court, SignalDerivator.from_config(cfg, fps=reader.effective_fps), cfg.proximity_max_distance_m)
+        records, proximity = enrich_video(turned, court, fps=reader.effective_fps, cfg=cfg)
         records = clean_records(records, fps=reader.effective_fps, cfg=cfg, stretches=court.stretches)
         timeline = GameTimeline(
             video_path=str(video_path),

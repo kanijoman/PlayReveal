@@ -11,9 +11,8 @@ import pytest
 from playreveal.court.coordinates import CourtCoordinateTransformer, VideoCourt
 from playreveal.court.models import CourtPoint, HomographyMatrix
 from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.signals.derivator import SignalDerivator
+from playreveal.signals.proximity import proximity_pairs
 from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
-from tests.unit.test_signals import _snap
 
 pytestmark = pytest.mark.unit
 
@@ -28,9 +27,9 @@ def _camera() -> tuple[CourtCoordinateTransformer, np.ndarray]:
     return CourtCoordinateTransformer(HomographyMatrix(matrix=matrix)), np.linalg.inv(matrix)
 
 
-def _snapshot(track_id: int, foot_x: float, foot_y: float) -> TrackSnapshot:
+def _snapshot(track_id: int, foot_x: float, foot_y: float, state: TrackState = TrackState.CONFIRMED) -> TrackSnapshot:
     return TrackSnapshot(
-        track_id=track_id, detection_class=DetectionClass.PLAYER, state=TrackState.CONFIRMED,
+        track_id=track_id, detection_class=DetectionClass.PLAYER, state=state,
         bbox=BoundingBox(x_min=foot_x - 30, y_min=foot_y - 120, x_max=foot_x + 30, y_max=foot_y),
         confidence=0.9, frame_idx=0, timestamp_ms=0.0,
     )
@@ -51,14 +50,12 @@ class TestSubPixelProjection:
     def test_a_two_metre_walk_far_from_the_camera_measures_two_metres_regression(self) -> None:
         """Symptom: a 2.00 m diagonal walk at 1 m/s measured 2.22 m and its speed jumped 0.39-2.00 m/s."""
         transformer, inverse = _camera()
-        derivator = SignalDerivator(fps=FPS)
         steps = 50
         positions = [(10.0 + 1.4142 * i / steps, 13.0 + 1.4142 * i / steps) for i in range(steps + 1)]
         courts = [transformer.track_to_court(_snapshot(1, *_to_pixel(inverse, x, y))) for x, y in positions]
-        length = sum(math.dist((a.x_m, a.y_m), (b.x_m, b.y_m)) for a, b in zip(courts, courts[1:], strict=False))
-        assert length == pytest.approx(2.0, rel=0.01)
-        speeds = [derivator.update(1, i, c).velocity_ms for i, c in enumerate(courts)][1:]
-        assert max(speeds) - min(speeds) < 0.05
+        walked = [math.dist((a.x_m, a.y_m), (b.x_m, b.y_m)) for a, b in zip(courts, courts[1:], strict=False)]
+        assert sum(walked) == pytest.approx(2.0, rel=0.01)
+        assert (max(walked) - min(walked)) * FPS < 0.05  # m/s
 
     def test_batch_projection_matches_the_single_one(self) -> None:
         transformer, inverse = _camera()
@@ -100,18 +97,19 @@ class TestStretches:
 class TestProximityUsesProjectedPositions:
     @staticmethod
     def _frame(*ids: int, state: TrackState = TrackState.CONFIRMED) -> TrackFrame:
-        return TrackFrame(snapshots=[_snap(i, 0.0, 0.0, state=state) for i in ids], frame_idx=3, timestamp_ms=120.0)
+        return TrackFrame(snapshots=[_snapshot(i, 100.0, 200.0, state) for i in ids], frame_idx=3, timestamp_ms=120.0)
 
     def test_pairs_come_from_the_positions_given_not_from_a_new_projection(self) -> None:
         positions = {1: CourtPoint(x_m=5.0, y_m=5.0), 2: CourtPoint(x_m=6.0, y_m=5.0), 3: CourtPoint(x_m=20.0, y_m=5.0)}
-        pairs = SignalDerivator(fps=FPS).proximity_pairs(self._frame(1, 2, 3), positions, max_distance_m=4.0)
-        assert [(p.track_id_a, p.track_id_b, p.distance_m) for p in pairs] == [(1, 2, pytest.approx(1.0))]
+        pairs = proximity_pairs(self._frame(1, 2, 3), positions, max_distance_m=4.0)
+        assert [(p.track_id_a, p.track_id_b, p.frame_idx, p.timestamp_ms, p.distance_m) for p in pairs] == [
+            (1, 2, 3, 120.0, pytest.approx(1.0))]
 
     def test_tentative_tracks_make_no_pairs(self) -> None:
         positions = {1: CourtPoint(x_m=5.0, y_m=5.0), 2: CourtPoint(x_m=5.5, y_m=5.0)}
         frame = self._frame(1, 2, state=TrackState.TENTATIVE)
-        assert SignalDerivator(fps=FPS).proximity_pairs(frame, positions, max_distance_m=4.0) == []
+        assert proximity_pairs(frame, positions, max_distance_m=4.0) == []
 
     def test_a_player_without_a_position_is_skipped(self) -> None:
         positions = {1: CourtPoint(x_m=5.0, y_m=5.0)}
-        assert SignalDerivator(fps=FPS).proximity_pairs(self._frame(1, 2), positions, max_distance_m=4.0) == []
+        assert proximity_pairs(self._frame(1, 2), positions, max_distance_m=4.0) == []

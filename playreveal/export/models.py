@@ -8,7 +8,6 @@ from pydantic import BaseModel
 
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.signals.derivator import ProximityPair
 from playreveal.tracking.models import TrackState
 
 
@@ -50,16 +49,6 @@ class ProximityRecord(BaseModel):
     frame_idx: int
     timestamp_ms: float
     distance_m: float
-
-    @classmethod
-    def from_pair(cls, pair: ProximityPair, timestamp_ms: float) -> ProximityRecord:
-        return cls(
-            track_id_a=pair.track_id_a,
-            track_id_b=pair.track_id_b,
-            frame_idx=pair.frame_idx,
-            timestamp_ms=timestamp_ms,
-            distance_m=pair.distance_m,
-        )
 
 
 class GameTimeline(BaseModel):

@@ -19,7 +19,7 @@ CFG = BallContactConfig(min_contact_s=0.5, gap_s=0.2, margin_frac=0.1)  # 5 fram
 
 
 def _rec(track_id: int, frame: int, box: tuple[float, float, float, float], court: tuple[float, float],
-         cls: DetectionClass = DetectionClass.PLAYER, velocity: float = 0.0) -> EnrichedTrackRecord:
+         cls: DetectionClass = DetectionClass.PLAYER, velocity: float | None = 0.0) -> EnrichedTrackRecord:
     return EnrichedTrackRecord(
         track_id=track_id, frame_idx=frame, timestamp_ms=frame * 100.0,
         bbox=BoundingBox(x_min=box[0], y_min=box[1], x_max=box[2], y_max=box[3]),
@@ -68,12 +68,12 @@ def test_in_flight_nothing_of_the_floor_projection_is_left_regression() -> None:
 
 
 def test_in_the_hands_of_someone_nobody_can_place_it_has_no_place_either() -> None:
-    nowhere = [r.model_copy(update={"court_pos": None}) for r in _player(range(5))]
+    nowhere = [r.model_copy(update={"court_pos": None, "velocity_ms": None}) for r in _player(range(5))]
     balls = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in range(10)]
     out = _resolved(nowhere + _player(range(5, 10)) + balls)
     assert not any(r.ball_in_flight for r in out)
     assert [r.court_pos is None for r in out] == [True] * 5 + [False] * 5
-    assert [r.velocity_ms for r in out] == [None] * 6 + [0.0] * 4  # from the second place that is known
+    assert [r.velocity_ms for r in out] == [None] * 5 + [0.0] * 5
 
 
 def test_ball_crossing_a_player_box_in_flight_is_not_held() -> None:
@@ -89,13 +89,6 @@ def test_short_detection_gaps_do_not_break_a_hold() -> None:
     balls = [_ball(f, 130, 200, court=(3.0, 3.0)) for f in (0, 1, 3, 4, 6, 7)]  # ball hidden by the hands
     out = _resolved(_player(range(8)) + balls)
     assert all(not r.ball_in_flight for r in out)
-
-
-def test_held_ball_moves_with_the_holder_and_gets_a_real_velocity() -> None:
-    player = [_rec(1, f, _PLAYER_BOX, (10.0 + 0.5 * f, 5.0)) for f in range(10)]  # 5 m/s at 10 fps
-    balls = [_ball(f, 130, 200, court=(0.0, 0.0), velocity=99.0) for f in range(10)]
-    out = _resolved(player + balls)
-    assert out[5].velocity_ms == pytest.approx(5.0)
 
 
 def test_the_ball_goes_to_the_nearest_of_two_overlapping_players() -> None:
@@ -171,34 +164,30 @@ class TestTheBallAcrossACut:
         assert [r.frame_idx for r in out] == list(range(12))
 
 
-class TestHeldBallSignalsRegression:
-    """Review of #86. Symptoms: the first record after a change of holder (or a long absence)
-    got the distance between two different contacts as speed; stationary/heading/in-court kept
-    the values of the discarded floor projection; frame limits were rounded the loose way."""
+class TestTheBallMovesLikeItsHolder:
+    """Review of #86 and #194. Symptoms: the first record after a change of holder got the distance between the two as
+    speed; stationary, heading and in-court were those of the discarded floor projection; and dribbling, a ball whose
+    speed was measured apart from that of its holder jumped with his box."""
 
-    def test_speed_restarts_when_the_holder_changes(self) -> None:
-        a = [_rec(1, f, _PLAYER_BOX, (10.0, 5.0)) for f in range(10)]
-        b = [_rec(2, f, (400.0, 100.0, 460.0, 280.0), (12.0, 5.0)) for f in range(10)]
+    def test_it_takes_all_of_his_movement_with_the_place(self) -> None:
+        his = {"velocity_ms": 4.2, "acceleration_ms2": -1.5, "heading_deg": 100.0, "is_stationary": False, "is_in_court": True}
+        player = [_rec(1, f, _PLAYER_BOX, (10.0 + 0.5 * f, 5.0)).model_copy(update=his) for f in range(10)]
+        projected = {"heading_deg": 7.0, "is_stationary": True, "is_in_court": False}  # on the floor behind him
+        balls = [_ball(f, 130, 200, court=(-9.0, 5.0), velocity=99.0).model_copy(update=projected) for f in range(10)]
+        out = _resolved(player + balls)
+        assert [r.court_pos for r in out] == [r.court_pos for r in player]
+        assert all({name: getattr(r, name) for name in his} == his for r in out)
+
+    def test_from_one_player_to_another_there_is_no_sprint(self) -> None:
+        a = [_rec(1, f, _PLAYER_BOX, (10.0, 5.0), velocity=1.0) for f in range(10)]
+        b = [_rec(2, f, (400.0, 100.0, 460.0, 280.0), (12.0, 5.0), velocity=3.0) for f in range(10)]
         balls = ([_ball(f, 130, 200, court=(0.0, 0.0)) for f in range(5)]
                  + [_ball(f, 430, 200, court=(0.0, 0.0)) for f in range(5, 10)])
-        out = _resolved(a + b + balls)
-        assert out[5].velocity_ms is None and out[5].acceleration_ms2 == 0.0  # unmeasured, not 0 (#144)
-        assert out[5].heading_deg is None and out[5].is_stationary is None
+        assert [r.velocity_ms for r in _resolved(a + b + balls)] == [1.0] * 5 + [3.0] * 5
 
-    def test_speed_restarts_after_a_long_absence_of_the_ball(self) -> None:
-        player = [_rec(1, f, _PLAYER_BOX, (10.0 + f, 5.0)) for f in range(40)]
-        balls = [_ball(f, 130, 200, court=(0.0, 0.0)) for f in (*range(6), *range(30, 36))]
-        out = _resolved(player + balls)
-        assert out[6].frame_idx == 30 and out[6].velocity_ms is None
 
-    def test_stationary_heading_and_in_court_follow_the_holder(self) -> None:
-        player = [_rec(1, f, _PLAYER_BOX, (10.0 + 0.5 * f, 5.0)) for f in range(10)]
-        balls = [_ball(f, 130, 200, court=(-9.0, 5.0)) for f in range(10)]  # floor projection: off the court
-        out = _resolved(player + balls)
-        assert out[5].is_in_court is True
-        assert out[5].is_stationary is False and out[5].heading_deg == pytest.approx(0.0)
-        still = _resolved(_player(range(10)) + balls)
-        assert still[5].is_stationary is True
+class TestContactLimits:
+    """Review of #86. Symptom: the limits in frames were rounded the loose way."""
 
     def test_frame_limits_are_never_looser_than_the_configured_seconds(self) -> None:
         """24 fps: 0.3 s is 7.2 frames (needs 8) and 0.2 s is 4.8 (at most 4 apart)."""

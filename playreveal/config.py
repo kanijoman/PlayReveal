@@ -1,7 +1,7 @@
 """Central configuration for Phase 1 pipeline.
 
-All numeric thresholds are defined here, and those of the court in `playreveal.config_court`. No magic
-numbers in domain code.
+All numeric thresholds are defined here, those of the court in `playreveal.config_court` and those of the
+signals in `playreveal.config_signals`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 
 from playreveal.config_court import (
     CalibrationConfig,
@@ -18,6 +18,7 @@ from playreveal.config_court import (
     CourtModelsConfig,
     CourtTrackingConfig,
 )
+from playreveal.config_signals import BallContactConfig, MotionConfig, PlayFilterConfig
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ __all__ = [
     "CourtTrackingConfig",
     "EvaluationConfig",
     "JerseyColorConfig",
+    "MotionConfig",
     "Phase1Config",
     "PlayFilterConfig",
     "PreannotationConfig",
@@ -64,19 +66,6 @@ def _auto_device() -> str:
     return "cpu"
 
 
-class BallContactConfig(BaseModel):
-    """When the ball counts as in a player's hands (playreveal/tracking/ball_state.py, #36)."""
-
-    model_config = {"frozen": True}
-
-    # The holder's box is widened by this fraction of its height around the ball (hands reach out).
-    margin_frac: float = Field(0.1, ge=0.0)
-    # The ball must stay on the same player this long: a pass crossing a defender's box in the
-    # image overlaps it for a few frames only. Shorter gaps (hands hide the ball) do not break it.
-    min_contact_s: float = Field(0.3, gt=0.0)
-    gap_s: float = Field(0.2, ge=0.0)
-
-
 class JerseyColorConfig(BaseModel):
     """Pixel selection of the dominant jersey colour (playreveal/identification/color_extractor.py).
 
@@ -97,27 +86,6 @@ class JerseyColorConfig(BaseModel):
     # chromatic_max_samples of them) gives the colour.
     chromatic_min_saturation: float = Field(50.0, ge=0.0, le=255.0)
     chromatic_max_samples: int = Field(200, gt=0)
-
-
-class PlayFilterConfig(BaseModel):
-    """Which tracked people are in play (playreveal/tracking/play_filter.py, #70)."""
-
-    model_config = {"frozen": True}
-
-    # The court polygon is widened by this margin (m): runs along the sideline, throw-ins and
-    # chases after the ball leave the lines. Bench, table and crowd stay further out.
-    margin_m: float = Field(2.0, ge=0.0)
-    # Decision window (centred, s): a track enters play when this share of it is on the court
-    # and leaves when it falls below the lower share; two thresholds avoid flicker (hysteresis).
-    window_s: float = Field(3.0, gt=0.0)
-    enter_fraction: float = Field(0.6, gt=0.0, le=1.0)
-    exit_fraction: float = Field(0.3, ge=0.0, lt=1.0)
-
-    @model_validator(mode="after")
-    def _ordered_thresholds(self) -> PlayFilterConfig:
-        if self.exit_fraction > self.enter_fraction:
-            raise ValueError(f"exit_fraction {self.exit_fraction} above enter_fraction {self.enter_fraction}")
-        return self
 
 
 class Phase1Config(BaseModel):
@@ -190,9 +158,7 @@ class Phase1Config(BaseModel):
     min_players_per_frame: int = Field(3, gt=0)
 
     # --- Signal derivation ---
-    stationary_threshold_ms: float = Field(0.3, ge=0.0)
-    # A track unseen for longer than this restarts its speed (an occlusion, not a sprint).
-    signal_max_gap_s: float = Field(0.4, gt=0.0)
+    motion: MotionConfig = Field(default_factory=MotionConfig)
     proximity_max_distance_m: float = Field(4.0, gt=0.0)
 
     # --- Tracking quality ---
@@ -330,6 +296,7 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("court_tracking", CourtTrackingConfig, "PLAYREVEAL_COURT_"),
     ("court_models", CourtModelsConfig, "PLAYREVEAL_COURT_MODELS_"),
     ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
+    ("motion", MotionConfig, "PLAYREVEAL_MOTION_"),
 )
 
 
