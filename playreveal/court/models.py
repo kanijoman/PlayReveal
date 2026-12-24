@@ -30,6 +30,11 @@ class CourtPoint(BaseModel):
     x_m: float  # 0 → 28 m (length axis)
     y_m: float  # 0 → 15 m (width axis)
 
+    def is_in_court(self, margin_m: float = 0.0) -> bool:
+        """Whether it is on the court (the lines are part of it) or at most *margin_m* outside."""
+        return (-margin_m <= self.x_m <= COURT_LENGTH_M + margin_m
+                and -margin_m <= self.y_m <= COURT_WIDTH_M + margin_m)
+
 
 class ControlPoint(BaseModel):
     """A correspondence between a pixel location and a court position."""

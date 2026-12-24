@@ -226,3 +226,13 @@ class TestUnknownSpeedExport:
             (row,) = list(csv.DictReader(fh))
         assert (row["velocity_ms"], row["heading_deg"], row["is_stationary"]) == ("", "", "")
         assert row["acceleration_ms2"] == "0.1"
+
+    def test_a_position_nobody_knows_is_null_and_two_empty_cells(self, tmp_path: Path) -> None:
+        """#20: it was (0, 0), which is a corner of the court."""
+        timeline = _make_timeline([_make_record().model_copy(update={"court_pos": None})])
+        text = TrackExporter(tmp_path).export_json(timeline).read_text(encoding="utf-8")
+        assert json.loads(text)["records"][0]["court_pos"] is None
+        assert GameTimeline.model_validate_json(text).records[0].court_pos is None
+        with TrackExporter(tmp_path).export_csv(timeline).open(encoding="utf-8", newline="") as fh:
+            (row,) = list(csv.DictReader(fh))
+        assert (row["court_x_m"], row["court_y_m"]) == ("", "")

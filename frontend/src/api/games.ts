@@ -66,13 +66,18 @@ export async function listCandidateFrames(id: string): Promise<CandidateFrameRes
   return res.data;
 }
 
+/** The server refuses to lose the finished analysis of a game if the request does not say that the user knows it. */
+const knowing = (discardAnalysis: boolean) => ({ params: { discard_analysis: discardAnalysis } });
+
 export async function submitControlPoints(
   id: string,
   points: ControlPointIn[],
+  discardAnalysis: boolean,
 ): Promise<HomographyPreviewResponse> {
   const res = await api.post<HomographyPreviewResponse>(
     `/games/${id}/calibration/control-points`,
     { points },
+    knowing(discardAnalysis),
   );
   return res.data;
 }
@@ -84,9 +89,12 @@ export async function deleteCalibration(id: string): Promise<void> {
 export async function applyCalibrationProfile(
   gameId: string,
   profileId: number,
+  discardAnalysis: boolean,
 ): Promise<HomographyPreviewResponse> {
   const res = await api.post<HomographyPreviewResponse>(
     `/games/${gameId}/calibration/apply-profile/${profileId}`,
+    null,
+    knowing(discardAnalysis),
   );
   return res.data;
 }
@@ -115,8 +123,8 @@ export async function deleteCalibrationProfile(profileId: number): Promise<void>
 
 // --- Teams ---
 
-export async function extractTeams(id: string): Promise<void> {
-  await api.post(`/games/${id}/teams/extract`);
+export async function extractTeams(id: string, discardAnalysis: boolean): Promise<void> {
+  await api.post(`/games/${id}/teams/extract`, null, knowing(discardAnalysis));
 }
 
 export async function cancelExtraction(id: string): Promise<void> {

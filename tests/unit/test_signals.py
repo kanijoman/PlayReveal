@@ -140,6 +140,15 @@ class TestUnknownSpeedIsNotZero:
         signal = derivator.update(1, second_frame or 0, CourtPoint(x_m=1.0, y_m=0.0))
         assert (signal.velocity_ms, signal.heading_deg, signal.is_stationary) == (None, None, None)
 
+    def test_a_position_nobody_knows_neither_moves_nor_restarts_the_track(self) -> None:
+        """The camera of a match may not see where someone stands (#20): the next speed is since the last place known."""
+        derivator = SignalDerivator(fps=1.0, stationary_threshold_ms=0.3)
+        derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
+        unseen = derivator.update(1, 1, None)
+        assert (unseen.velocity_ms, unseen.acceleration_ms2, unseen.heading_deg, unseen.is_stationary) == (
+            None, 0.0, None, None)
+        assert derivator.update(1, 2, CourtPoint(x_m=4.0, y_m=0.0)).velocity_ms == pytest.approx(2.0)
+
     def test_a_measured_record_still_has_all_three(self) -> None:
         derivator = SignalDerivator(fps=1.0, stationary_threshold_ms=0.3)
         derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))

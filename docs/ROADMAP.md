@@ -13,7 +13,7 @@ Orden acordado el 14/12/2026; una fase no empieza hasta cerrar su épica salvo a
 | Fase | Contenido | Cierre |
 |---|---|---|
 | 0. Toma de control (**hecha**, 14/12/2026, #57) | Docs al modelo BasketLab, herramientas de PR, CI, GitHub, entorno en la máquina nueva, limpieza | CI verde en `main`, épicas creadas, suite en verde en local |
-| 1. Banco de evaluación | Hecho: esquema y manifiesto (`scripts/bench.py`), 17 clips de 13 partidos (10 de ellos, de pabellones nuevos, solo para la calibración: #179; su pista se anota en la página `/bench/court` de la web, #183: 10 fotogramas en los 3 primeros y 4 en los demás) y `scripts/evaluate.py` (HOTA/IDF1, reproyección, balón, F1 de eventos). Falta: anotar los clips (pre-anotación con SAM 3 vía `scripts/preannotate_sam.py` y corrección en CVAT local con `scripts/cvat_bench.py` humana: tracks con dorsal, keypoints de los clips anteriores a #179, balón, aro, planos y repeticiones, marcador físico), PBP oficial, derechos de uso y línea base | informe reproducible de la línea base (hecho el 17/12/2026 sobre los 2 clips revisados con la verdad corregida, `docs/evaluaciones/2026-12-17_linea-base.md`; se repite con cada clip revisado; la cifra a batir es la de `docs/evaluaciones/2026-12-18_detector-fotograma-original.md`, HOTA 0,264 \| 0,414, tras corregir el umbral del tracker y la entrada del detector) |
+| 1. Banco de evaluación | Hecho: esquema y manifiesto (`scripts/bench.py`), 17 clips de 13 partidos (10 de ellos, de pabellones nuevos, solo para la calibración, con la pista anotada en la página `/bench/court` de la web: #179, #183) y `scripts/evaluate.py` (HOTA/IDF1, reproyección, balón, F1 de eventos). Falta: anotar los clips (pre-anotación con SAM 3 vía `scripts/preannotate_sam.py` y corrección en CVAT local con `scripts/cvat_bench.py` humana: tracks con dorsal, keypoints de los clips anteriores a #179, balón, aro, planos y repeticiones, marcador físico), PBP oficial, derechos de uso y línea base | informe reproducible de la línea base (hecho el 17/12/2026 sobre los 2 clips revisados con la verdad corregida, `docs/evaluaciones/2026-12-17_linea-base.md`; se repite con cada clip revisado; la cifra a batir es la de `docs/evaluaciones/2026-12-18_detector-fotograma-original.md`, HOTA 0,264 \| 0,414, tras corregir el umbral del tracker y la entrada del detector) |
 | 2. Modernización de la percepción | Comparativa A/B/C de detección y seguimiento; etapas + Parquet + worker con cola; planos y repeticiones; calibración por frame; RF-DETR afinado; equipos con SigLIP; rendimiento (decodificación por GPU, motores ONNX/TensorRT, etapas solapadas, perfilado) | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
 | 3. Alineación con el PBP oficial e identidad | Adaptador de datos de BasketLab, OCR del marcador (el físico del pabellón como verdad; el rótulo de la emisión, auxiliar), alineación vídeo↔PBP, dorsales con VLM local, identidad con plantilla y cambios | > 90 % de eventos anclados en ±1 s; IDF1 con nombre medido |
 | 4. Estadísticas por jugador | Balón 3D aproximado, métricas físicas con cobertura, posesión individual, tiros frente al SHOTCHART, paquete de salida versionado | tabla por jugador en Report y en el paquete |
@@ -26,20 +26,21 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 ## Deuda técnica (>500 líneas o por encima de los umbrales; dividir al tocarlos)
 | Fichero | Líneas | Problema |
 |---|---|---|
-| `tests/unit/test_calibration_regression.py` | 2.271 | regresiones de toda la API en un fichero; partir por área |
-| `playreveal/api/routers/teams.py` | 459 | extracción en segundo plano, clustering y asignación en el router |
-| `playreveal/pipeline/phase1.py` | 384 | orquestador con lógica del balón y bucle por frame; se rehace en etapas (fase 2) |
+| `tests/unit/test_calibration_regression.py` | 2.279 | regresiones de toda la API en un fichero; partir por área |
+| `playreveal/config.py` | 401 | toda la configuración que no es de la pista; partir por área como `config_court.py` |
+| `playreveal/detection/detector.py` | 336 | YOLO, Roboflow y el mapa de clases en un fichero (#115) |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
-- **Solo cámara fija**: homografía única por vídeo; la emisión no está soportada hasta la fase 2. La calibración automática, **una por partido** (#187), está medida en el banco pero no integrada en el pipeline (#20). Quedan fuera las pistas con líneas poco visibles, como la de `claret-tgn-1` (#188), y las que no miden 28 m se calibran con más error (#191).
+- **Pistas que no se encuentran**: el análisis calibra solo, una vez por partido (#187, #20), pero en 3 de los 13 pabellones del banco no encuentra la pista y sale sin posiciones, con aviso: líneas poco visibles, como las de `claret-tgn-1` (#188), o un encaje que no llega al mínimo (#176). Se puede marcar a mano sobre un fotograma, pero esa calibración se aplica a todo el vídeo y solo vale si la cámara no se mueve; marcarla para una cámara que gira está pendiente (#195). Las que no miden 28 m se calibran con más error (#191).
+- **Una repetición cuenta como juego** (#19).
+- **Velocidades y distancias sin suavizar**: salen de más (#194).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
-- **No escala a un partido completo**: línea temporal en memoria y un JSON único.
+- **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Estimado a partir de 6 minutos medidos, en un equipo de 32 GB con lo demás abierto: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB) ([informe](evaluaciones/2026-12-23_calibracion-en-el-analisis.md)).
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).
-- El flujo E2E manual de la Ola 1 (crear → calibrar → equipos → analizar → informe con valores reales) nunca se validó del todo.
 
 ## Backlog
 Fuente única: GitHub Issues. `gh issue list --label epic` para las épicas; `gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues` para sus hijos. Aquí no se duplica.

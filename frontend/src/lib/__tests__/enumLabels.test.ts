@@ -36,7 +36,7 @@ describe('enum labels', () => {
 
 describe('analysis step and game status labels', () => {
   // Same keys as playreveal/pipeline/steps.py (AnalysisStep).
-  const STEPS = ['starting', 'loading_video', 'detecting', 'signals', 'exporting', 'quality', 'done'];
+  const STEPS = ['starting', 'loading_video', 'calibrating', 'detecting', 'signals', 'exporting', 'quality', 'done'];
 
   for (const lang of ['es', 'en'] as const) {
     it(`translates every analysis step to ${lang} regression`, () => {

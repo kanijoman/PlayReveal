@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from playreveal.court.coordinates import CourtCoordinateTransformer
+from playreveal.court.coordinates import CourtCoordinateTransformer, VideoCourt
 from playreveal.court.models import CourtPoint, HomographyMatrix
 from playreveal.detection.models import BoundingBox, DetectionClass
 from playreveal.signals.derivator import SignalDerivator
@@ -76,6 +76,25 @@ class TestSubPixelProjection:
         transformer, inverse = _camera()
         snap = _snapshot(1, *_to_pixel(inverse, 12.0, 6.0))
         assert transformer.bbox_to_court(snap.bbox) == transformer.track_to_court(snap)
+
+
+class TestStretches:
+    """Within a stretch, a frame follows the one before: the same shot, and the court is known in both (#20)."""
+
+    @pytest.mark.parametrize(("frames", "cuts", "stretches"), [
+        (range(5), (), [range(0, 5)]),
+        ((), (), []),
+        ((3,), (), [range(3, 4)]),
+        ((0, 1, 5, 6, 7), (), [range(0, 2), range(5, 8)]),
+        (range(6), (4,), [range(0, 4), range(4, 6)]),
+        (range(6), (0,), [range(0, 6)]),
+        ((0, 1, 4, 5), (3,), [range(0, 2), range(4, 6)]),  # a cut nobody saw the court in changes nothing
+        (range(6), (2, 3), [range(0, 2), range(2, 3), range(3, 6)]),
+    ])
+    def test_they_end_where_the_court_is_lost_and_at_the_cuts(
+        self, frames: range | tuple[int, ...], cuts: tuple[int, ...], stretches: list[range]
+    ) -> None:
+        assert VideoCourt(dict.fromkeys(frames, _camera()[0]), frozenset(cuts)).stretches == stretches
 
 
 class TestProximityUsesProjectedPositions:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 HUE_PERIOD = 180.0  # OpenCV hue range
+CHANNEL_MAX = 255.0  # OpenCV saturation and value
 _TWO_PI = 2.0 * np.pi
 
 
@@ -29,6 +30,12 @@ def circular_std_hue(hues: np.ndarray) -> float:
     angles = _angles(hues)
     resultant = float(np.hypot(np.cos(angles).mean(), np.sin(angles).mean()))
     return float(np.sqrt(-2.0 * np.log(max(resultant, 1e-12))) * (HUE_PERIOD / _TWO_PI)) if resultant < 1.0 else 0.0
+
+
+def in_channel(means: np.ndarray) -> np.ndarray:
+    """Mean saturations or values without what rounding adds past the ends of their range (255.00000000000009, #196)."""
+    inside: np.ndarray = np.clip(means, 0.0, CHANNEL_MAX)
+    return inside
 
 
 def hsv_features(hsv: np.ndarray) -> np.ndarray:
@@ -55,5 +62,5 @@ def cluster_hsv(
     km.fit(hsv_features(hsv))
     x, y, v = km.cluster_centers_.T
     hue = (np.arctan2(y, x) % _TWO_PI) * (HUE_PERIOD / _TWO_PI) % HUE_PERIOD
-    centres = np.column_stack([hue, np.hypot(x, y), v])
+    centres = np.column_stack([hue, in_channel(np.hypot(x, y)), in_channel(v)])
     return centres, km.labels_, float(km.inertia_)

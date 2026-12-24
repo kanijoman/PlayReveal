@@ -13,6 +13,7 @@ from playreveal.camera.model import (
     image_to_court,
     project,
     spread_views,
+    to_floor,
     unbend,
 )
 from tests.unit.camera_scene import SIZE, panning_camera
@@ -92,6 +93,26 @@ class TestImageToCourt:
         pixels, _ = project(views, np.array([[14.0, 7.5, 0.0], [10.0, 3.0, 0.0]]))
         back = np.column_stack([pixels[0], np.ones(2)]) @ image_to_court(views)[0].T
         assert back[:, :2] / back[:, 2:] == pytest.approx(np.array([[14.0, 7.5], [10.0, 3.0]]), abs=0.1 if lens else 1e-6)
+
+
+class TestToFloor:
+    """Where someone stands, from the pixel of their feet: exact, unlike a homography, whatever the lens (#20)."""
+
+    @pytest.mark.parametrize("lens", _LENSES)
+    def test_every_visible_point_of_the_floor_comes_back_to_its_place(self, lens: float) -> None:
+        views = panning_camera(9, lens=lens)
+        court = np.stack(np.meshgrid(np.arange(0, 28.1, 0.5), np.arange(0, 15.1, 0.5)), -1).reshape(-1, 2)
+        pixels, in_front = project(views, np.column_stack([court, np.zeros(len(court))]))
+        for i, (px, front) in enumerate(zip(pixels, in_front, strict=True)):
+            seen = front & (px >= 0).all(axis=1) & (px <= SIZE).all(axis=1)
+            assert seen.sum() > 200 and np.abs(to_floor(views.take([i]), px[seen]) - court[seen]).max() < 1e-3
+
+    def test_at_the_horizon_and_above_it_there_is_no_floor(self) -> None:
+        """A homography mirrors what is above onto the floor behind the camera."""
+        level = np.array([[[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]]])
+        views = CameraViews(level, np.array([640.0]), np.array([14.0, -10.0, 5.0]), 0.0, SIZE)
+        floor = to_floor(views, np.array([[_W / 2, _H / 2], [_W / 2, 10.0], [_W / 2, _H / 2 + 160]]))
+        assert np.isnan(floor[:2]).all() and floor[2] == pytest.approx([14.0, 10.0])  # 5 m below at 1 in 4: 20 m away
 
 
 class TestPickingViews:

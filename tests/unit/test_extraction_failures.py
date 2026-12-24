@@ -19,8 +19,8 @@ pytestmark = pytest.mark.unit
 _EXTRACT = "playreveal.api.extraction_task.extract_colors_with_detection"
 
 
-def _extract_and_status(api, game_id: str) -> dict:
-    resp = api.request("POST", f"/games/{game_id}/teams/extract")
+def _extract_and_status(api, game_id: str, **params: bool) -> dict:
+    resp = api.request("POST", f"/games/{game_id}/teams/extract", params=params)
     assert resp.status_code == 202, resp.text
     return api.request("GET", f"/games/{game_id}/teams/extract-status").json()
 
@@ -49,7 +49,7 @@ class TestFailedExtraction:
         game_id = api.make_game("DONE", timeline_path="timeline.json")
         api.add_clusters(game_id, ["TEAM_A", "TEAM_B"])
         with patch(_EXTRACT, side_effect=RuntimeError("boom")):
-            _extract_and_status(api, game_id)
+            _extract_and_status(api, game_id, discard_analysis=True)
         game = api.game(game_id)
         assert game.status.value == "DONE"
         assert game.timeline_path == "timeline.json"

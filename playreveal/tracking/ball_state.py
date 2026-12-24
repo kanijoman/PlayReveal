@@ -2,8 +2,8 @@
 
 The floor homography only holds for points on the floor. A ball at a player's hands is
 where the player stands (to within an arm), so it takes the holder's court position; a
-ball in the air has no floor position at all, so it is flagged and carries no velocity
-instead of the false speed spikes of its floor projection. Needs calibrated positions.
+ball in the air has no floor position at all, so it is flagged and carries neither a position
+nor a speed instead of those of its floor projection. Needs calibrated positions.
 
 Held = the ball stays inside the same player's (widened) image box long enough; a pass
 that merely crosses a defender's box in the image does not qualify.
@@ -16,9 +16,13 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from playreveal.config import BallContactConfig
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
+
+_IN_FLIGHT: dict[str, object] = {
+    "ball_in_flight": True, "court_pos": None, "is_in_court": True,
+    "velocity_ms": None, "acceleration_ms2": 0.0, "heading_deg": None, "is_stationary": None,
+}
 
 
 def _holder(ball: EnrichedTrackRecord, players: Sequence[EnrichedTrackRecord], margin_frac: float) -> int | None:
@@ -69,17 +73,16 @@ def _held_signals(
 ) -> dict[str, object]:
     """Velocity, acceleration, heading, stationary and in-court of a ball placed at its holder."""
     speed: float | None = None  # unmeasured at the first record of a contact (#144)
-    accel, heading = 0.0, None
-    if prev is not None and rec.timestamp_ms > prev.timestamp_ms:
-        dt = (rec.timestamp_ms - prev.timestamp_ms) / 1000.0
-        dx, dy = rec.court_pos.x_m - prev.court_pos.x_m, rec.court_pos.y_m - prev.court_pos.y_m
+    accel, heading, here = 0.0, None, rec.court_pos
+    dt = 0.0 if prev is None else (rec.timestamp_ms - prev.timestamp_ms) / 1000.0
+    if here is not None and prev is not None and prev.court_pos is not None and dt > 0:
+        dx, dy = here.x_m - prev.court_pos.x_m, here.y_m - prev.court_pos.y_m
         speed = math.hypot(dx, dy) / dt
         accel = 0.0 if prev.velocity_ms is None else (speed - prev.velocity_ms) / dt
         heading = math.degrees(math.atan2(dy, dx))
-    in_court = 0.0 <= rec.court_pos.x_m <= COURT_LENGTH_M and 0.0 <= rec.court_pos.y_m <= COURT_WIDTH_M
     return {"velocity_ms": speed, "acceleration_ms2": accel, "heading_deg": heading,
             "is_stationary": None if speed is None else speed < stationary_threshold_ms,
-            "is_in_court": in_court}
+            "is_in_court": here is None or here.is_in_court()}
 
 
 def resolve_ball_contact(
@@ -118,7 +121,6 @@ def resolve_ball_contact(
                                                            stationary_threshold_ms))
             previous, prev_holder = out[i], holder.track_id
         else:
-            out[i] = records[i].model_copy(update={"ball_in_flight": True, "velocity_ms": 0.0,
-                                                    "acceleration_ms2": 0.0, "is_stationary": False})
+            out[i] = records[i].model_copy(update=_IN_FLIGHT)
             previous, prev_holder = None, None
     return out

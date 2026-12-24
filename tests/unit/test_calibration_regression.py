@@ -598,7 +598,7 @@ class TestDetectionBasedColorExtraction:
         with (
             patch("cv2.VideoCapture", return_value=cap_mock),
             patch("playreveal.pipeline.color_extraction.FramePreprocessor") as MockPreprocessor,  # noqa: N806
-            patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDetector,  # noqa: N806
+            patch("playreveal.detection.factory.PlayerDetector") as MockDetector,  # noqa: N806
             patch("playreveal.pipeline.color_extraction.JerseyColorExtractor") as MockExtractor,  # noqa: N806
             patch("playreveal.pipeline.color_extraction.TeamClusterer") as MockClusterer,  # noqa: N806
         ):
@@ -672,7 +672,7 @@ class TestDetectionBasedColorExtraction:
         with (
             patch("cv2.VideoCapture", return_value=cap_mock2),
             patch("playreveal.pipeline.color_extraction.FramePreprocessor") as MockPreprocessor,  # noqa: N806
-            patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDetector,  # noqa: N806
+            patch("playreveal.detection.factory.PlayerDetector") as MockDetector,  # noqa: N806
             patch("playreveal.pipeline.color_extraction.JerseyColorExtractor"),
             patch(
                 "playreveal.pipeline.color_extraction.sample_jersey_colors",
@@ -906,7 +906,7 @@ class TestHomographyInjectedIntoPipeline:
             # Capture the homography_matrix argument passed to pipeline.run()
             received_matrix: list = []
 
-            def _spy_run(self, video_path, homography_matrix=None, progress_cb=None):
+            def _spy_run(self, video_path, homography_matrix=None, progress_cb=None, output_dir=None):
                 received_matrix.append(homography_matrix)
 
                 from playreveal.pipeline.phase1 import Phase1Result
@@ -1065,7 +1065,7 @@ class TestQualityReportEndpoint:
             fake_timeline = dest_path.parent / "timeline.json"
             fake_timeline.write_text("{}", encoding="utf-8")
 
-            def _fake_run(self, video_path, homography_matrix=None, progress_cb=None):
+            def _fake_run(self, video_path, homography_matrix=None, progress_cb=None, output_dir=None):
                 return Phase1Result(
                     success=True,
                     timeline_path=fake_timeline,
@@ -1091,7 +1091,7 @@ class TestQualityReportEndpoint:
                 frames_below_min_players=5,
             )
 
-            def _fake_run_with_qr(self, video_path, homography_matrix=None, progress_cb=None):
+            def _fake_run_with_qr(self, video_path, homography_matrix=None, progress_cb=None, output_dir=None):
                 return Phase1Result(
                     success=True,
                     timeline_path=fake_timeline,
@@ -1326,7 +1326,7 @@ class TestColorExtractionSeekBased:
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.detection.factory.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
@@ -1358,7 +1358,7 @@ class TestColorExtractionSeekBased:
         cap_mock = self._make_cap_mock(total_frames)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.detection.factory.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
@@ -1387,7 +1387,7 @@ class TestColorExtractionSeekBased:
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.detection.factory.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
@@ -1528,7 +1528,7 @@ class TestCancelExtraction:
         cap_mock.read.return_value = (True, np.zeros((72, 128, 3), dtype=np.uint8))
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
-            with patch("playreveal.pipeline.color_extraction.PlayerDetector") as MockDet:  # noqa: N806
+            with patch("playreveal.detection.factory.PlayerDetector") as MockDet:  # noqa: N806
                 mock_det = MagicMock()
                 mock_det.detect.return_value.players.return_value = []
                 mock_det.detect.return_value.referees.return_value = []
@@ -1913,11 +1913,11 @@ class TestBallPositionInterpolation:
 
     def test_function_is_importable(self) -> None:
         """interpolate_ball_positions must be a public module-level function."""
-        from playreveal.pipeline.phase1 import interpolate_ball_positions  # noqa: F401
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions  # noqa: F401
 
     def test_no_ball_records_returns_unchanged(self) -> None:
         """When there are no BALL records the original list is returned unchanged."""
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         timeline = self._build_timeline(n_frames=50, ball_detections=[])
         result = interpolate_ball_positions(timeline.records, fps=25.0)
@@ -1925,7 +1925,7 @@ class TestBallPositionInterpolation:
 
     def test_single_ball_record_returns_unchanged(self) -> None:
         """With fewer than 2 ball detections interpolation has no anchor; list unchanged."""
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         timeline = self._build_timeline(n_frames=50, ball_detections=[(10, 5.0, 5.0)])
         original_len = len(timeline.records)
@@ -1935,7 +1935,7 @@ class TestBallPositionInterpolation:
     def test_interpolated_records_are_ball_class(self) -> None:
         """All records added by interpolation must have detection_class == BALL."""
         from playreveal.detection.models import DetectionClass
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         timeline = self._build_timeline(
             n_frames=100,
@@ -1958,7 +1958,7 @@ class TestBallPositionInterpolation:
         """
         from playreveal.config import Phase1Config
         from playreveal.metrics.quality import VideoQualityAnalyzer
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         timeline = self._build_timeline(
             n_frames=100,
@@ -1983,7 +1983,7 @@ class TestBallPositionInterpolation:
 
     def test_fast_ball_gap_is_skipped(self) -> None:
         """A gap where implied velocity exceeds max_velocity_m_per_s must not be interpolated."""
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         # ball at (0,0) frame 0 → (100,0) frame 1 → speed = 100/(1/25) = 2500 m/s → skip
         timeline = self._build_timeline(
@@ -1998,7 +1998,7 @@ class TestBallPositionInterpolation:
 
     def test_gap_exceeding_max_gap_frames_is_skipped(self) -> None:
         """Gaps larger than max_gap_frames must not be interpolated."""
-        from playreveal.pipeline.phase1 import interpolate_ball_positions
+        from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 
         timeline = self._build_timeline(
             n_frames=200,
@@ -2210,7 +2210,7 @@ class TestMinTrackLengthFilter:
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
-        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.tracking.cleaning import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
@@ -2237,7 +2237,7 @@ class TestMinTrackLengthFilter:
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
-        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.tracking.cleaning import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:
@@ -2260,7 +2260,7 @@ class TestMinTrackLengthFilter:
         from playreveal.court.models import CourtPoint
         from playreveal.detection.models import BoundingBox, DetectionClass
         from playreveal.export.models import EnrichedTrackRecord
-        from playreveal.pipeline.phase1 import filter_short_tracks
+        from playreveal.tracking.cleaning import filter_short_tracks
         from playreveal.tracking.models import TrackState
 
         def _rec(tid: int, fi: int) -> EnrichedTrackRecord:

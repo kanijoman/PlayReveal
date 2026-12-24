@@ -13,7 +13,8 @@ from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.pipeline_adapter import timeline_to_prediction
 from playreveal.export.models import GameTimeline
 from playreveal.metrics.quality import VideoQualityAnalyzer
-from playreveal.pipeline.phase1 import clean_records, interpolate_ball_positions
+from playreveal.tracking.ball_interpolation import interpolate_ball_positions
+from playreveal.tracking.cleaning import clean_records
 from tests.unit.test_ball_state import _ball, _player
 
 pytestmark = pytest.mark.unit
@@ -45,15 +46,26 @@ class TestInterpolatedBalls:
         assert not balls[0].interpolated and not balls[40].interpolated
         assert all(r.interpolated for f, r in balls.items() if 0 < f < 40)
 
+    def test_a_guess_carries_the_instant_of_its_frame_regression(self) -> None:
+        """Symptom: its instant was frame / fps, so in a broadcast whose first frame lasts 0.4 s the guess came
+        before the ball it follows (#197)."""
+        late = [_ball(f, 110 + f, 110, (3.0 + f / 10, 3.0)) for f in (10, 14)]
+        late = [r.model_copy(update={"timestamp_ms": 389.0 + 40.0 * r.frame_idx}) for r in late]
+        balls = _balls(interpolate_ball_positions(_player(range(20)) + late, fps=25.0))
+        instants = [r.timestamp_ms for r in sorted(balls, key=lambda r: r.frame_idx)]
+        assert instants == pytest.approx([389.0 + 40.0 * f for f in range(10, 15)])
+
     def test_interpolation_does_not_run_without_a_calibration_regression(self) -> None:
-        """Without homography every court_pos is (0, 0): the speed check always passed and any gap was filled."""
-        records = _player(range(41)) + [_ball(0, 110, 110, (0.0, 0.0)), _ball(40, 190, 150, (0.0, 0.0))]
-        assert len(_balls(clean_records(records, fps=25.0, cfg=CFG, calibrated=False))) == 2
+        """Without homography every court_pos was (0, 0): the speed check always passed and any gap was filled."""
+        records = [r.model_copy(update={"court_pos": None}) for r in (
+            *_player(range(41)), _ball(0, 110, 110, (0.0, 0.0)), _ball(40, 190, 150, (0.0, 0.0)))]
+        assert len(_balls(clean_records(records, fps=25.0, cfg=CFG, stretches=[]))) == 2
+        assert len(_balls(interpolate_ball_positions(records, fps=25.0))) == 2  # nothing is known at either end
 
     @pytest.mark.parametrize("fps", [10.0, 25.0, 50.0])
     def test_gap_limit_is_in_seconds_not_frames(self, fps: float) -> None:
-        within = _balls(clean_records(_held_scene(fps, 2.0), fps=fps, cfg=CFG, calibrated=True))
-        beyond = _balls(clean_records(_held_scene(fps, 3.0), fps=fps, cfg=CFG, calibrated=True))
+        within = _balls(clean_records(_held_scene(fps, 2.0), fps=fps, cfg=CFG, stretches=[range(1000)]))
+        beyond = _balls(clean_records(_held_scene(fps, 3.0), fps=fps, cfg=CFG, stretches=[range(1000)]))
         assert any(r.interpolated for r in within)
         assert not any(r.interpolated for r in beyond)
 
@@ -65,7 +77,7 @@ class TestInterpolatedBalls:
         frames = [*range(run), *range(run - 1 + anchor_gap_frames, 2 * run - 1 + anchor_gap_frames)]
         balls = [_ball(f, 120 + (f > run) * 30, 200, court=(3.0, 3.0)) for f in frames]
         records = _player(range(frames[-1] + 1)) + balls
-        out = _balls(clean_records(records, fps=fps, cfg=CFG, calibrated=True))
+        out = _balls(clean_records(records, fps=fps, cfg=CFG, stretches=[range(1000)]))
         assert any(r.interpolated for r in out) is interpolated
 
 

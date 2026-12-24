@@ -7,8 +7,15 @@ from pathlib import Path
 
 import pytest
 
+from playreveal.config import Phase1Config
 from playreveal.evaluation.bench import BenchClip
-from playreveal.evaluation.profiling import ClipProfile, ProfileRun, PythonShare
+from playreveal.evaluation.profiling import (
+    CALIBRATION_STAGE,
+    MODEL_LOAD_STAGE,
+    ClipProfile,
+    ProfileRun,
+    PythonShare,
+)
 from tests.test_annotation_scripts import _load, _manifest
 
 
@@ -37,6 +44,31 @@ def test_clips_can_be_chosen_and_the_python_pass_skipped(tmp_path: Path) -> None
     script.main(["--manifest", str(_manifest(tmp_path, ("c1", "c2"))), "--clips", "c2", "--sin-python",
                  "--out", str(out)], measure=_fake_measure(seen))
     assert seen == [["c2"]] and "no medida" in out.read_text(encoding="utf-8")
+
+
+def test_the_stages_are_those_of_the_analysis_with_either_detector() -> None:
+    """#189: they are looked up by name, so nothing else says when one is renamed."""
+    targets = _load("profile_pipeline")._targets()
+    assert all(callable(getattr(target.owner, target.attr)) for target in targets)
+    stages = {target.stage for target in targets}
+    assert {CALIBRATION_STAGE, MODEL_LOAD_STAGE, "cámara (seguirla)", "detección (modelo)", "pista (posiciones)"} <= stages
+    detectors = {target.owner.__name__ for target in targets if target.attr == "detect"}
+    assert detectors == {"PlayerDetector", "RfDetrPlayerDetector"}
+
+
+def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Symptom (review of #198): with a hosted model in the environment that one ran, and its time was published
+    as that of the detector asked for."""
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
+    script, chosen = _load("profile_pipeline"), []
+
+    def measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
+        chosen.append(script._config(clips[0], args))
+        return _fake_measure([])(clips, args)
+
+    script.main(["--manifest", str(_manifest(tmp_path)), "--backend", "rfdetr", "--rfdetr-size", "nano",
+                 "--out", str(tmp_path / "perfilado.md")], measure=measure)
+    assert (chosen[0].roboflow_model_id, chosen[0].detector_backend, chosen[0].rfdetr_size) == (None, "rfdetr", "nano")
 
 
 def test_an_unknown_clip_is_rejected_before_measuring(tmp_path: Path) -> None:

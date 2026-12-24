@@ -118,11 +118,11 @@ export interface TrackRecord {
   frame_idx: number;
   timestamp_ms: number;
   bbox: BoundingBox;
-  court_pos: CourtPos;
+  // null = not known, here (no camera for that frame, ball in the air) and in the speed below: never read it as 0.
+  court_pos: CourtPos | null;
   confidence: number;
   track_state: string;
   detection_class: string;
-  // null = speed not measured (first record of a track or after an occlusion): never read it as 0.
   velocity_ms: number | null;
   acceleration_ms2: number;
   heading_deg: number | null;

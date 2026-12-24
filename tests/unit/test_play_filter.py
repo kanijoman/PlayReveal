@@ -69,6 +69,28 @@ def test_a_substitute_enters_play_when_stepping_onto_the_court() -> None:
     assert 0 not in kept and kept[-1] == 119 and 45 <= kept[0] <= 65
 
 
+class TestUnknownPositions:
+    """#20: the camera of the match is not known in every frame. Those frames say nothing about who plays."""
+
+    @staticmethod
+    def _unknown(track_id: int, frames: range) -> list[EnrichedTrackRecord]:
+        return [_rec(track_id, f, 0.0).model_copy(update={"court_pos": None}) for f in frames]
+
+    @pytest.mark.parametrize(("x", "kept"), [(10.0, True), (-8.0, False)])
+    def test_they_follow_what_is_known_before_and_after(self, x: float, kept: bool) -> None:
+        records = [*self._unknown(1, range(20)), *_track(1, [x] * 40, first=20), *self._unknown(1, range(60, 80))]
+        assert _kept(records, 1) == (list(range(80)) if kept else [])
+
+    def test_someone_never_placed_is_kept(self) -> None:
+        assert _kept(self._unknown(1, range(30)), 1) == list(range(30))
+
+    def test_they_do_not_count_as_out_of_the_court(self) -> None:
+        """Ten frames without a camera in every fifteen: the share of the window is of those that are known."""
+        records = [r for start in range(0, 90, 15)
+                   for r in (*_track(1, [10.0] * 5, first=start), *self._unknown(1, range(start + 5, start + 15)))]
+        assert _kept(records, 1) == list(range(90))
+
+
 def test_the_ball_is_never_filtered_and_input_is_not_mutated() -> None:
     ball = [_rec(-1, i, -9.0, cls=DetectionClass.BALL) for i in range(20)]
     records = ball + _track(2, [-6.0] * 20)
@@ -95,16 +117,16 @@ def test_output_keeps_the_input_order() -> None:
 
 def test_pipeline_cleaning_drops_people_out_of_play_only_when_calibrated() -> None:
     from playreveal.config import Phase1Config
-    from playreveal.pipeline.phase1 import clean_records
+    from playreveal.tracking.cleaning import clean_records
 
     cfg = Phase1Config(min_track_frames=1)
     records = _track(1, [10.0] * 30) + _track(2, [-8.0] * 30)
-    calibrated = clean_records(records, fps=FPS, cfg=cfg, calibrated=True)
+    calibrated = clean_records(records, fps=FPS, cfg=cfg, stretches=[range(30)])
     assert {r.track_id for r in calibrated} == {1}
-    uncalibrated = clean_records(records, fps=FPS, cfg=cfg, calibrated=False)
-    assert {r.track_id for r in uncalibrated} == {1, 2}  # positions are meaningless without it
+    nowhere = [r.model_copy(update={"court_pos": None}) for r in records]
+    assert {r.track_id for r in clean_records(nowhere, fps=FPS, cfg=cfg, stretches=[])} == {1, 2}
     off = clean_records(records, fps=FPS, cfg=cfg.model_copy(update={"drop_out_of_play": False}),
-                        calibrated=True)
+                        stretches=[range(30)])
     assert {r.track_id for r in off} == {1, 2}
 
 
@@ -124,7 +146,7 @@ def test_the_window_is_measured_in_frames_not_in_records() -> None:
 
 def test_proximity_pairs_of_dropped_people_are_dropped_too() -> None:
     from playreveal.export.models import ProximityRecord
-    from playreveal.pipeline.phase1 import clean_proximity
+    from playreveal.tracking.cleaning import clean_proximity
 
     kept = filter_in_play(_track(1, [10.0] * 5) + _track(2, [-8.0] * 5) + _track(4, [11.0] * 5), fps=FPS, config=CFG)
 

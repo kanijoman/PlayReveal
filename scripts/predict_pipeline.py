@@ -57,10 +57,10 @@ def _vram_tracking(device: str) -> bool:
 def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     """Process one clip; return an error message or None on success."""
     cfg: Phase1Config = get_config().model_copy(update={
+        "roboflow_model_id": None,  # the hosted model of the environment would run instead of the detector asked for
         "target_fps": clip.fps, "model_path": args.model, "device": args.device,
         "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size,
         "rfdetr_weights_dir": args.rfdetr_weights_dir,
-        "output_dir": args.out / "_pipeline" / clip.id,
     })
     track_vram = _vram_tracking(args.device)
     start = time.perf_counter()
@@ -70,7 +70,8 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
             bar.set_postfix_str(step, refresh=False)
             bar.update(pct - bar.n)
 
-        result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file, progress_cb=_progress)
+        result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file, progress_cb=_progress,
+                                         output_dir=args.out / "_pipeline" / clip.id)
     wall_s = time.perf_counter() - start
     if not result.success or result.timeline_path is None:
         return "; ".join(result.errors) or "pipeline failed"

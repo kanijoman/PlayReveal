@@ -43,7 +43,7 @@ cd frontend; npm ci
   4 ter. **Pista en la web** (#183; para los clips de `bench/court-frames.json` sustituye a CVAT): `.venv\Scripts\python.exe scripts/bench.py court-frames` extrae las imágenes de esos fotogramas (con progreso; conserva las ya extraídas), y con la API y Vite en marcha (abajo) la página «Banco: pista» (http://localhost:5173/bench/court) los muestra uno a uno. Al colocar puntos se dibuja la pista que definen y se marcan en rojo los que no cuadran; se guarda con «Guardar» en el `keypoints.json` del clip. Descargar de CVAT uno de esos clips trae solo sus cajas: la pista de la web se conserva (#184).
   5. `scripts/cvat_bench.py download <clip>` exporta «CVAT for video 1.1» y lo importa al banco (`import <clip> <zip>` hace lo mismo con un export manual); planos, eventos y lecturas del marcador físico a mano en los JSON; `scripts/bench.py verify`.
 
-- **Perfilado del pipeline**: `.venv\Scripts\python.exe scripts/profile_pipeline.py [--model ...] [--clips ...] [--sin-python]` mide por etapa (decodificación, preprocesado, detección, seguimiento, pista, señales, exportación) el tiempo, la utilización de la GPU (nvidia-smi), la VRAM y la cuota de Python (cProfile), y escribe el informe `AAAA-MM-DD_perfilado.md` en `docs/evaluaciones/` con el veredicto frente al presupuesto de tiempo real (`EvaluationConfig.budget_*`, `python_share_alert`).
+- **Perfilado del pipeline**: `.venv\Scripts\python.exe scripts/profile_pipeline.py [--model ...] [--backend yolo|rfdetr --rfdetr-size ...] [--clips ...] [--sin-python]` mide por etapa (buscar la pista, decodificación, preprocesado, detección, seguimiento, seguir la cámara, posiciones, señales, exportación) el tiempo propio (sin el de las etapas que llama; lo que se hace una vez por partido no cuenta para el presupuesto), la utilización de la GPU (nvidia-smi), la VRAM y la cuota de Python (cProfile), y escribe el informe `AAAA-MM-DD_perfilado.md` en `docs/evaluaciones/` con el veredicto frente al presupuesto de tiempo real (`EvaluationConfig.budget_*`, `python_share_alert`).
 
 ## Servidores de desarrollo
 ```powershell
@@ -53,7 +53,7 @@ cd frontend; npm run dev      # Vite :5173, proxy /api y /media → :8000
 Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 
 ## Variables de entorno
-`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
+`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional; `predict_pipeline.py` y `profile_pipeline.py` no lo usan: miden el de `--backend`) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
 
 ## GitHub
 - Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.

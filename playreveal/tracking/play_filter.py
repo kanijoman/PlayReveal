@@ -4,25 +4,20 @@ The decision is per track and in time, never per frame: a player may leave the c
 for a few seconds (throw-in, chase after the ball) and substitutions change who is in
 play during the game. A track is in play while a centred window of its positions is
 mostly inside the court polygon widened by a margin, with hysteresis (enter above one
-share, leave below a lower one). Needs calibrated positions (court metres).
+share, leave below a lower one). The frames where a position is not known say nothing:
+they go with the last one that is, and a track never placed on the court stays.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 
 from playreveal.config import PlayFilterConfig
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import EnrichedTrackRecord
-
-
-def _on_court(rec: EnrichedTrackRecord, margin: float) -> bool:
-    return (-margin <= rec.court_pos.x_m <= COURT_LENGTH_M + margin
-            and -margin <= rec.court_pos.y_m <= COURT_WIDTH_M + margin)
 
 
 def _window_share(frames: np.ndarray, flags: np.ndarray, size: int) -> np.ndarray:
@@ -51,7 +46,7 @@ def _in_play_mask(share: np.ndarray, enter: float, leave: float) -> np.ndarray:
 def filter_in_play(
     records: Sequence[EnrichedTrackRecord], *, fps: float, config: PlayFilterConfig | None = None
 ) -> list[EnrichedTrackRecord]:
-    """Records of the people in play, in input order. The ball is never filtered.
+    """Records of the people in play, or not known to be out of it, in input order. The ball is never filtered.
 
     *fps* is the effective rate of the processed stream (frame_idx counts its frames).
     """
@@ -63,9 +58,22 @@ def filter_in_play(
             by_track[rec.track_id].append(i)
     dropped: set[int] = set()
     for indices in by_track.values():
-        indices.sort(key=lambda i: records[i].frame_idx)
-        frames = np.array([records[i].frame_idx for i in indices], dtype=float)
-        flags = np.array([_on_court(records[i], cfg.margin_m) for i in indices], dtype=float)
-        mask = _in_play_mask(_window_share(frames, flags, size), cfg.enter_fraction, cfg.exit_fraction)
-        dropped.update(i for i, keep in zip(indices, mask, strict=True) if not keep)
+        dropped.update(_out_of_play(records, sorted(indices, key=lambda i: records[i].frame_idx), size, cfg))
     return [rec for i, rec in enumerate(records) if i not in dropped]
+
+
+def _out_of_play(
+    records: Sequence[EnrichedTrackRecord], indices: Sequence[int], size: int, cfg: PlayFilterConfig
+) -> Iterator[int]:
+    """Which of the records of one track, given by their indices in the order of their frames, are out of play."""
+    placed = {i: place.is_in_court(cfg.margin_m) for i in indices if (place := records[i].court_pos) is not None}
+    if not placed:
+        return
+    frames = np.array([records[i].frame_idx for i in placed], dtype=float)
+    share = _window_share(frames, np.array(list(placed.values()), dtype=float), size)
+    playing = dict(zip(placed, _in_play_mask(share, cfg.enter_fraction, cfg.exit_fraction).tolist(), strict=True))
+    keep = next(iter(playing.values()))
+    for i in indices:
+        keep = playing.get(i, keep)
+        if not keep:
+            yield i

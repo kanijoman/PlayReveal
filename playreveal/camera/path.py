@@ -1,9 +1,8 @@
 """Where the camera looks in every frame of a video, once it is calibrated (#187).
 
 Placing a frame on the keyframes takes a tenth of a second, so only some are: one every so often and both
-sides of each cut. In between the camera is taken to turn and zoom smoothly: on the bench that is 1 cm away
-from placing every frame with the camera at rest, and up to 22 cm on average, 44 in the worst frame, where it
-starts or stops the most abruptly (#193).
+sides of each cut. In between the camera is taken to turn and zoom smoothly: in a match that is 0.6 cm away
+from placing every frame, and 2.9 cm in the worst hundredth of them (#193).
 """
 
 from __future__ import annotations
@@ -18,10 +17,13 @@ from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation
 
 from playreveal.camera.calibration import MatchCamera
-from playreveal.camera.model import CameraViews
-from playreveal.config import CourtTrackingConfig, seconds_to_frames
+from playreveal.camera.model import CameraViews, to_floor
+from playreveal.config import CourtTrackingConfig
+from playreveal.court.coordinates import VideoCourt
 from playreveal.court.matching import FrameFeatures
+from playreveal.court.models import CourtPoint
 from playreveal.court.propagation import is_shot_cut
+from playreveal.tracking.models import TrackSnapshot
 
 _THREADS, _AHEAD = 8, 16  # frames whose features are extracted at once: they do not depend on each other
 
@@ -34,6 +36,29 @@ class CameraPath:
     views: CameraViews  # one per frame
     cuts: tuple[int, ...]  # first frame of every shot after the first
 
+    def court(self, frame_size: tuple[int, int]) -> VideoCourt:
+        """The court in those frames, for what is seen in a video of *frame_size* (width and height, px)."""
+        zoom = np.array(self.views.size) / frame_size
+        return VideoCourt({number: SeenCourt(self.views, row, zoom) for row, number in enumerate(self.frames.tolist())},
+                          frozenset(self.cuts))
+
+
+@dataclass(frozen=True)
+class SeenCourt:
+    """The court as the camera sees it in one frame (a `court.coordinates.FrameCourt`)."""
+
+    views: CameraViews
+    row: int  # of the frame among them
+    zoom: np.ndarray  # from the pixels of the video to those of the views, along each side
+
+    def tracks_to_court(self, snapshots: Sequence[TrackSnapshot]) -> dict[int, CourtPoint]:
+        """Where each one stands, by track id; those seen above the horizon are left out."""
+        if not snapshots:
+            return {}
+        feet = np.array([s.bbox.foot_point() for s in snapshots]) * self.zoom
+        places = to_floor(self.views.take([self.row]), feet).tolist()
+        return {s.track_id: CourtPoint(x_m=x, y_m=y) for s, (x, y) in zip(snapshots, places, strict=True) if x == x}
+
 
 def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> CameraPath:
     """The camera in every frame of a video, given in order as grey pictures of the analysis size.
@@ -42,7 +67,8 @@ def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> Came
     and the closest samples that do: the graphic that wipes the picture hides the jump to another shot.
     """
     cuts: list[int] = []
-    samples = _samples(grays, seconds_to_frames(camera.cfg.sample_every_s, fps), camera.track, cuts)
+    step = max(1, round(camera.cfg.sample_every_s * fps))  # to the nearest: videos say 24.9989 fps
+    samples = _samples(grays, step, camera.track, cuts)
     known = [_between(run) for run in _runs(_located(camera, samples), cuts)]
     if not known:
         return CameraPath(np.empty(0, dtype=int), camera.views.take([]), tuple(cuts))

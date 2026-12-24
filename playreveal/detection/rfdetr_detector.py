@@ -78,10 +78,13 @@ class RfDetrPlayerDetector:
             )
 
     def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
+        import cv2
+
         if self._model is None:
             self.load()
         assert self._model is not None  # load() raises instead of leaving it unset
-        rgb = frame.source_frame.bgr[..., ::-1].copy()  # OpenCV frames are BGR, RF-DETR expects RGB
+        # OpenCV frames are BGR, RF-DETR expects RGB. Not with numpy: copying a reversed axis takes it 5 ms a frame (#60).
+        rgb = cv2.cvtColor(frame.source_frame.bgr, cv2.COLOR_BGR2RGB)
         result = self._model.predict(  # type: ignore[attr-defined]
             rgb, threshold=self._confidence_threshold, include_source_image=False
         )

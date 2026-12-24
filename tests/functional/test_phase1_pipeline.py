@@ -68,7 +68,7 @@ class TestPhase1PipelineEndToEnd:
     def test_pipeline_handles_missing_homography_gracefully(
         self, sample_config, tmp_path
     ) -> None:
-        """Without homography_points_path, pipeline still succeeds (court coords = 0,0)."""
+        """Without homography_points_path, pipeline still succeeds (no court positions)."""
         assert sample_config.homography_points_path is None  # default fixture has none
 
         video_path = _make_video_file(tmp_path)
@@ -84,7 +84,7 @@ class TestPhase1PipelineEndToEnd:
 
         assert result.success is True
         # Missing homography should be recorded as a warning, not an error that breaks things
-        assert any("homography" in e.lower() for e in result.errors)
+        assert any("calibración" in e.lower() for e in result.errors)
 
     def test_pipeline_returns_failure_on_missing_video(self, sample_config) -> None:
         """A missing video file should return success=False with an error recorded."""
@@ -92,6 +92,26 @@ class TestPhase1PipelineEndToEnd:
         result = pipeline.run(Path("/nonexistent/path/video.mp4"))
         assert result.success is False
         assert len(result.errors) > 0
+
+
+class TestOutputFolder:
+    @staticmethod
+    def _two_videos(tmp_path: Path) -> list[Path]:
+        first = _make_video_file(tmp_path)
+        second = first.with_name("second_game.mp4")
+        second.write_bytes(first.read_bytes())
+        return [first, second]
+
+    def test_two_videos_of_a_folder_keep_their_own_results_regression(self, sample_config, tmp_path, yolo_mock) -> None:
+        """Symptom (#115): the results went to a folder named like the one of the video, so the second
+        video of a folder overwrote the timeline of the first."""
+        paths = [Phase1Pipeline(sample_config).run(video).timeline_path for video in self._two_videos(tmp_path)]
+        assert paths[0] != paths[1] and all(path.exists() for path in paths)
+
+    def test_the_results_go_where_they_are_asked_for(self, sample_config, tmp_path, yolo_mock) -> None:
+        result = Phase1Pipeline(sample_config).run(_make_video_file(tmp_path), output_dir=tmp_path / "game-7")
+        assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
+        assert (tmp_path / "game-7" / "tracks.csv").exists()
 
 
 class TestPipelineEffectiveFpsRegression:
@@ -125,19 +145,15 @@ class TestPipelineEffectiveFpsRegression:
             patch.object(
                 SignalDerivator, "from_config", MagicMock(side_effect=SignalDerivator.from_config)
             ) as derivator,
-            patch.object(
-                phase1,
-                "interpolate_ball_positions",
-                MagicMock(side_effect=phase1.interpolate_ball_positions),
-            ) as interpolate,
+            patch.object(phase1, "clean_records", MagicMock(side_effect=phase1.clean_records)) as clean,
         ):
-            # Calibrated: the ball is only interpolated with a homography.
             result = Phase1Pipeline(config=cfg).run(video_path, homography_matrix=np.eye(3))
 
         assert result.success is True, result.errors
         assert byte_track.call_args.kwargs["frame_rate"] == 12.5
         assert derivator.call_args.kwargs["fps"] == 12.5
-        assert interpolate.call_args.kwargs["fps"] == 12.5
+        assert clean.call_args.kwargs["fps"] == 12.5
+        assert clean.call_args.kwargs["stretches"] == [range(25)]  # frames of the resampled video
 
         import json
 

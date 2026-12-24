@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
 from playreveal.evaluation.profiling import (
+    CALIBRATION_STAGE,
     ClipProfile,
     GpuSampler,
     ProfileRun,
@@ -72,6 +73,28 @@ class TestStageTimer:
         assert timer.seconds["decodificación"] == pytest.approx(3.0)
         assert timer.calls["decodificación"] == 3
 
+    def test_a_stage_inside_another_is_charged_only_once_to_the_inner_one(self) -> None:
+        """#189: following the camera asks for the frames, and with them for their decoding and detection."""
+        clock = _Clock()
+        timer = StageTimer(clock=clock)
+
+        def decode():
+            for i in range(3):
+                clock.advance(1.0)
+                yield i
+
+        frames = timer.timed_iter("decodificación", decode)
+        detect = timer.timed("detección", lambda: clock.advance(5.0))
+
+        def follow() -> None:
+            for _ in frames():
+                detect()
+                clock.advance(2.0)  # its own work
+
+        timer.timed("cámara", follow)()
+        assert timer.seconds == {"decodificación": 3.0, "detección": 15.0, "cámara": 6.0}
+        assert timer.calls == {"decodificación": 3, "detección": 3, "cámara": 1}
+
 
 class TestInstrument:
     def test_methods_are_wrapped_inside_the_block_and_restored_after_it(self) -> None:
@@ -85,6 +108,14 @@ class TestInstrument:
             assert Detector().detect(4) == 8  # self and arguments still reach the real method
             assert timer.calls == {"detección": 1}
         assert Detector.__dict__["detect"] is original
+
+    def test_a_function_of_a_module_is_wrapped_where_it_is_looked_up(self) -> None:
+        module = ModuleType("stage")
+        module.follow = original = lambda value: value + 1  # type: ignore[attr-defined]
+        timer = StageTimer(clock=_Clock())
+        with instrument(timer, [Target(module, "follow", "cámara")]):
+            assert module.follow(1) == 2 and timer.calls == {"cámara": 1}
+        assert module.follow is original
 
     def test_the_originals_come_back_when_the_block_raises(self) -> None:
         class Reader:
@@ -148,9 +179,9 @@ class TestGpuSampler:
         assert sampler.samples == [] and sampler.mean is None
 
 
-def _run(python: PythonShare | None) -> ProfileRun:
-    clip = ClipProfile(clip_id="c1", frames=3000, fps=30.0, wall_s=60.0,
-                       stages={"decodificación": 10.0, "detección": 35.0, "carga del modelo": 3.0})
+def _run(python: PythonShare | None, wall_s: float = 60.0, **more: float) -> ProfileRun:
+    clip = ClipProfile(clip_id="c1", frames=3000, fps=30.0, wall_s=wall_s,
+                       stages={"decodificación": 10.0, "detección": 35.0, "carga del modelo": 3.0, **more})
     return ProfileRun(clips=[clip], gpu_util=[40.0, 80.0], vram_peak_alloc_mb=900.0, vram_peak_reserved_mb=1200.0,
                       python=python, environment={"GPU": "RTX 5070"})
 
@@ -169,9 +200,12 @@ class TestProfileReport:
         assert "900" in report and "1200" in report and "RTX 5070" in report
         assert "python scripts/profile_pipeline.py" in report
 
-    def test_the_model_load_is_excluded_from_the_steady_state_throughput(self) -> None:
-        report = self._report(None)
-        assert "régimen estacionario" in report.lower()
+    def test_what_is_done_once_a_match_is_left_out_of_the_steady_state_throughput(self) -> None:
+        """#189: finding the court of a clip takes longer than the clip, and of a match, one minute and a half."""
+        run = _run(None, wall_s=160.0, **{CALIBRATION_STAGE: 100.0})  # the same 57 s of steady state as above
+        report = profile_report(run, date="", command="", target_factor=1.0, game_minutes=40.0, python_alert=0.25)
+        assert "régimen estacionario" in report.lower() and "**Cumple**" in report
+        assert "1,75" in report and "22,8" in report and "103,0 s" in report
 
     @pytest.mark.parametrize(("python_s", "opens"), [(3.0, True), (1.0, False)])
     def test_a_large_python_share_opens_the_language_evaluation_and_a_small_one_does_not(

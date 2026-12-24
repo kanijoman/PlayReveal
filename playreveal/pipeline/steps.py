@@ -12,6 +12,7 @@ import enum
 class AnalysisStep(enum.StrEnum):
     STARTING = "starting"
     LOADING_VIDEO = "loading_video"
+    CALIBRATING = "calibrating"
     DETECTING = "detecting"
     SIGNALS = "signals"
     EXPORTING = "exporting"

@@ -4,6 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtractionStatus } from '../api/games';
 import type { TeamLabel, TeamClusterResponse, ExtractionStatusResponse } from '../api/types';
 import { useT } from '../i18n';
+import { forgetAnalysis } from '../lib/analysisCache';
+import { withConsent } from '../lib/analysisConsent';
 import { reextractDiscardsAnalysis } from '../lib/gameFlow';
 import { hsvToHex, reconcileAssignments } from '../lib/teamColors';
 
@@ -84,7 +86,7 @@ export default function TeamAssign() {
       wasRunning.current = false;
       setAssignments({});  // new clusters: the old choices no longer apply
       queryClient.invalidateQueries({ queryKey: ['teams', id] });
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
+      forgetAnalysis(queryClient, id!);
     } else if (phase) {
       wasRunning.current = false;
     }
@@ -98,9 +100,15 @@ export default function TeamAssign() {
     setAssignments((prev) => reconcileAssignments(prev, run, teams));
   }, [teams]);
 
-  const { mutate: extract } = useMutation({
-    mutationFn: () => extractTeams(id!),
-    onSuccess: async () => {
+  // Re-extracting on a READY/DONE game discards its analysis: ask first.
+  const { mutate: extract, isPending: starting } = useMutation({
+    mutationFn: () =>
+      withConsent(queryClient, id!, { loses: reextractDiscardsAnalysis, message: t.confirmReextract }, async (discardAnalysis) => {
+        await extractTeams(id!, discardAnalysis);
+        return true;
+      }),
+    onSuccess: async (started) => {
+      if (!started) return;  // the user would not lose the analysis
       setError(null);
       // A status read sent before the POST must not land after the RUNNING written below.
       await queryClient.cancelQueries({ queryKey: ['extract-status', id] });
@@ -113,13 +121,6 @@ export default function TeamAssign() {
     },
     onError: (err: Error) => setError(err.message),
   });
-
-  // Re-extracting on a READY/DONE game discards its analysis: ask first.
-  const requestExtract = () => {
-    if (!game) return;  // the status is needed to know whether this discards an analysis
-    if (reextractDiscardsAnalysis(game.status) && !window.confirm(t.confirmReextract)) return;
-    extract();
-  };
 
   const { mutate: cancel } = useMutation({
     mutationFn: () => cancelExtraction(id!),
@@ -173,8 +174,8 @@ export default function TeamAssign() {
             <ExtractionProgress pct={extractionStatus?.extraction_progress_pct ?? 0} onCancel={() => cancel()} />
           ) : (
             <button
-              onClick={requestExtract}
-              disabled={!game}
+              onClick={() => extract()}
+              disabled={starting}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
               {t.extractColors}
@@ -236,8 +237,8 @@ export default function TeamAssign() {
               {assigning ? t.saving : t.saveAssignments}
             </button>
             <button
-              onClick={requestExtract}
-              disabled={running || !game}
+              onClick={() => extract()}
+              disabled={running || starting}
               className="bg-blue-700 hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
             >
               {running ? t.extracting : t.reExtractColors}

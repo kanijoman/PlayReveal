@@ -2,7 +2,8 @@
 
 The stages are measured by wrapping the components' methods while a block runs
 (`instrument`), so the pipeline's own code is untouched. A stage's time is the time inside
-its calls; the remainder up to the wall time is the orchestrator and everything not wrapped.
+its calls, except for that of the stages those call in turn; the remainder up to the wall time is
+the orchestrator and everything not wrapped.
 The Python share comes from a separate `cProfile` pass: self time of functions written in
 Python over the total self time (calls into native code show up as built-ins). cProfile
 inflates the cost of Python calls, so the share is an upper estimate.
@@ -17,36 +18,50 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
-MODEL_LOAD_STAGE = "carga del modelo"  # fixed cost, left out of the steady-state throughput
+MODEL_LOAD_STAGE, CALIBRATION_STAGE = "carga del modelo", "buscar la pista"
+_ONCE_A_MATCH = (MODEL_LOAD_STAGE, CALIBRATION_STAGE)  # fixed costs, left out of the steady-state throughput
+_END = object()  # of a generator
 _REST = "resto (orquestador, registros, interpolación, otros)"
 
 
 @dataclass
 class StageTimer:
-    """Accumulates seconds and calls per stage. *sync* (e.g. cuda synchronize) brackets timed calls."""
+    """Accumulates seconds and calls per stage. *sync* (e.g. cuda synchronize) brackets timed calls.
+
+    The stages are those of one thread: a stage called from another would be charged to whatever runs meanwhile.
+    """
 
     clock: Callable[[], float] = time.perf_counter
     sync: Callable[[], None] | None = None
     seconds: dict[str, float] = field(default_factory=dict)
     calls: dict[str, int] = field(default_factory=dict)
+    _inside: float = field(default=0.0, init=False)  # seconds of the stages called by the one that is running
 
-    def _add(self, stage: str, elapsed: float, calls: int = 1) -> None:
-        self.seconds[stage] = self.seconds.get(stage, 0.0) + elapsed
-        self.calls[stage] = self.calls.get(stage, 0) + calls
+    @contextmanager
+    def _charged(self, stage: str, calls: int = 1) -> Iterator[None]:
+        """Charge the block to *stage*, except for the stages inside it."""
+        start, before, self._inside = self.clock(), self._inside, 0.0
+        try:
+            yield
+        finally:
+            took = self.clock() - start
+            self.seconds[stage] = self.seconds.get(stage, 0.0) + took - self._inside
+            self.calls[stage] = self.calls.get(stage, 0) + calls
+            self._inside = before + took
 
     def timed(self, stage: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if self.sync:
                 self.sync()  # async GPU work queued by earlier stages is theirs, not ours
-            start = self.clock()
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                if self.sync:
-                    self.sync()
-                self._add(stage, self.clock() - start)
+            with self._charged(stage):
+                try:
+                    return fn(*args, **kwargs)
+                finally:
+                    if self.sync:
+                        self.sync()
 
         return wrapper
 
@@ -56,13 +71,11 @@ class StageTimer:
         def wrapper(*args: Any, **kwargs: Any) -> Iterator[Any]:
             iterator = iter(gen_fn(*args, **kwargs))
             while True:
-                start = self.clock()
-                try:
-                    item = next(iterator)
-                except StopIteration:
-                    self._add(stage, self.clock() - start, calls=0)  # the probe that ends it is no item
+                with self._charged(stage, calls=0):
+                    item = next(iterator, _END)
+                if item is _END:
                     return
-                self._add(stage, self.clock() - start)
+                self.calls[stage] += 1
                 yield item
 
         return wrapper
@@ -70,7 +83,7 @@ class StageTimer:
 
 @dataclass(frozen=True)
 class Target:
-    owner: type
+    owner: type | ModuleType  # where the pipeline looks *attr* up
     attr: str
     stage: str
     generator: bool = False
@@ -240,8 +253,8 @@ def profile_report(run: ProfileRun, *, date: str, command: str, target_factor: f
                    python_alert: float) -> str:
     rows, wall, frames = _stage_table(run)
     video_s = sum(c.frames / c.fps for c in run.clips)
-    load_s = sum(c.stages.get(MODEL_LOAD_STAGE, 0.0) for c in run.clips)
-    verdict = budget_verdict(frames=frames, wall_s=wall - load_s, source_fps=frames / video_s,
+    once_s = sum(c.stages.get(stage, 0.0) for c in run.clips for stage in _ONCE_A_MATCH)
+    verdict = budget_verdict(frames=frames, wall_s=wall - once_s, source_fps=frames / video_s,
                              target_factor=target_factor, game_minutes=game_minutes)
     gpu = (f"utilización media {_num(sum(run.gpu_util) / len(run.gpu_util), 0)} % "
            f"(máxima {_num(max(run.gpu_util), 0)} %, {len(run.gpu_util)} muestras)") if run.gpu_util \
@@ -261,9 +274,9 @@ def profile_report(run: ProfileRun, *, date: str, command: str, target_factor: f
         f"## Resultado por etapa ({clips})", "",
         "| Etapa | Tiempo (s) | % del total | ms por fotograma |", "|---|---:|---:|---:|", *rows,
         f"| **Total** | {_num(wall)} | 100 % | {_num(1000 * wall / frames, 2)} |", "",
-        f"Régimen estacionario (sin la carga del modelo, {_num(load_s)} s): factor de tiempo real "
-        f"**{_num(verdict.realtime_factor, 2)}**; un partido de {_num(game_minutes, 0)} min tardaría "
-        f"**{_num(verdict.projected_minutes)} min**. {status} el presupuesto.", "",
+        f"Régimen estacionario (sin lo que se hace una vez por partido, cargar el modelo y buscar la pista, "
+        f"{_num(once_s)} s): factor de tiempo real **{_num(verdict.realtime_factor, 2)}**; un partido de "
+        f"{_num(game_minutes, 0)} min tardaría **{_num(verdict.projected_minutes)} min**. {status} el presupuesto.", "",
         "## GPU", f"- {gpu}", f"- {vram}", "",
         "## Python", *_python_section(run.python, python_alert), "",
         "## Reproducir", "```powershell", command, "```", "",

@@ -18,11 +18,11 @@ from playreveal.api.schemas import (
     HomographyPreviewResponse,
     SubmitControlPointsRequest,
 )
-from playreveal.api.transitions import Action, check, claim
+from playreveal.api.transitions import NO_ANALYSIS, Action, check, claim, ready_if_analysed
 from playreveal.config import Phase1Config
 from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
-from playreveal.db.models import ControlPointSet, GameSession, GameStatus
+from playreveal.db.models import ControlPointSet, GameSession
 
 router = APIRouter(prefix="/games/{game_id}/calibration", tags=["calibration"])
 
@@ -164,12 +164,13 @@ def get_calibration_frame(
 def submit_control_points(
     game_id: str,
     body: SubmitControlPointsRequest,
+    discard_analysis: bool = False,
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),  # noqa: B008
 ) -> HomographyPreviewResponse:
-    """Compute homography from user-provided control points and persist result."""
+    """Compute homography from user-provided control points and persist result (DONE: only with *discard_analysis*)."""
     game = _get_game_or_404(game_id, session)
-    check(game, Action.SET_CALIBRATION)
+    check(game, Action.SET_CALIBRATION, discard_analysis=discard_analysis)
     control_points = [
         ControlPoint(
             pixel_x=p.pixel_x,
@@ -203,6 +204,7 @@ def submit_control_points(
         reprojection_error=fit.max_error_m,
         validated=fit.validated,
         frame_size=_frame_size(frame),
+        discard_analysis=discard_analysis,
     )
     return response
 
@@ -216,9 +218,10 @@ def _save_calibration(
     reprojection_error: float | None,
     validated: bool,
     frame_size: tuple[int, int],
+    discard_analysis: bool,
 ) -> None:
-    """Persist the calibration and move the game on, atomically (409 if the game cannot change it now)."""
-    claim(session, game.id, Action.SET_CALIBRATION, GameStatus.TEAM_ASSIGNMENT)
+    """Persist the calibration, atomically (409 if the game cannot change it now). An analysis made without it goes."""
+    claim(session, game.id, Action.SET_CALIBRATION, ready_if_analysed(), discard_analysis=discard_analysis, **NO_ANALYSIS)
     cps = game.control_point_set
     if cps is None:
         cps = ControlPointSet(game_id=game.id)
@@ -277,7 +280,7 @@ def _build_bird_eye_preview(
 def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> None:
     """Remove the control-point set so the user can recalibrate."""
     game = _get_game_or_404(game_id, session)
-    claim(session, game_id, Action.CLEAR_CALIBRATION, GameStatus.UPLOADED if game.control_point_set else None)
+    claim(session, game_id, Action.CLEAR_CALIBRATION)
     if game.control_point_set is not None:
         session.delete(game.control_point_set)
     session.commit()
@@ -287,13 +290,14 @@ def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> 
 def apply_calibration_profile(
     game_id: str,
     profile_id: int,
+    discard_analysis: bool = False,
     session: Session = Depends(db_session),
 ) -> HomographyPreviewResponse:
-    """Apply a saved calibration profile to this game without re-picking points."""
+    """Apply a saved calibration profile to this game without re-picking points (DONE: only with *discard_analysis*)."""
     from playreveal.db.models import CalibrationProfile  # avoid circular import at module level
 
     game = _get_game_or_404(game_id, session)
-    check(game, Action.SET_CALIBRATION)
+    check(game, Action.SET_CALIBRATION, discard_analysis=discard_analysis)
     profile = session.get(CalibrationProfile, profile_id)
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
@@ -321,5 +325,6 @@ def apply_calibration_profile(
         reprojection_error=profile.reprojection_error,
         validated=True,
         frame_size=size,
+        discard_analysis=discard_analysis,
     )
     return response

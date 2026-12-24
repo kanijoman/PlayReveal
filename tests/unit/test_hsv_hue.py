@@ -93,6 +93,24 @@ class TestClusteringKeepsATeamTogether:
         assert clusterer.predict_team(near_wrap, result) == red_cluster
 
 
+class TestRoundingStaysInsideTheRange:
+    """Symptom: one player with their most saturated pixels at 255 stopped the extraction of the whole game, because
+    their mean came out as 255.00000000000009 and a JerseyColor ends at 255 (limahorta-domusa-1, #196)."""
+
+    @pytest.mark.parametrize("size", [19, 40, 59])
+    def test_a_fully_saturated_jersey_regression(self, size: int) -> None:
+        color = JerseyColorExtractor()._dominant_hsv(np.full((size, size, 3), (0, 0, 200), dtype=np.uint8))
+        assert (color.s_mean, color.v_mean) == pytest.approx((255.0, 200.0))
+
+    @pytest.mark.parametrize("size", [5, 8, 11])
+    def test_a_team_whose_colour_ends_the_range_regression(self, size: int) -> None:
+        saturated = [_sample(i, 5.0, s=255.0) for i in range(size)]
+        bright = [_sample(i, 60.0, s=120.0, v=255.0) for i in range(size)]
+        dark = [_sample(i, 100.0, s=60.0, v=90.0) for i in range(20)]
+        centers = TeamClusterer(n_clusters=3).fit(saturated + bright + dark).cluster_centers
+        assert (max(c.s_mean for c in centers), max(c.v_mean for c in centers)) == pytest.approx((255.0, 255.0))
+
+
 class TestClusterHsvHelper:
     def test_pixels_split_across_the_wrap_form_one_cluster(self) -> None:
         pixels = np.array([[h, 200.0, 200.0] for h in [1, 2, 3, 176, 177, 178]] +

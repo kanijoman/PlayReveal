@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 
 from playreveal.config import Phase1Config
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.factory import AnyDetector, build_detector
 from playreveal.identification.color_extractor import JerseyColorExtractor
 from playreveal.identification.models import PlayerColorSample
 from playreveal.identification.team_clusterer import InsufficientSamplesError, TeamClusterer
@@ -58,7 +58,7 @@ def collect_jersey_samples(
     target_indices: list[int],
     fps: float,
     preprocessor: FramePreprocessor,
-    detector: PlayerDetector | RoboflowPlayerDetector,
+    detector: AnyDetector,
     extractor: JerseyColorExtractor,
     progress_cb: Callable[[float], None],
     cancel_check: Callable[[], bool] | None,
@@ -105,7 +105,7 @@ def extract_colors_with_detection(
     progress_cb: Callable[[float], None],
     cancel_check: Callable[[], bool] | None = None,
 ) -> list[list[float]]:
-    """Extract jersey HSV centroids using YOLO detections + JerseyColorExtractor.
+    """Extract jersey HSV centroids from the people the configured detector finds.
 
     Seeks directly to target frame indices (5%–95% of the video) so that only
     n_samples frames are decoded — not the entire video.  On a 160-frame short
@@ -118,24 +118,7 @@ def extract_colors_with_detection(
     """
     import cv2  # lazy — heavy import, avoid at module-load time
 
-    # ── Detector setup (mirrors Phase1Pipeline._build_components) ──────────
-    if cfg.roboflow_model_id:
-        import os
-
-        api_key = os.getenv("ROBOFLOW_API_KEY", "")
-        if not api_key:
-            raise RuntimeError("roboflow_model_id is set but ROBOFLOW_API_KEY env var is missing")
-        detector: PlayerDetector | RoboflowPlayerDetector = RoboflowPlayerDetector(
-            model_id=cfg.roboflow_model_id,
-            api_key=api_key,
-            confidence_threshold=cfg.confidence_threshold,
-        )
-    else:
-        detector = PlayerDetector(
-            model_path=cfg.model_path,
-            confidence_threshold=cfg.confidence_threshold,
-            device=cfg.device,
-        )
+    detector = build_detector(cfg, with_ball=False)
     detector.load()  # ModelLoadError must not degrade into pixel sampling
     preprocessor = FramePreprocessor(target_size=cfg.target_frame_size)
     extractor = JerseyColorExtractor(

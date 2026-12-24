@@ -15,7 +15,10 @@ import {
 import type { HomographyPreviewResponse } from '../api/types';
 import { useT } from '../i18n';
 import { runIfConfirmed } from '../lib/confirmAction';
+import { forgetAnalysis } from '../lib/analysisCache';
+import { withConsent, type Discarding } from '../lib/analysisConsent';
 import { calibrationVerdict } from '../lib/calibrationVerdict';
+import { markingDiscardsAnalysis } from '../lib/gameFlow';
 
 const NO_OUTLIERS: number[] = [];
 
@@ -33,6 +36,18 @@ export default function Calibrate() {
 
   // Frame selector state — null means use the default (first candidate)
   const [selectedSecond, setSelectedSecond] = useState<number | null>(null);
+
+  /** Both ways of calibrating save at once: only with the user's word if that discards a finished analysis. */
+  function save(calibrate: Discarding<HomographyPreviewResponse>) {
+    return withConsent(queryClient, id!, { loses: markingDiscardsAnalysis, message: t.confirmMarkCourt }, calibrate);
+  }
+
+  function onCalibrated(result: HomographyPreviewResponse | null) {
+    if (!result) return;  // the user would not lose the analysis
+    setCalibration(result);
+    forgetAnalysis(queryClient, id!);
+    setError(null);
+  }
 
   // Load candidate frames for the frame selector
   const { data: candidateFrames, isLoading: loadingFrames, isError: framesFailed } = useQuery({
@@ -62,25 +77,16 @@ export default function Calibrate() {
     mutationFn: async () => {
       const pts = pickerRef.current?.getPoints() ?? [];
       if (pts.length < 4) throw new Error(t.needFourPoints);
-      return submitControlPoints(id!, pts);
+      return save((discardAnalysis) => submitControlPoints(id!, pts, discardAnalysis));
     },
-    onSuccess: (res) => {
-      setCalibration(res);
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      setError(null);
-    },
+    onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
   });
 
   // Apply a saved profile
   const { mutate: applyProfile, isPending: applyingProfile } = useMutation({
-    mutationFn: () => applyCalibrationProfile(id!, selectedProfileId as number),
-    onSuccess: (res) => {
-      setCalibration(res);
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      setError(null);
-    },
+    mutationFn: () => save((discardAnalysis) => applyCalibrationProfile(id!, selectedProfileId as number, discardAnalysis)),
+    onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
   });
 
@@ -112,6 +118,7 @@ export default function Calibrate() {
   return (
     <div className="p-6">
       <h1 className="text-xl font-bold mb-1">{t.calibrateTitle}</h1>
+      <p className="text-sm text-yellow-400 mb-1">{t.markCourtHint}</p>
       <p className="text-sm text-gray-400 mb-4">{t.calibrateHint}</p>
 
       {/* ── Frame selector ── */}
@@ -156,7 +163,7 @@ export default function Calibrate() {
             </button>
             {verdict?.canContinue && (
               <button
-                onClick={() => navigate(`/games/${id}/teams`)}
+                onClick={() => navigate(`/games/${id}`)}
                 className="bg-green-600 hover:bg-green-500 text-white px-5 py-2 rounded text-sm"
               >
                 {t.continue}

@@ -12,6 +12,7 @@ import numpy as np
 from playreveal.camera.model import CameraViews, project
 from playreveal.court.court_lines import draw_line_classes
 from playreveal.court.matching import FrameFeatures
+from playreveal.detection.models import BoundingBox
 
 SIZE = (640, 360)  # px, the analysis size
 POSITION = (14.6, -9.0, 5.5)  # m: half-way, high up in the stands
@@ -32,6 +33,14 @@ def panning_camera(count: int, *, position: tuple[float, float, float] = POSITIO
     phase = np.linspace(0.0, 2 * np.pi, count)
     rotations = np.stack([look_at(position, (14 - 9.5 * np.cos(p), 6.5 + np.sin(3 * p), 0.5)) for p in phase])
     return CameraViews(rotations, 640 * (1.05 + 0.25 * np.sin(2 * phase + 0.4)), np.array(position), lens, SIZE)
+
+
+def box_at(view: CameraViews, x_m: float, y_m: float, frame_size: tuple[int, int]) -> BoundingBox:
+    """The box of someone who stands at that place of the court, in the pixels of a video of *frame_size*."""
+    (feet, head), _ = (found[0] for found in project(view, np.array([[x_m, y_m, 0.0], [x_m, y_m, 1.95]])))
+    feet, head = feet * frame_size / np.array(view.size), head * frame_size / np.array(view.size)
+    half = 0.2 * (feet[1] - head[1])
+    return BoundingBox(x_min=float(feet[0] - half), y_min=float(head[1]), x_max=float(feet[0] + half), y_max=float(feet[1]))
 
 
 def scenery(seed: int, count: int = 4000) -> tuple[np.ndarray, np.ndarray]:

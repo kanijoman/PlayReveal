@@ -2,8 +2,8 @@
 
     python scripts/profile_pipeline.py --model yolov8n.pt [--clips id ...] [--out report.md] [--sin-python]
 
-Measures, without touching the pipeline's code, wall time per stage (decode, preprocess,
-detect, track, court, signals, export), GPU utilisation (nvidia-smi), peak VRAM and the share
+Measures, without touching the pipeline's code, wall time per stage (find the court, decode, preprocess,
+detect, track, follow the camera, positions, signals, export), GPU utilisation (nvidia-smi), peak VRAM and the share
 of time in Python code (a separate cProfile pass over the longest clip), and checks the
 result against the performance budget (EvaluationConfig). One untimed warm-up run of the
 first clip absorbs CUDA initialisation. The report goes to docs/evaluaciones/AAAA-MM-DD_perfilado.md.
@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playreveal.config import EvaluationConfig, Phase1Config, get_config  # noqa: E402
 from playreveal.evaluation.bench import CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.profiling import (  # noqa: E402
+    CALIBRATION_STAGE,
     MODEL_LOAD_STAGE,
     ClipProfile,
     GpuSampler,
@@ -47,36 +48,46 @@ Measure = Callable[[list[BenchClip], argparse.Namespace], ProfileRun]
 
 
 def _targets() -> list[Target]:
-    """The stages of Phase1Pipeline, as (class, method, stage name)."""
+    """The stages of Phase1Pipeline, as (class or module, function, stage name)."""
+    from playreveal.camera.path import SeenCourt
     from playreveal.court.coordinates import CourtCoordinateTransformer
     from playreveal.detection.detector import PlayerDetector
+    from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
     from playreveal.export.track_exporter import TrackExporter
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoReader
+    from playreveal.pipeline import match_court
     from playreveal.signals.derivator import SignalDerivator
     from playreveal.tracking.tracker import MultiObjectTracker
 
     return [
         Target(VideoReader, "frames", "decodificación", generator=True),
         Target(FramePreprocessor, "process", "preprocesado"),
-        Target(PlayerDetector, "load", MODEL_LOAD_STAGE),
-        Target(PlayerDetector, "detect", "detección (modelo)"),
+        *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
+        *(Target(detector, "detect", "detección (modelo)") for detector in (PlayerDetector, RfDetrPlayerDetector)),
         Target(MultiObjectTracker, "update", "seguimiento"),
-        Target(CourtCoordinateTransformer, "tracks_to_court", "pista (homografía)"),
+        Target(match_court, "calibrate_video", CALIBRATION_STAGE),
+        Target(match_court, "follow", "cámara (seguirla)"),
+        *(Target(court, "tracks_to_court", "pista (posiciones)") for court in (CourtCoordinateTransformer, SeenCourt)),
         Target(SignalDerivator, "update", "señales"),
         Target(TrackExporter, "export_json", "exportación"),
         Target(TrackExporter, "export_csv", "exportación"),
     ]
 
 
+def _config(clip: BenchClip, args: argparse.Namespace) -> Phase1Config:
+    """Without the hosted model that the environment may set: it would run instead of the detector asked for."""
+    return get_config().model_copy(update={
+        "roboflow_model_id": None, "target_fps": clip.fps, "model_path": args.model, "device": args.device,
+        "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size})
+
+
 def _run_pipeline(clip: BenchClip, args: argparse.Namespace, tmp: Path) -> float:
     """One full pipeline run of *clip*; returns its wall time."""
     from playreveal.pipeline.phase1 import Phase1Pipeline
 
-    cfg: Phase1Config = get_config().model_copy(update={
-        "target_fps": clip.fps, "model_path": args.model, "device": args.device, "output_dir": tmp / clip.id})
     start = time.perf_counter()
-    result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file)
+    result = Phase1Pipeline(_config(clip, args)).run(args.bench_dir / CLIPS_SUBDIR / clip.file, output_dir=tmp / clip.id)
     if not result.success:
         raise SystemExit(f"FALLO {clip.id}: {'; '.join(result.errors) or 'pipeline failed'}")
     return time.perf_counter() - start
@@ -97,7 +108,8 @@ def _measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
     sync = torch.cuda.synchronize if cuda else None
     environment = {
         "Commit": _commit(), "GPU": torch.cuda.get_device_name(0) if cuda else "sin CUDA (CPU)",
-        "PyTorch": f"{torch.__version__} (CUDA {torch.version.cuda})", "Modelo": Path(args.model).name,
+        "PyTorch": f"{torch.__version__} (CUDA {torch.version.cuda})",
+        "Modelo": Path(args.model).name if args.backend == "yolo" else f"RF-DETR {args.rfdetr_size}",
         "Fotogramas procesados a": f"{get_config().target_frame_size[0]}×{get_config().target_frame_size[1]}",
         "Clips": ", ".join(c.id for c in clips),
     }
@@ -139,6 +151,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
     parser.add_argument("--model", type=Path, default=cfg.model_path)
     parser.add_argument("--device", default=cfg.device)
+    parser.add_argument("--backend", choices=["yolo", "rfdetr"], default=cfg.detector_backend)
+    parser.add_argument("--rfdetr-size", choices=["nano", "small", "base", "medium", "large"], default=cfg.rfdetr_size)
     parser.add_argument("--clips", nargs="*", default=[], help="clip ids (default: every clip of the manifest)")
     parser.add_argument("--out", type=Path, default=None, help="report (default: docs/evaluaciones/AAAA-MM-DD_perfilado.md)")
     parser.add_argument("--sin-python", action="store_true", help="skip the cProfile pass")

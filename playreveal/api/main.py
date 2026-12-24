@@ -49,7 +49,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(
     title="PlayReveal API",
     version="0.1.0",
-    description="Basketball tactical analysis from fixed-camera video.",
+    description="Basketball analysis from the video of a match.",
     lifespan=_lifespan,
 )
 
