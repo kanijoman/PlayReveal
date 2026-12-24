@@ -123,6 +123,17 @@ class TestShotCut:
         here = _frame(_canvas(5), 0)
         assert is_shot_cut(here, np.fliplr(here), _CFG)
 
+    def test_a_graphic_that_wipes_the_shot_is_a_cut_regression(self) -> None:
+        """A band of one colour crosses the picture and leaves the replay behind it (#180). It takes a second, so the
+        histograms of two frames in a row never told, and the shot went on into the replay."""
+        live = _frame(_canvas(5), 0)
+        replay = np.fliplr(live)
+        rows, columns = np.mgrid[0:_H, 0:_W]
+        along = (columns / _W + rows / _H) / 2  # 0 in the top left corner, 1 in the opposite one
+        wipe = [np.where(along < front - 0.6, replay, np.where(along < front, 150, live)).astype(np.uint8)
+                for front in np.linspace(0, 1.6, 20)]
+        assert any(is_shot_cut(before, after, _CFG) for before, after in zip(wipe, wipe[1:], strict=False))
+
     def test_a_translucent_table_over_the_shot_is_not_a_cut_regression(self) -> None:
         """The statistics that come and go over the hall at the break changed the histogram, and passed for cuts."""
         here = _frame(_canvas(6), 0)
