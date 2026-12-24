@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+from playreveal.config import Phase1Config
 from playreveal.evaluation.bench import (
     BenchManifest,
     ClipKind,
@@ -98,10 +99,12 @@ def test_reports_progress_per_clip(
     assert "c1" in err and "100%" in err
 
 
-def test_backend_option_runs_the_clips_with_rfdetr(tmp_path: Path) -> None:
-    """#16: the comparison runs the same pipeline with another detector family."""
+def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#16: the comparison runs the same pipeline with another detector family. Symptom (review of #198): a hosted
+    model in the environment won over it."""
     import supervision as sv
 
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"

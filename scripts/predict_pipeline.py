@@ -57,6 +57,7 @@ def _vram_tracking(device: str) -> bool:
 def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     """Process one clip; return an error message or None on success."""
     cfg: Phase1Config = get_config().model_copy(update={
+        "roboflow_model_id": None,  # the hosted model of the environment would run instead of the detector asked for
         "target_fps": clip.fps, "model_path": args.model, "device": args.device,
         "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size,
         "rfdetr_weights_dir": args.rfdetr_weights_dir,

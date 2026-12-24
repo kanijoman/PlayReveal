@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from playreveal.config import Phase1Config
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.profiling import (
     CALIBRATION_STAGE,
@@ -55,7 +56,10 @@ def test_the_stages_are_those_of_the_analysis_with_either_detector() -> None:
     assert detectors == {"PlayerDetector", "RfDetrPlayerDetector"}
 
 
-def test_the_detector_can_be_chosen(tmp_path: Path) -> None:
+def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Symptom (review of #198): with a hosted model in the environment that one ran, and its time was published
+    as that of the detector asked for."""
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
     script, chosen = _load("profile_pipeline"), []
 
     def measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
@@ -64,7 +68,7 @@ def test_the_detector_can_be_chosen(tmp_path: Path) -> None:
 
     script.main(["--manifest", str(_manifest(tmp_path)), "--backend", "rfdetr", "--rfdetr-size", "nano",
                  "--out", str(tmp_path / "perfilado.md")], measure=measure)
-    assert (chosen[0].detector_backend, chosen[0].rfdetr_size) == ("rfdetr", "nano")
+    assert (chosen[0].roboflow_model_id, chosen[0].detector_backend, chosen[0].rfdetr_size) == (None, "rfdetr", "nano")
 
 
 def test_an_unknown_clip_is_rejected_before_measuring(tmp_path: Path) -> None:

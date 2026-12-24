@@ -53,7 +53,7 @@ cd frontend; npm run dev      # Vite :5173, proxy /api y /media → :8000
 Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 
 ## Variables de entorno
-`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
+`.env` en la raíz (ignorado); plantilla en `.env.example`: `PLAYREVEAL_MODEL_PATH`, `PLAYREVEAL_BALL_MODEL_PATH`, `PLAYREVEAL_BENCH_DIR`, `ROBOFLOW_API_KEY`, `ROBOFLOW_MODEL_ID` (detector serverless opcional; `predict_pipeline.py` y `profile_pipeline.py` no lo usan: miden el de `--backend`) y `ROBOFLOW_WORKSPACE`/`ROBOFLOW_PROJECT`/`ROBOFLOW_VERSION` (dataset). Ningún secreto en git, logs ni fixtures.
 
 ## GitHub
 - Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.

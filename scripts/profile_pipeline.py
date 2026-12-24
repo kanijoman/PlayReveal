@@ -76,8 +76,9 @@ def _targets() -> list[Target]:
 
 
 def _config(clip: BenchClip, args: argparse.Namespace) -> Phase1Config:
+    """Without the hosted model that the environment may set: it would run instead of the detector asked for."""
     return get_config().model_copy(update={
-        "target_fps": clip.fps, "model_path": args.model, "device": args.device,
+        "roboflow_model_id": None, "target_fps": clip.fps, "model_path": args.model, "device": args.device,
         "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size})
 
 
