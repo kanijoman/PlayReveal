@@ -5,6 +5,7 @@ import CourtPointPicker, { CourtPointPickerHandle } from '../components/CourtPoi
 import FramePicker from '../components/FramePicker';
 import {
   calibrationFrameUrl,
+  getGame,
   listCandidateFrames,
   submitControlPoints,
   listCalibrationProfiles,
@@ -15,7 +16,9 @@ import {
 import type { HomographyPreviewResponse } from '../api/types';
 import { useT } from '../i18n';
 import { runIfConfirmed } from '../lib/confirmAction';
+import { forgetAnalysis } from '../lib/analysisCache';
 import { calibrationVerdict } from '../lib/calibrationVerdict';
+import { markingDiscardsAnalysis } from '../lib/gameFlow';
 
 const NO_OUTLIERS: number[] = [];
 
@@ -33,6 +36,20 @@ export default function Calibrate() {
 
   // Frame selector state — null means use the default (first candidate)
   const [selectedSecond, setSelectedSecond] = useState<number | null>(null);
+
+  const { data: game } = useQuery({ queryKey: ['games', id], queryFn: () => getGame(id!), enabled: !!id });
+
+  /** Both ways of calibrating save at once: only with the user's word if that discards a finished analysis. */
+  function save(calibrate: () => void) {
+    if (game && markingDiscardsAnalysis(game.status)) runIfConfirmed(t.confirmMarkCourt, calibrate);
+    else calibrate();
+  }
+
+  function onCalibrated(result: HomographyPreviewResponse) {
+    setCalibration(result);
+    forgetAnalysis(queryClient, id!);
+    setError(null);
+  }
 
   // Load candidate frames for the frame selector
   const { data: candidateFrames, isLoading: loadingFrames, isError: framesFailed } = useQuery({
@@ -64,23 +81,14 @@ export default function Calibrate() {
       if (pts.length < 4) throw new Error(t.needFourPoints);
       return submitControlPoints(id!, pts);
     },
-    onSuccess: (res) => {
-      setCalibration(res);
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      setError(null);
-    },
+    onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
   });
 
   // Apply a saved profile
   const { mutate: applyProfile, isPending: applyingProfile } = useMutation({
     mutationFn: () => applyCalibrationProfile(id!, selectedProfileId as number),
-    onSuccess: (res) => {
-      setCalibration(res);
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
-      setError(null);
-    },
+    onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
   });
 
@@ -112,6 +120,7 @@ export default function Calibrate() {
   return (
     <div className="p-6">
       <h1 className="text-xl font-bold mb-1">{t.calibrateTitle}</h1>
+      <p className="text-sm text-yellow-400 mb-1">{t.markCourtHint}</p>
       <p className="text-sm text-gray-400 mb-4">{t.calibrateHint}</p>
 
       {/* ── Frame selector ── */}
@@ -148,15 +157,15 @@ export default function Calibrate() {
           {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
           <div className="mt-4 flex gap-3">
             <button
-              onClick={() => calculate()}
-              disabled={isPending}
+              onClick={() => save(calculate)}
+              disabled={isPending || !game}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
             >
               {isPending ? t.calculating : t.calcHomography}
             </button>
             {verdict?.canContinue && (
               <button
-                onClick={() => navigate(`/games/${id}/teams`)}
+                onClick={() => navigate(`/games/${id}`)}
                 className="bg-green-600 hover:bg-green-500 text-white px-5 py-2 rounded text-sm"
               >
                 {t.continue}
@@ -192,8 +201,8 @@ export default function Calibrate() {
               </select>
               <div className="flex gap-2">
                 <button
-                  onClick={() => applyProfile()}
-                  disabled={selectedProfileId === '' || applyingProfile}
+                  onClick={() => save(applyProfile)}
+                  disabled={selectedProfileId === '' || applyingProfile || !game}
                   className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-3 py-1.5 rounded text-sm"
                 >
                   {applyingProfile ? t.applying : t.applyProfile}

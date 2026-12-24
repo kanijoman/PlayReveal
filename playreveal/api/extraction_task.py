@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import delete, update
 
+from playreveal.api.transitions import NO_ANALYSIS
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus, TeamCluster
 from playreveal.db.session import SessionLocal
@@ -63,13 +64,9 @@ def _publish(game_id: str, run_id: str, centers: list[list[float]]) -> bool:
             )
             .values(
                 status=GameStatus.TEAM_ASSIGNMENT,
-                timeline_path=None,
-                quality_report_path=None,
-                analysis_progress_pct=0.0,
-                analysis_current_step="",
-                analysis_errors="[]",
                 extraction_status="DONE",
                 extraction_progress_pct=100.0,
+                **NO_ANALYSIS,
             )
         )
         if done.rowcount != 1:  # type: ignore[attr-defined]

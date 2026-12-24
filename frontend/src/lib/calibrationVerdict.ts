@@ -64,3 +64,14 @@ export function outlierMarks(
 export function calibrationUnverified(report: Record<string, unknown>): boolean {
   return report.calibration_validated === false;
 }
+
+/** Where the positions of an analysis come from; `unknown` in a report from before it said so. */
+export type CourtSource = 'automatic' | 'manual' | 'none' | 'unknown';
+
+/** What the quality report says of the court (#20): its source and the part of the frames in which it is known. */
+export function courtOfReport(report: Record<string, unknown>): { source: CourtSource; framesRatio: number | null } {
+  const { calibration_source: source, court_frames_ratio: ratio } = report;
+  const framesRatio = typeof ratio === 'number' ? ratio : null;
+  if (source === 'automatic' || source === 'manual') return { source, framesRatio };
+  return { source: source === null ? 'none' : 'unknown', framesRatio };
+}

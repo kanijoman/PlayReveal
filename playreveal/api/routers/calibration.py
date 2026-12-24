@@ -18,11 +18,11 @@ from playreveal.api.schemas import (
     HomographyPreviewResponse,
     SubmitControlPointsRequest,
 )
-from playreveal.api.transitions import Action, check, claim
+from playreveal.api.transitions import NO_ANALYSIS, Action, check, claim, ready_if_analysed
 from playreveal.config import Phase1Config
 from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
-from playreveal.db.models import ControlPointSet, GameSession, GameStatus
+from playreveal.db.models import ControlPointSet, GameSession
 
 router = APIRouter(prefix="/games/{game_id}/calibration", tags=["calibration"])
 
@@ -217,8 +217,8 @@ def _save_calibration(
     validated: bool,
     frame_size: tuple[int, int],
 ) -> None:
-    """Persist the calibration and move the game on, atomically (409 if the game cannot change it now)."""
-    claim(session, game.id, Action.SET_CALIBRATION, GameStatus.TEAM_ASSIGNMENT)
+    """Persist the calibration, atomically (409 if the game cannot change it now). An analysis made without it goes."""
+    claim(session, game.id, Action.SET_CALIBRATION, ready_if_analysed(), **NO_ANALYSIS)
     cps = game.control_point_set
     if cps is None:
         cps = ControlPointSet(game_id=game.id)
@@ -277,7 +277,7 @@ def _build_bird_eye_preview(
 def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> None:
     """Remove the control-point set so the user can recalibrate."""
     game = _get_game_or_404(game_id, session)
-    claim(session, game_id, Action.CLEAR_CALIBRATION, GameStatus.UPLOADED if game.control_point_set else None)
+    claim(session, game_id, Action.CLEAR_CALIBRATION)
     if game.control_point_set is not None:
         session.delete(game.control_point_set)
     session.commit()

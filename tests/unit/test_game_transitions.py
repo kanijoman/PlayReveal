@@ -171,10 +171,16 @@ class TestExtraction:
         game = api.game(game_id)
         assert game.extraction_status == "RUNNING" and game.clusters == []
 
-    @pytest.mark.parametrize("state", ["UPLOADED", "ANALYZING"])
-    def test_extraction_is_refused_in_the_wrong_state_regression(self, api, extraction, state: str) -> None:
-        """Symptom: extract on UPLOADED skipped the calibration; on ANALYZING it rewrote the clusters."""
-        game_id = api.make_game(state)
+    def test_a_game_just_uploaded_goes_straight_to_its_teams(self, api, extraction) -> None:
+        """#20: the analysis finds the court by itself, so nobody has to calibrate before."""
+        game_id = api.make_game("UPLOADED")
+        assert api.request("POST", f"/games/{game_id}/teams/extract").status_code == 202
+        game = api.game(game_id)
+        assert game.status == "TEAM_ASSIGNMENT" and len(game.clusters) == 3
+
+    def test_extraction_is_refused_during_the_analysis_regression(self, api, extraction) -> None:
+        """Symptom: extract on ANALYZING rewrote the clusters."""
+        game_id = api.make_game("ANALYZING")
         resp = api.request("POST", f"/games/{game_id}/teams/extract")
         assert resp.status_code == 409
         extraction.assert_not_called()
@@ -208,20 +214,49 @@ class TestExtraction:
 
 
 class TestCalibration:
-    @pytest.mark.parametrize("state", ["ANALYZING", "DONE"])
-    def test_the_calibration_cannot_change_under_a_running_or_finished_analysis_regression(
-        self, api, state: str
-    ) -> None:
-        """Symptom: control points changed during ANALYZING/DONE; the report no longer matched the
+    def _calibrate(self, api, game_id: str):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with patch("playreveal.api.routers.calibration._extract_frame", return_value=frame):
+            return api.request("POST", f"/games/{game_id}/calibration/control-points", json={"points": _POINTS})
+
+    def test_the_calibration_cannot_change_under_a_running_analysis_regression(self, api) -> None:
+        """Symptom: control points changed during ANALYZING; the report no longer matched the
         calibration the web showed."""
-        game_id = api.make_game(state)
+        game_id = api.make_game("ANALYZING")
         responses = [
-            api.request("POST", f"/games/{game_id}/calibration/control-points", json={"points": _POINTS}),
+            self._calibrate(api, game_id),
             api.request("DELETE", f"/games/{game_id}/calibration"),
             api.request("POST", f"/games/{game_id}/calibration/apply-profile/1"),
         ]
         assert [r.status_code for r in responses] == [409, 409, 409]
-        assert api.game(game_id).status == state
+        assert api.game(game_id).status == "ANALYZING"
+
+    @pytest.mark.parametrize("state", ["DONE", "FAILED"])
+    def test_marking_the_court_of_an_analysed_game_leaves_it_ready_for_another_analysis(self, api, state: str) -> None:
+        """#20: only the analysis says that the court is not found in the video, so it is then when it is marked by
+        hand. The old analysis goes, or its report would not match the calibration the web shows (#99)."""
+        game_id = api.make_game(state, timeline_path="t.json", quality_report_path="q.json", analysis_progress_pct=100.0,
+                                analysis_current_step="done", analysis_errors=json.dumps(["no court"]))
+        api.add_clusters(game_id, ["TEAM_A", "TEAM_B", "REFEREE"])
+        assert self._calibrate(api, game_id).status_code == 200
+        game = api.game(game_id)
+        assert game.status == "READY" and game.control_point_set is not None
+        assert game.timeline_path is None and game.quality_report_path is None
+        assert (game.analysis_progress_pct, game.analysis_current_step, game.analysis_errors) == (0.0, "", "[]")
+        assert [c.assigned_label.value for c in game.clusters] == ["TEAM_A", "TEAM_B", "REFEREE"]
+
+    def test_the_calibration_of_a_finished_analysis_cannot_be_removed(self, api) -> None:
+        game_id = api.make_game("DONE")
+        assert api.request("DELETE", f"/games/{game_id}/calibration").status_code == 409
+
+    def test_removing_the_calibration_leaves_the_teams_as_they_were_regression(self, api) -> None:
+        """Symptom: the game went back to UPLOADED and its labelled teams had to be extracted again."""
+        game_id = api.make_game("READY")
+        api.add_clusters(game_id, ["TEAM_A", "TEAM_B", "REFEREE"])
+        self._calibrate(api, game_id)
+        assert api.request("DELETE", f"/games/{game_id}/calibration").status_code == 204
+        game = api.game(game_id)
+        assert game.status == "READY" and game.control_point_set is None
 
     def test_a_failed_preview_leaves_the_calibration_unsaved_regression(self, api) -> None:
         """Symptom: the control points were committed before the preview; a 422 from the preview left
@@ -238,17 +273,14 @@ class TestCalibration:
         assert resp.status_code == 422
         assert game.status == "UPLOADED" and game.control_point_set is None
 
-    def test_a_calibration_moves_the_game_to_team_assignment_even_when_not_verifiable(self, api) -> None:
-        """Four points are a valid calibration to continue with, but not a verified one (#123)."""
-        game_id = api.make_game("UPLOADED")
-        with patch(
-            "playreveal.api.routers.calibration._extract_frame",
-            return_value=np.zeros((720, 1280, 3), dtype=np.uint8),
-        ):
-            resp = api.request("POST", f"/games/{game_id}/calibration/control-points", json={"points": _POINTS})
-        assert resp.status_code == 200
+    @pytest.mark.parametrize("state", ["UPLOADED", "TEAM_ASSIGNMENT", "READY"])
+    def test_a_calibration_leaves_the_game_where_it_was_even_when_not_verifiable(self, api, state: str) -> None:
+        """Four points are a valid calibration to continue with, but not a verified one (#123). It says nothing of
+        the teams, which is what the status of a game not analysed yet is about (#20)."""
+        game_id = api.make_game(state)
+        assert self._calibrate(api, game_id).status_code == 200
         game = api.game(game_id)
-        assert game.status == "TEAM_ASSIGNMENT"
+        assert game.status == state
         assert game.control_point_set.validated is False
 
 

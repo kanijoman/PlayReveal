@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getGame, getTeams, extractTeams, cancelExtraction, assignTeams, getExtractionStatus } from '../api/games';
 import type { TeamLabel, TeamClusterResponse, ExtractionStatusResponse } from '../api/types';
 import { useT } from '../i18n';
+import { forgetAnalysis } from '../lib/analysisCache';
 import { reextractDiscardsAnalysis } from '../lib/gameFlow';
 import { hsvToHex, reconcileAssignments } from '../lib/teamColors';
 
@@ -84,7 +85,7 @@ export default function TeamAssign() {
       wasRunning.current = false;
       setAssignments({});  // new clusters: the old choices no longer apply
       queryClient.invalidateQueries({ queryKey: ['teams', id] });
-      queryClient.invalidateQueries({ queryKey: ['games', id] });
+      forgetAnalysis(queryClient, id!);
     } else if (phase) {
       wasRunning.current = false;
     }

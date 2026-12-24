@@ -44,8 +44,8 @@ def extract_team_colors(
 ) -> dict[str, str]:
     """Kick off detection-based color extraction in background; returns 202.
 
-    409 unless the game is calibrated and idle, or a previous run was cancelled and has not stopped
-    yet (it is replaced). Redoing the teams of a finished analysis invalidates it.
+    409 unless the game is idle, or a previous run was cancelled and has not stopped yet (it is
+    replaced). Redoing the teams of a finished analysis invalidates it.
     """
     game = _get_game_or_404(game_id, session)
     run_id = start_extraction(session, game_id)

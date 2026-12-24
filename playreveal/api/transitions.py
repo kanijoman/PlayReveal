@@ -14,7 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import update
+from sqlalchemy import ColumnElement, case, literal, update
 from sqlalchemy.orm import Session
 
 from playreveal.db.models import GameSession, GameStatus
@@ -38,13 +38,13 @@ class Action(enum.StrEnum):
 _S = GameStatus
 
 # Source statuses of each action. A finished analysis (DONE) fixes the calibration and the teams it
-# was computed with: changing either means redoing the analysis, so only redoing the teams (extract)
-# may start from DONE, and it invalidates the analysis (see extraction_task.py).
+# was computed with: redoing either of them discards it (NO_ANALYSIS). The court is found in the video
+# when it is analysed, so marking it by hand is asked for nowhere and possible before and after (#20).
 ALLOWED_FROM: dict[Action, frozenset[GameStatus]] = {
     Action.START_ANALYSIS: frozenset({_S.READY, _S.FAILED}),
-    Action.EXTRACT_COLORS: frozenset({_S.TEAM_ASSIGNMENT, _S.READY, _S.DONE, _S.FAILED}),
+    Action.EXTRACT_COLORS: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.DONE, _S.FAILED}),
     Action.ASSIGN_TEAMS: frozenset({_S.TEAM_ASSIGNMENT, _S.READY}),
-    Action.SET_CALIBRATION: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.FAILED}),
+    Action.SET_CALIBRATION: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.DONE, _S.FAILED}),
     Action.CLEAR_CALIBRATION: frozenset({_S.UPLOADED, _S.TEAM_ASSIGNMENT, _S.READY, _S.FAILED}),
     Action.DELETE: frozenset(set(GameStatus) - {_S.ANALYZING}),
 }
@@ -55,8 +55,23 @@ _NOT_WHILE_EXTRACTING = frozenset(
 )
 
 
+# What a game keeps of its analysis, when it has none.
+NO_ANALYSIS: dict[str, Any] = {
+    "timeline_path": None,
+    "quality_report_path": None,
+    "analysis_progress_pct": 0.0,
+    "analysis_current_step": "",
+    "analysis_errors": "[]",
+}
+
 # "Do not compare the extraction run": claim's default, distinct from None (a game without a run).
 _ANY_RUN: Any = object()
+
+
+def ready_if_analysed() -> ColumnElement[Any]:
+    """The status of a game that loses its analysis but keeps its teams, for `claim`: the one it had before it."""
+    ready = literal(_S.READY, GameSession.status.type)
+    return case((GameSession.status.in_([_S.DONE, _S.FAILED]), ready), else_=GameSession.status)
 
 
 def _conflict(
@@ -86,7 +101,7 @@ def claim(
     session: Session,
     game_id: str,
     action: Action,
-    target: GameStatus | None = None,
+    target: GameStatus | ColumnElement[Any] | None = None,
     *,
     extraction_run_id: Any = _ANY_RUN,
     **values: Any,
@@ -166,8 +181,7 @@ def _extraction_conflict(session: Session, game_id: str) -> HTTPException:
     if game.status in ALLOWED_FROM[Action.EXTRACT_COLORS]:
         detail = "A colour extraction is already running; cancel it first to start another"
     else:
-        hint = " (calibrate the court first)" if game.status == GameStatus.UPLOADED else ""
-        detail = f"Cannot {Action.EXTRACT_COLORS} while the game is {game.status}{hint}"
+        detail = f"Cannot {Action.EXTRACT_COLORS} while the game is {game.status}"
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 

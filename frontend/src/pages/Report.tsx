@@ -1,20 +1,11 @@
 import { useRef, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getGame, getQualityReport, getTimeline } from '../api/games';
+import { getAnalysisStatus, getGame, getQualityReport, getTimeline } from '../api/games';
+import QualitySection from '../components/QualitySection';
 import { useT } from '../i18n';
 import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
-import { calibrationUnverified } from '../lib/calibrationVerdict';
 import { buildTrackSummaries } from '../lib/trackSummaries';
-
-function MetricCard({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="bg-gray-800 rounded p-4">
-      <p className="text-xs text-gray-400 mb-1 uppercase tracking-wide">{label}</p>
-      <p className="text-lg font-semibold">{value}</p>
-    </div>
-  );
-}
 
 export default function Report() {
   const t = useT();
@@ -33,6 +24,13 @@ export default function Report() {
     queryFn: () => getQualityReport(id!),
     enabled: !!id,
     retry: false,
+  });
+
+  // An analysis that ends well also has things to say: the court it did not find, a truncated video…
+  const { data: analysis } = useQuery({
+    queryKey: ['analysis-status', id],
+    queryFn: () => getAnalysisStatus(id!),
+    enabled: !!id,
   });
 
   const { data: timeline, isLoading: timelineLoading } = useQuery({
@@ -87,39 +85,8 @@ export default function Report() {
         </div>
       </div>
 
-      {/* Quality metrics */}
       {report ? (
-        <section>
-          <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.qualityMetrics}</h2>
-          {calibrationUnverified(report) && (
-            <p className="text-sm text-yellow-400 bg-yellow-900/30 rounded px-3 py-2 mb-3">{t.calibrationUnverified}</p>
-          )}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
-            <MetricCard label={t.totalFrames} value={String(report.total_frames ?? '\u2014')} />
-            <MetricCard
-              label={t.avgDetections}
-              value={typeof report.avg_detections_per_frame === 'number'
-                ? report.avg_detections_per_frame.toFixed(1) : '\u2014'}
-            />
-            <MetricCard
-              label={t.avgConfidence}
-              value={typeof report.avg_track_confidence === 'number'
-                ? `${(report.avg_track_confidence * 100).toFixed(0)}%` : '\u2014'}
-            />
-            <MetricCard
-              label={t.ballVisibility}
-              value={typeof report.ball_visibility_ratio === 'number'
-                ? `${(report.ball_visibility_ratio * 100).toFixed(0)}%` : '\u2014'}
-            />
-          </div>
-          <p className="text-xs text-gray-500">
-            {t.lostTrackRatio}:{' '}
-            {typeof report.lost_track_ratio === 'number'
-              ? `${(report.lost_track_ratio * 100).toFixed(1)}%` : '\u2014'}
-            {'  |  '}
-            {t.idSwitches}: {String(report.track_id_switch_count ?? '\u2014')}
-          </p>
-        </section>
+        <QualitySection gameId={id} report={report} warnings={analysis?.errors ?? []} />
       ) : (
         <p className="text-gray-500">{t.noReport}</p>
       )}

@@ -41,7 +41,6 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).
-- El flujo E2E manual de la Ola 1 (crear → calibrar → equipos → analizar → informe con valores reales) nunca se validó del todo.
 
 ## Backlog
 Fuente única: GitHub Issues. `gh issue list --label epic` para las épicas; `gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues` para sus hijos. Aquí no se duplica.

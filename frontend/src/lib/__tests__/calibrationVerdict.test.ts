@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { calibrationUnverified, calibrationVerdict, outlierMarks, type CalibrationResult } from '../calibrationVerdict';
+import {
+  calibrationUnverified, calibrationVerdict, courtOfReport, outlierMarks, type CalibrationResult,
+} from '../calibrationVerdict';
 
 const verified: CalibrationResult = { reprojection_error: 0.04, validated: true, outlier_indices: [] };
 
@@ -64,5 +66,17 @@ describe('calibrationUnverified', () => {
     [{}, false],
   ])('%j → %s', (report, expected) => {
     expect(calibrationUnverified(report)).toBe(expected);
+  });
+});
+
+describe('courtOfReport', () => {
+  it.each([
+    [{ calibration_source: 'automatic', court_frames_ratio: 0.98 }, { source: 'automatic', framesRatio: 0.98 }],
+    [{ calibration_source: 'manual', court_frames_ratio: 1 }, { source: 'manual', framesRatio: 1 }],
+    [{ calibration_source: null, court_frames_ratio: 0 }, { source: 'none', framesRatio: 0 }],
+    // A report from before the analysis looked for the court does not say that there was none.
+    [{ calibration_validated: true }, { source: 'unknown', framesRatio: null }],
+  ])('%j → %j', (report, expected) => {
+    expect(courtOfReport(report)).toEqual(expected);
   });
 });
