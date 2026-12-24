@@ -32,12 +32,12 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
-- **Pistas que no se encuentran**: el análisis calibra solo, una vez por partido (#187, #20), pero en 3 de los 13 pabellones del banco no encuentra la pista y sale sin posiciones, con aviso: líneas poco visibles, como las de `claret-tgn-1` (#188), o un encaje que no llega al mínimo (#176). Marcarla a mano para todo el partido está pendiente (#195). Las que no miden 28 m se calibran con más error (#191).
+- **Pistas que no se encuentran**: el análisis calibra solo, una vez por partido (#187, #20), pero en 3 de los 13 pabellones del banco no encuentra la pista y sale sin posiciones, con aviso: líneas poco visibles, como las de `claret-tgn-1` (#188), o un encaje que no llega al mínimo (#176). Se puede marcar a mano sobre un fotograma, pero esa calibración se aplica a todo el vídeo y solo vale si la cámara no se mueve; marcarla para una cámara que gira está pendiente (#195). Las que no miden 28 m se calibran con más error (#191).
 - **Una repetición cuenta como juego** (#19).
 - **Velocidades y distancias sin suavizar**: salen de más (#194).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
-- **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Medido con 6 minutos: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB).
+- **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Estimado a partir de 6 minutos medidos, en un equipo de 32 GB con lo demás abierto: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB) ([informe](evaluaciones/2026-12-23_calibracion-en-el-analisis.md)).
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).
