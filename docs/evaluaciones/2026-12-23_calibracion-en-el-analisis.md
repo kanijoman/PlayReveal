@@ -107,6 +107,8 @@ Minutos 30 a 36 analizados enteros (9.000 fotogramas, RF-DETR Small, sin nada m�
 
 **29,9 fps, 1,19 veces el tiempo real: 40 minutos de vídeo tardan 33,5 más 1,3 de buscar la pista, dentro del presupuesto de 40.** Cerca de la mitad de lo que cuesta seguir la cámara es decodificar el vídeo. La grabación completa, con descansos y tiempos muertos, tardaría unas 2 horas. La GPU trabaja al 25 % de media, así que hay margen en procesar por lotes y solapar etapas (#60, #61).
 
+**Un día después, 5 ms menos por fotograma (24/12/2026, #60).** El detector pasaba cada fotograma de BGR a RGB con numpy; OpenCV da los mismos bytes en 0,6 ms. En 400 fotogramas de este partido, alternando las dos versiones, la detección baja de 20,3 a 15,2 ms de mediana (ahorro de 5,05 ms; intervalo al 95 %, de 4,86 a 5,18) con las mismas 5.572 detecciones. El análisis del minuto 30 pasa de 28,4 a 31,7 fps: 40 minutos de vídeo tardarían 31,5 más la búsqueda de la pista.
+
 ### Lo que ocupa
 | | 6 minutos (medido) | 40 minutos (estimado) | 141 minutos (estimado) |
 |---|---|---|---|
