@@ -23,6 +23,7 @@ SHARED_UNKNOWNS = 4  # the position (3) and the lens
 PIXEL_MIDDLE = 0.5
 _MAX_LOG_ZOOM = 0.3  # of one step of the solver: a focal must not run away before the rest catches up
 _MIN_DEPTH_M = 0.1
+_LEAST_DEPTH = 1e-3  # to divide by
 _LENS_REACH = 1.1  # widths from the centre: farther out the radial term folds points back into the picture
 _UNBEND_STEPS = 8  # fixed point: 1e-4 px at the corners of the picture with the strongest lens of the bench
 _ZOOM_WEIGHT = 0.35  # of a zoom of e against a turn of one radian, to tell views apart
@@ -110,15 +111,41 @@ def bend_jacobian(pixels: np.ndarray, lens: float, width: float) -> np.ndarray:
     return np.asarray(outer + stretch[..., None, None] * np.eye(2))
 
 
+def _rays(views: CameraViews, points: np.ndarray) -> np.ndarray:
+    """The way (n x p x 3, in the axes of each view) to the p world points: the same for all, or p of each view."""
+    return np.asarray((points - views.position) @ views.rotations.transpose(0, 2, 1))
+
+
 def project(views: CameraViews, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Pixels (n x p x 2) where each view sees the p world points, and whether they are in front of it."""
+    """Pixels (n x p x 2) where each view sees the p world points (p x 3, or n x p x 3 if each view has its own),
+    and whether they are in front of it."""
     width = views.size[0]
-    seen = np.einsum("nij,pj->npi", views.rotations, points - views.position)
+    seen = _rays(views, points)
     in_front = seen[..., 2] > _MIN_DEPTH_M
     depth = np.where(in_front, seen[..., 2], _MIN_DEPTH_M)[..., None]
     straight = seen[..., :2] / depth * views.focals[:, None, None]
     in_front &= (straight**2).sum(axis=-1) < (_LENS_REACH * width) ** 2
     return bend(straight, views.lens, width) + np.array(views.size) / 2, in_front
+
+
+def by_unknowns(views: CameraViews, points: np.ndarray, pixels: np.ndarray, slope: np.ndarray) -> np.ndarray:
+    """Derivative (n x p x 8) of what changes by *slope* (n x p x 2) with the *pixels* where the views see *points*.
+
+    By the unknowns of the solver, as `CameraViews.moved` takes them: the turn and zoom of each view, then the
+    position and the lens. Points as in `project`, whose pixels these are.
+    """
+    width, rays = views.size[0], _rays(views, points)
+    straight = unbend(pixels - np.array(views.size) / 2, views.lens, width)
+    by_straight = np.einsum("npi,npij->npj", slope, bend_jacobian(straight, views.lens, width))
+    depth = np.where(np.abs(rays[..., 2]) < _LEAST_DEPTH, _LEAST_DEPTH, rays[..., 2])[..., None]
+    along = (by_straight * straight).sum(axis=-1, keepdims=True)
+    by_ray = np.concatenate([by_straight * views.focals[:, None, None], -along], axis=-1) / depth
+    radius = (straight**2).sum(axis=-1, keepdims=True) / width**2
+    return np.concatenate([
+        np.cross(rays, by_ray), along,
+        -by_ray @ views.rotations,
+        (slope * straight).sum(axis=-1, keepdims=True) * radius,
+    ], axis=-1)
 
 
 def to_floor(view: CameraViews, pixels: np.ndarray) -> np.ndarray:

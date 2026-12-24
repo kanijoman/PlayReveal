@@ -1,5 +1,7 @@
-"""The court line model (#173): which line of the court, if any, is painted at each pixel (U-Net). It was
-trained on DeepSportRadar with synthetic camera poses (#170, #174).
+"""The court line model (#173, #188): which line of the court, if any, is painted at each pixel (U-Net).
+
+It learnt from pictures of real halls, as a camera in the stands would see them and with the floors of many
+others (`scripts/court_samples.py`): only the lines of today's court count, whatever their colour.
 
 It is loaded lazily from local weights only (never downloaded during a run, #108); the loader can be
 injected so that the logic around it is tested without a GPU.
@@ -77,6 +79,4 @@ class CourtLineModel:
         width = self._cfg.line_work_width
         height = round(bgr.shape[0] * width / bgr.shape[1])
         way = cv2.INTER_AREA if width < bgr.shape[1] else cv2.INTER_LINEAR
-        seen = self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]
-        drop = self._cfg.line_drop_px
-        return np.pad(seen[drop:], ((0, drop), (0, 0)))
+        return self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]

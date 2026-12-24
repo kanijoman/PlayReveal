@@ -8,17 +8,13 @@ court has y = 15 m on the far side, so a point (x, y) of ours is (100 x, 100 (15
 from __future__ import annotations
 
 import json
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from playreveal.court.court_lines import Projector  # noqa: E402
-
+_CM_PER_M = 100.0
 # Our court metres (x, y, 1) -> the dataset's floor plane (x, y, 1) in cm.
 COURT_TO_WORLD_PLANE = np.array([[100.0, 0.0, 0.0], [0.0, -100.0, 1500.0], [0.0, 0.0, 1.0]])
 
@@ -26,7 +22,8 @@ COURT_TO_WORLD_PLANE = np.array([[100.0, 0.0, 0.0], [0.0, -100.0, 1500.0], [0.0,
 @dataclass(frozen=True)
 class DeepSportView:
     arena: str
-    stem: str  # unique per picture: "<camera>_<timestamp>_v<view>"
+    instant: str  # "<game>_<timestamp>": the cameras of the arena take their pictures at once
+    camera: str
     image_path: Path
     K: np.ndarray
     R: np.ndarray
@@ -34,11 +31,15 @@ class DeepSportView:
     kc: np.ndarray
     size: tuple[int, int]  # (width, height)
 
+    @property
+    def people_path(self) -> Path:
+        """Who is each pixel (1000-3000: a person on the court); not every picture has it."""
+        return self.image_path.with_name(self.image_path.name.replace("_0.png", "_humans.png"))
 
-def to_world(points_m: np.ndarray) -> np.ndarray:
-    """Our court metres (N×2) -> the dataset's world points (N×3 cm, on the floor z = 0)."""
-    plane = np.c_[points_m, np.ones(len(points_m))] @ COURT_TO_WORLD_PLANE.T
-    return np.c_[plane[:, :2], np.zeros(len(points_m))]
+    def court_to_image(self) -> np.ndarray:
+        """Our court metres -> the pixels of the picture once its lens is taken out, with the depth in metres."""
+        plane = self.K @ np.column_stack([self.R[:, 0], self.R[:, 1], self.T])
+        return np.asarray(plane @ COURT_TO_WORLD_PLANE / _CM_PER_M)
 
 
 def iter_views(root: Path) -> Iterator[DeepSportView]:
@@ -49,9 +50,11 @@ def iter_views(root: Path) -> Iterator[DeepSportView]:
             if not image.is_file():
                 continue
             c = json.loads(meta.read_text(encoding="utf-8"))["calibration"]
+            camera, _, moment = meta.stem.partition("_")
             yield DeepSportView(
                 arena=arena_dir.name,
-                stem=f"{meta.stem}_v{c['view_index']}".replace(" ", "_"),
+                instant=f"{meta.parent.name}_{moment}",
+                camera=camera,
                 image_path=image,
                 K=np.array(c["KK"], float).reshape(3, 3),
                 R=np.array(c["R"], float).reshape(3, 3),
@@ -60,22 +63,3 @@ def iter_views(root: Path) -> Iterator[DeepSportView]:
                 size=(int(c["img_width"]), int(c["img_height"])),
             )
 
-
-def projector(view: DeepSportView, scale: float) -> Projector:
-    """Court metres -> picture pixels (lens distortion included), scaled by `scale`."""
-    import cv2  # noqa: PLC0415 (lazy)
-
-    rvec, _ = cv2.Rodrigues(view.R)
-
-    def project(points_m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        world = to_world(points_m)
-        in_front = (world @ view.R.T)[:, 2] + view.T[2] > 0
-        px, _ = cv2.projectPoints(world, rvec, view.T, view.K, view.kc)
-        return px.reshape(-1, 2) * scale, in_front
-
-    return project
-
-
-def plane_homography(view: DeepSportView) -> np.ndarray:
-    """The dataset's floor plane (cm) -> undistorted picture pixels."""
-    return view.K @ np.column_stack([view.R[:, 0], view.R[:, 1], view.T])

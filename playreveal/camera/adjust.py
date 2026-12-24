@@ -38,6 +38,13 @@ class Evidence(Protocol):
     def equations(self, views: CameraViews) -> Equations: ...
 
 
+def unknowns_of(rows: np.ndarray, count: int) -> np.ndarray:
+    """Numbers (m x 8) of the unknowns of the view of each of the m *rows* and of the shared ones, of *count* views."""
+    own = np.asarray(rows)[:, None] * VIEW_UNKNOWNS + np.arange(VIEW_UNKNOWNS)
+    shared = np.tile(count * VIEW_UNKNOWNS + np.arange(SHARED_UNKNOWNS), (len(own), 1))
+    return np.concatenate([own, shared], axis=1)
+
+
 def least_squares(unknowns: np.ndarray, jacobian: np.ndarray, residual: np.ndarray, weight: np.ndarray) -> Equations:
     """Equations of m pieces with r weighted residuals each (*jacobian* m x r x q, the others m x r)."""
     weighted = (jacobian * weight[..., None]).transpose(0, 2, 1)
@@ -53,6 +60,20 @@ def free_unknowns(
         free[VIEW_UNKNOWNS * fixed_rotation :][: VIEW_UNKNOWNS - 1] = False
     free[-SHARED_UNKNOWNS:-1], free[-1] = position, lens
     return free
+
+
+@dataclass(frozen=True)
+class UsualLens:
+    """A lens hardly bends the picture unless the rest of the evidence says so."""
+
+    spread: float
+
+    def cost(self, views: CameraViews) -> float:
+        return (views.lens / self.spread) ** 2
+
+    def equations(self, views: CameraViews) -> Equations:
+        last = VIEW_UNKNOWNS * len(views) + SHARED_UNKNOWNS - 1
+        return Equations(np.array([[last]]), np.full((1, 1, 1), self.spread**-2), np.array([[views.lens / self.spread**2]]))
 
 
 def adjust(views: CameraViews, evidence: Sequence[Evidence], free: np.ndarray, cfg: CameraConfig) -> CameraViews:
