@@ -12,7 +12,7 @@ import numpy as np
 
 from playreveal.config import JerseyColorConfig
 from playreveal.detection.models import BoundingBox, Detection
-from playreveal.identification.hsv import circular_mean_hue, circular_std_hue
+from playreveal.identification.hsv import circular_mean_hue, circular_std_hue, in_channel
 from playreveal.identification.models import JerseyColor, PlayerColorSample
 from playreveal.ingestion.video_reader import VideoFrame
 
@@ -131,9 +131,7 @@ class JerseyColorExtractor:
         top_half = fit_px[order[: max(1, min(t.chromatic_max_samples, len(fit_px) // 2))]]
 
         weights = top_half[:, 1].astype(np.float64) + 1e-6  # avoid zero-weight
-        w_sum = weights.sum()
         h_mean = circular_mean_hue(top_half[:, 0], weights)  # hue is circular: red wraps 179 → 0
-        s_mean = float((top_half[:, 1] * weights).sum() / w_sum)
-        v_mean = float((top_half[:, 2] * weights).sum() / w_sum)
+        s_mean, v_mean = in_channel(weights @ top_half[:, 1:] / weights.sum()).tolist()
         h_std = circular_std_hue(top_half[:, 0])
         return JerseyColor(h_mean=h_mean, s_mean=s_mean, v_mean=v_mean, h_std=h_std)
