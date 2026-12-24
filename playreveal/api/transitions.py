@@ -49,6 +49,10 @@ ALLOWED_FROM: dict[Action, frozenset[GameStatus]] = {
     Action.DELETE: frozenset(set(GameStatus) - {_S.ANALYZING}),
 }
 
+# These throw the finished analysis away. Whoever asks may not have seen it finish (a page left open while it ran), so
+# from DONE they are only for a request that says that it knows: `discard_analysis`.
+_LOSE_ANALYSIS = frozenset({Action.EXTRACT_COLORS, Action.SET_CALIBRATION})
+
 # A running colour extraction will replace the clusters: these would act on rows about to vanish.
 _NOT_WHILE_EXTRACTING = frozenset(
     {Action.START_ANALYSIS, Action.ASSIGN_TEAMS, Action.CLEAR_CALIBRATION, Action.DELETE}
@@ -74,22 +78,35 @@ def ready_if_analysed() -> ColumnElement[Any]:
     return case((GameSession.status.in_([_S.DONE, _S.FAILED]), ready), else_=GameSession.status)
 
 
+def _sources(action: Action, discard_analysis: bool) -> frozenset[GameStatus]:
+    """The statuses from which a request for *action* is attended."""
+    allowed = ALLOWED_FROM[action]
+    return allowed - {_S.DONE} if action in _LOSE_ANALYSIS and not discard_analysis else allowed
+
+
 def _conflict(
-    session: Session, game_id: str, action: Action, expected_run: Any = _ANY_RUN
+    session: Session, game_id: str, action: Action, expected_run: Any = _ANY_RUN, discard_analysis: bool = False
 ) -> HTTPException:
     """The HTTP error that explains why *action* does not apply to the game now."""
     session.rollback()
     game = session.get(GameSession, game_id)
     if game is None:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    reason = _reason(game, action, expected_run)
+    return _refusal(action, _reason(game, action, expected_run, discard_analysis))
+
+
+def _refusal(action: Action, reason: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot {action} while {reason}")
 
 
-def _reason(game: GameSession, action: Action, expected_run: Any = _ANY_RUN) -> str:
+def _reason(
+    game: GameSession, action: Action, expected_run: Any = _ANY_RUN, discard_analysis: bool = False
+) -> str:
     """Why *action* was refused for the game as it is now."""
     if game.status not in ALLOWED_FROM[action]:
         return f"the game is {game.status}"
+    if game.status not in _sources(action, discard_analysis):
+        return "the game has a finished analysis, unless it is to be discarded (discard_analysis=true)"
     if action in _NOT_WHILE_EXTRACTING and game.extraction_status == EXTRACTION_RUNNING:
         return f"the colour extraction is running (game status: {game.status})"
     if expected_run is not _ANY_RUN and game.extraction_run_id != expected_run:
@@ -104,17 +121,19 @@ def claim(
     target: GameStatus | ColumnElement[Any] | None = None,
     *,
     extraction_run_id: Any = _ANY_RUN,
+    discard_analysis: bool = False,
     **values: Any,
 ) -> None:
     """Atomically move the game to *target* (and set *values*) if *action* applies to its status.
 
     With *extraction_run_id* the claim only holds while that is the extraction run of the game
     (``None`` meaning a game without one): the caller acts on the clusters of that run (#151).
+    An action that loses a finished analysis is refused without *discard_analysis* (#20).
 
     Raises 404 if the game does not exist and 409 if the action does not fit. Does not commit:
     the caller commits together with the rest of its writes (or rolls back).
     """
-    conditions: list[Any] = [GameSession.id == game_id, GameSession.status.in_(ALLOWED_FROM[action])]
+    conditions: list[Any] = [GameSession.id == game_id, GameSession.status.in_(_sources(action, discard_analysis))]
     if action in _NOT_WHILE_EXTRACTING:
         conditions.append(GameSession.extraction_status != EXTRACTION_RUNNING)
     if extraction_run_id is not _ANY_RUN:
@@ -130,22 +149,19 @@ def claim(
         changes["status"] = GameSession.status  # a guarded no-op: the WHERE is the check
     done = session.execute(update(GameSession).where(*conditions).values(**changes))
     if done.rowcount != 1:  # type: ignore[attr-defined]
-        raise _conflict(session, game_id, action, extraction_run_id)
+        raise _conflict(session, game_id, action, extraction_run_id, discard_analysis)
 
 
-def check(game: GameSession, action: Action) -> None:
+def check(game: GameSession, action: Action, *, discard_analysis: bool = False) -> None:
     """Early, non-atomic 409 for an *action* that cannot apply: cheap, before the slow work.
 
     ``claim`` is still what decides, atomically, when the work is done.
     """
-    if game.status not in ALLOWED_FROM[action]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot {action} while the game is {game.status}",
-        )
+    if game.status not in _sources(action, discard_analysis):
+        raise _refusal(action, _reason(game, action, discard_analysis=discard_analysis))
 
 
-def start_extraction(session: Session, game_id: str) -> str:
+def start_extraction(session: Session, game_id: str, *, discard_analysis: bool = False) -> str:
     """Atomically take over the extraction fields for a new run and return its id.
 
     Allowed unless a run is going and has not been asked to stop: a run that was cancelled but has
@@ -156,7 +172,7 @@ def start_extraction(session: Session, game_id: str) -> str:
         update(GameSession)
         .where(
             GameSession.id == game_id,
-            GameSession.status.in_(ALLOWED_FROM[Action.EXTRACT_COLORS]),
+            GameSession.status.in_(_sources(Action.EXTRACT_COLORS, discard_analysis)),
             (GameSession.extraction_status != EXTRACTION_RUNNING) | GameSession.extraction_cancel_requested,
         )
         .values(
@@ -168,20 +184,19 @@ def start_extraction(session: Session, game_id: str) -> str:
         )
     )
     if done.rowcount != 1:  # type: ignore[attr-defined]
-        raise _extraction_conflict(session, game_id)
+        raise _extraction_conflict(session, game_id, discard_analysis)
     session.commit()
     return run_id
 
 
-def _extraction_conflict(session: Session, game_id: str) -> HTTPException:
+def _extraction_conflict(session: Session, game_id: str, discard_analysis: bool) -> HTTPException:
     session.rollback()
     game = session.get(GameSession, game_id)
     if game is None:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    if game.status in ALLOWED_FROM[Action.EXTRACT_COLORS]:
-        detail = "A colour extraction is already running; cancel it first to start another"
-    else:
-        detail = f"Cannot {Action.EXTRACT_COLORS} while the game is {game.status}"
+    if game.status not in _sources(Action.EXTRACT_COLORS, discard_analysis):
+        return _refusal(Action.EXTRACT_COLORS, _reason(game, Action.EXTRACT_COLORS, discard_analysis=discard_analysis))
+    detail = "A colour extraction is already running; cancel it first to start another"
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 

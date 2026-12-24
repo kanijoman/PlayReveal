@@ -5,7 +5,6 @@ import CourtPointPicker, { CourtPointPickerHandle } from '../components/CourtPoi
 import FramePicker from '../components/FramePicker';
 import {
   calibrationFrameUrl,
-  getGame,
   listCandidateFrames,
   submitControlPoints,
   listCalibrationProfiles,
@@ -17,6 +16,7 @@ import type { HomographyPreviewResponse } from '../api/types';
 import { useT } from '../i18n';
 import { runIfConfirmed } from '../lib/confirmAction';
 import { forgetAnalysis } from '../lib/analysisCache';
+import { withConsent, type Discarding } from '../lib/analysisConsent';
 import { calibrationVerdict } from '../lib/calibrationVerdict';
 import { markingDiscardsAnalysis } from '../lib/gameFlow';
 
@@ -37,15 +37,13 @@ export default function Calibrate() {
   // Frame selector state — null means use the default (first candidate)
   const [selectedSecond, setSelectedSecond] = useState<number | null>(null);
 
-  const { data: game } = useQuery({ queryKey: ['games', id], queryFn: () => getGame(id!), enabled: !!id });
-
   /** Both ways of calibrating save at once: only with the user's word if that discards a finished analysis. */
-  function save(calibrate: () => void) {
-    if (game && markingDiscardsAnalysis(game.status)) runIfConfirmed(t.confirmMarkCourt, calibrate);
-    else calibrate();
+  function save(calibrate: Discarding<HomographyPreviewResponse>) {
+    return withConsent(queryClient, id!, { loses: markingDiscardsAnalysis, message: t.confirmMarkCourt }, calibrate);
   }
 
-  function onCalibrated(result: HomographyPreviewResponse) {
+  function onCalibrated(result: HomographyPreviewResponse | null) {
+    if (!result) return;  // the user would not lose the analysis
     setCalibration(result);
     forgetAnalysis(queryClient, id!);
     setError(null);
@@ -79,7 +77,7 @@ export default function Calibrate() {
     mutationFn: async () => {
       const pts = pickerRef.current?.getPoints() ?? [];
       if (pts.length < 4) throw new Error(t.needFourPoints);
-      return submitControlPoints(id!, pts);
+      return save((discardAnalysis) => submitControlPoints(id!, pts, discardAnalysis));
     },
     onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
@@ -87,7 +85,7 @@ export default function Calibrate() {
 
   // Apply a saved profile
   const { mutate: applyProfile, isPending: applyingProfile } = useMutation({
-    mutationFn: () => applyCalibrationProfile(id!, selectedProfileId as number),
+    mutationFn: () => save((discardAnalysis) => applyCalibrationProfile(id!, selectedProfileId as number, discardAnalysis)),
     onSuccess: onCalibrated,
     onError: (err: Error) => setError(err.message),
   });
@@ -157,8 +155,8 @@ export default function Calibrate() {
           {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
           <div className="mt-4 flex gap-3">
             <button
-              onClick={() => save(calculate)}
-              disabled={isPending || !game}
+              onClick={() => calculate()}
+              disabled={isPending}
               className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
             >
               {isPending ? t.calculating : t.calcHomography}
@@ -201,8 +199,8 @@ export default function Calibrate() {
               </select>
               <div className="flex gap-2">
                 <button
-                  onClick={() => save(applyProfile)}
-                  disabled={selectedProfileId === '' || applyingProfile || !game}
+                  onClick={() => applyProfile()}
+                  disabled={selectedProfileId === '' || applyingProfile}
                   className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-3 py-1.5 rounded text-sm"
                 >
                   {applyingProfile ? t.applying : t.applyProfile}

@@ -39,16 +39,17 @@ def _get_game_or_404(game_id: str, session: Session) -> GameSession:
 def extract_team_colors(
     game_id: str,
     background_tasks: BackgroundTasks,
+    discard_analysis: bool = False,
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
 ) -> dict[str, str]:
     """Kick off detection-based color extraction in background; returns 202.
 
     409 unless the game is idle, or a previous run was cancelled and has not stopped yet (it is
-    replaced). Redoing the teams of a finished analysis invalidates it.
+    replaced). Redoing the teams of a finished analysis invalidates it: only with *discard_analysis*.
     """
     game = _get_game_or_404(game_id, session)
-    run_id = start_extraction(session, game_id)
+    run_id = start_extraction(session, game_id, discard_analysis=discard_analysis)
     background_tasks.add_task(run_extraction_background, game_id, game.video_path, cfg, run_id)
     return {"message": "Extraction started"}
 
