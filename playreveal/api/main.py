@@ -6,6 +6,7 @@ No business logic here.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,6 +26,9 @@ from playreveal.api.routers import (
 from playreveal.api.transitions import reconcile_interrupted
 from playreveal.config import get_config
 from playreveal.db.session import SessionLocal, init_db
+from playreveal.pipeline.weights import missing_weights
+
+logger = logging.getLogger(__name__)
 
 _ALLOWED_ORIGINS = [
     "http://localhost:5173",  # Vite dev server (default)
@@ -43,6 +47,8 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         reconcile_interrupted(session)
     cfg = get_config()
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
+    for path, how in missing_weights(cfg).items():  # what is already analysed can still be seen
+        logger.warning("Weights not found: %s. An analysis needs them; to get them: %s", path, how)
     yield
 
 

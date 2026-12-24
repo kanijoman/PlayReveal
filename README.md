@@ -13,12 +13,13 @@ Requisitos: Python 3.11, Node 20+, GPU NVIDIA recomendada.
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130 -c constraints.txt
 .venv\Scripts\python.exe -m pip install -e ".[dev]" -c constraints.txt
+.venv\Scripts\python.exe scripts/fetch_rfdetr_weights.py                            # pesos del detector
 cd frontend; npm ci; cd ..
 
 .venv\Scripts\python.exe -m uvicorn playreveal.api.main:app --reload --port 8000   # API
 cd frontend; npm run dev                                                           # web en http://localhost:5173
 ```
-Más detalle (pesos de modelos, variables de entorno): [docs/OPERATIONS.md](docs/OPERATIONS.md).
+Los pesos del modelo que encuentra la pista se entrenan aparte; sin ellos el análisis no da posiciones. Más detalle (pesos de modelos, variables de entorno): [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Documentación
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura y API.

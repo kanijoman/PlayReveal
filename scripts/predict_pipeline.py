@@ -1,6 +1,6 @@
 """Run the current Phase 1 pipeline on every bench clip and save bench predictions.
 
-    python scripts/predict_pipeline.py --out data/bench/predictions/linea-base [--model yolov8n.pt]
+    python scripts/predict_pipeline.py --out data/bench/predictions/linea-base [--rfdetr-size nano | --model yolov8n.pt]
 
 Each clip is processed at its own fps (no resampling, so every annotated frame has
 a prediction). Then: scripts/evaluate.py --predictions <out> --label ...
@@ -26,6 +26,7 @@ from playreveal.pipeline.phase1 import Phase1Pipeline  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 from console_output import make_output_safe  # noqa: E402
+from detector_options import add_detector_options, detector_settings, parse_with_detector  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,13 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--bench-dir", type=Path, default=cfg.bench_dir)
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--model", type=Path, default=cfg.model_path)
-    parser.add_argument("--device", default=cfg.device)
-    parser.add_argument("--backend", choices=["yolo", "rfdetr"], default=cfg.detector_backend,
-                        help="detector family (rfdetr: Apache 2.0, size with --rfdetr-size)")
-    parser.add_argument("--rfdetr-size", choices=["nano", "small", "base", "medium", "large"],
-                        default=cfg.rfdetr_size)
-    parser.add_argument("--rfdetr-weights-dir", type=Path, default=cfg.rfdetr_weights_dir)
+    add_detector_options(parser, cfg)
     parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every clip of the manifest)")
     return parser
 
@@ -56,12 +51,7 @@ def _vram_tracking(device: str) -> bool:
 
 def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     """Process one clip; return an error message or None on success."""
-    cfg: Phase1Config = get_config().model_copy(update={
-        "roboflow_model_id": None,  # the hosted model of the environment would run instead of the detector asked for
-        "target_fps": clip.fps, "model_path": args.model, "device": args.device,
-        "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size,
-        "rfdetr_weights_dir": args.rfdetr_weights_dir,
-    })
+    cfg: Phase1Config = get_config().model_copy(update={"target_fps": clip.fps, **detector_settings(args)})
     track_vram = _vram_tracking(args.device)
     start = time.perf_counter()
     with tqdm(total=100.0, desc=clip.id, unit="%", mininterval=5,
@@ -89,7 +79,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     make_output_safe()
-    args = _parser().parse_args(argv)
+    args = parse_with_detector(_parser(), get_config(), argv)
     failures = 0
     for clip in load_manifest(args.manifest).clips:
         if args.clips and clip.id not in args.clips:

@@ -1,68 +1,47 @@
-"""Smoke tests — require a real sample video file.
+"""Smoke test (#158): the analysis that a plain install does, with its real models, on a clip of the bench.
 
-These tests are skipped automatically if the sample video is absent.
-To provide a video:
-  tests/fixtures/videos/sample_fixed_cam.mp4
-
-Run with:
-  pytest -m smoke
+Needs the weights of the default detector and of the court lines (docs/OPERATIONS.md) and the bench clip
+domusa-caceres-1 (data/bench, outside git).
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
 
+import numpy as np
 import pytest
 
-_SAMPLE_VIDEO = Path(__file__).parent.parent / "fixtures" / "videos" / "sample_fixed_cam.mp4"
+from playreveal.config import Phase1Config
+from playreveal.metrics.quality import CalibrationSource
+from playreveal.pipeline.phase1 import Phase1Pipeline, Phase1Result
+from playreveal.pipeline.weights import missing_weights
+
+_CFG = Phase1Config(target_fps=5.0)  # 21 s of video: a hundred frames
+_VIDEO = _CFG.bench_dir / "clips" / "domusa-caceres-1.mp4"
+_MISSING = [path.name for path in missing_weights(_CFG)]
 
 pytestmark = [
     pytest.mark.smoke,
-    pytest.mark.skipif(
-        not _SAMPLE_VIDEO.exists(),
-        reason=f"Sample video not found at {_SAMPLE_VIDEO}",
-    ),
+    pytest.mark.skipif(bool(_MISSING), reason=f"weights not found: {', '.join(_MISSING)}"),
+    pytest.mark.skipif(not _VIDEO.is_file(), reason=f"bench clip not found: {_VIDEO}"),
 ]
 
 
-def test_pipeline_smoke_real_video(sample_config) -> None:
-    """Full pipeline run on a real video. Validates basic output structure."""
-    from playreveal.pipeline.phase1 import Phase1Pipeline
+@pytest.fixture(scope="module")
+def result(tmp_path_factory: pytest.TempPathFactory) -> Phase1Result:
+    cfg = _CFG.model_copy(update={"output_dir": tmp_path_factory.mktemp("analysis")})
+    return Phase1Pipeline(cfg).run(_VIDEO)
 
-    pipeline = Phase1Pipeline(config=sample_config)
-    result = pipeline.run(_SAMPLE_VIDEO)
 
-    assert result.success is True, f"Pipeline failed: {result.errors}"
-    assert result.quality_report is not None
-    assert result.timeline_path is not None
-    assert result.timeline_path.exists()
-
+def test_the_court_is_found_and_most_of_those_who_play_are_on_it(result: Phase1Result) -> None:
+    assert result.success and result.errors == [] and result.timeline_path is not None
     report = result.quality_report
-    # A real game video should have detections in at least 30% of frames
-    assert report.avg_detections_per_frame >= 0.0  # bare minimum: no crash
-    # TRACK-01: when the ball is detected in ≥2 frames, interpolation must bring
-    # ball_visibility_ratio to ≥ 50%.  If the model finds no ball at all we skip
-    # (interpolation has no anchor points to work from).
-    if report.ball_visibility_ratio > 0.0:
-        assert report.ball_visibility_ratio >= 0.50, (
-            f"ball_visibility_ratio={report.ball_visibility_ratio:.2%} — "
-            "interpolation should lift this above 50% when ball detections exist"
-        )
-    # TRACK-02: tuned thresholds must keep ID switches below baseline (191)
-    assert report.track_id_switch_count < 115, (
-        f"track_id_switch_count={report.track_id_switch_count} — "
-        "tuned ByteTrack thresholds should reduce switches by ≥40% vs baseline 191"
-    )
+    assert report is not None and report.calibration_source is CalibrationSource.AUTOMATIC
+    assert (report.court_frames_ratio or 0.0) > 0.95
 
-
-def test_video_reader_smoke_real_video() -> None:
-    """VideoReader must yield frames from the real sample video."""
-    from playreveal.ingestion.video_reader import VideoReader
-
-    reader = VideoReader(path=_SAMPLE_VIDEO, target_fps=5.0)
-    frames = list(reader.frames())
-
-    # At least a few frames must be yielded
-    assert len(frames) >= 5
-    assert frames[0].bgr is not None
-    assert frames[0].bgr.ndim == 3
+    people: dict[int, int] = {}
+    for record in json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]:
+        if record["detection_class"] == "PLAYER" and record["is_in_court"]:
+            people[record["frame_idx"]] = people.get(record["frame_idx"], 0) + 1
+    # Ten players and two referees, that the detector takes for players; so few frames a second lose the tracker some.
+    assert 7 <= np.median(list(people.values())) <= 14

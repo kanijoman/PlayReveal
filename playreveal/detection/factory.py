@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from playreveal.config import Phase1Config
 from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
-from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
+from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector, fetch_command, rfdetr_weights
 
 AnyDetector = PlayerDetector | RoboflowPlayerDetector | RfDetrPlayerDetector
 
@@ -36,3 +37,12 @@ def build_detector(cfg: Phase1Config, *, with_ball: bool = True) -> AnyDetector:
         ball_model_path=cfg.ball_model_path if with_ball else None,
         imgsz=cfg.detector_imgsz,
     )
+
+
+def detector_weights(cfg: Phase1Config) -> dict[Path, str]:
+    """The files that `build_detector` would load and how to get each; the hosted detector has none here."""
+    if cfg.roboflow_model_id:
+        return {}
+    if cfg.detector_backend == "rfdetr":
+        return {rfdetr_weights(cfg.rfdetr_size, cfg.rfdetr_weights_dir): fetch_command(cfg.rfdetr_size)}
+    return {path: "docs/OPERATIONS.md, YOLO" for path in (cfg.model_path, cfg.ball_model_path) if path is not None}

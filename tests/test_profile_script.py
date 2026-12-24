@@ -71,6 +71,26 @@ def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, m
     assert (chosen[0].roboflow_model_id, chosen[0].detector_backend, chosen[0].rfdetr_size) == (None, "rfdetr", "nano")
 
 
+@pytest.mark.parametrize(("options", "chosen"), [
+    ([], ("rfdetr", "models/basketball.pt")),
+    (["--model", "mine.pt"], ("yolo", "mine.pt")),  # its weights only fit YOLO: naming them is choosing it
+    (["--backend", "yolo"], ("yolo", "models/basketball.pt")),
+])
+def test_the_detector_is_that_of_the_product_unless_yolo_is_asked_for(
+    options: list[str], chosen: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#158."""
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config())
+    script, used = _load("profile_pipeline"), []
+
+    def measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
+        used.append(script._config(clips[0], args))
+        return _fake_measure([])(clips, args)
+
+    script.main(["--manifest", str(_manifest(tmp_path)), "--out", str(tmp_path / "perfilado.md"), *options], measure=measure)
+    assert (used[0].detector_backend, used[0].model_path.as_posix()) == chosen
+
+
 def test_an_unknown_clip_is_rejected_before_measuring(tmp_path: Path) -> None:
     script, seen = _load("profile_pipeline"), []
     with pytest.raises((KeyError, ValueError)):

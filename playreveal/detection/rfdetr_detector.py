@@ -1,10 +1,9 @@
-"""RF-DETR (Apache 2.0) person/ball detector, the permissive alternative to YOLOv8 (AGPL).
+"""RF-DETR (Apache 2.0) person/ball detector, the default one (#158).
 
 Same contract as ``PlayerDetector``: ``load()`` eagerly (unusable weights stop the run with
 ``ModelLoadError``), ``detect()`` never raises (a failed frame is an empty batch, counted in
 ``failures``). The pretrained COCO checkpoints detect ``person`` (1) and ``sports ball`` (37); a
-fine-tuned model (#21) will bring its own classes. ``rfdetr`` is an optional dependency, imported
-lazily.
+fine-tuned model (#21) will bring its own classes. ``rfdetr`` is imported lazily.
 """
 
 from __future__ import annotations
@@ -33,6 +32,16 @@ RFDETR_WEIGHTS: dict[str, str] = {
 _COCO_CLASSES: dict[int, DetectionClass] = {1: DetectionClass.PLAYER, 37: DetectionClass.BALL}
 
 
+def rfdetr_weights(size: RfDetrSize, weights_dir: Path) -> Path:
+    """The checkpoint of a size. Absolute: RF-DETR reads a bare file name as its own cache, where it would download."""
+    return Path(weights_dir).expanduser().resolve() / RFDETR_WEIGHTS[size]
+
+
+def fetch_command(size: RfDetrSize) -> str:
+    """The order that downloads it, on purpose."""
+    return f"python scripts/fetch_rfdetr_weights.py --size {size}"
+
+
 class RfDetrPlayerDetector:
     """RF-DETR of a given size on the original frame (the model resizes internally)."""
 
@@ -40,8 +49,7 @@ class RfDetrPlayerDetector:
         self, size: RfDetrSize, weights_dir: Path, confidence_threshold: float = 0.45, device: str = "cpu"
     ) -> None:
         self.size = size
-        # Absolute: RF-DETR reads a bare file name as its own cache, where it would download.
-        self._weights = Path(weights_dir).expanduser().resolve() / RFDETR_WEIGHTS[size]
+        self._weights = rfdetr_weights(size, weights_dir)
         self._confidence_threshold = confidence_threshold
         self._device = device
         self._model: object | None = None
@@ -52,7 +60,7 @@ class RfDetrPlayerDetector:
         if self._model is not None:
             return
         try:
-            require_local_weights(self._weights, how="python scripts/fetch_rfdetr_weights.py --size " + self.size)
+            require_local_weights(self._weights, how=fetch_command(self.size))
             import rfdetr
 
             self._model = getattr(rfdetr, f"RFDETR{self.size.capitalize()}")(

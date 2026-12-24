@@ -1,10 +1,13 @@
 .PHONY: install install-frontend test test-unit test-functional test-smoke \
         lint lint-frontend type-check complexity quality dev-backend dev-frontend \
-        download-test-data
+        weights
 
 install:
 	pip install -e ".[dev]"
 	pre-commit install
+
+weights:
+	python scripts/fetch_rfdetr_weights.py
 
 install-frontend:
 	cd frontend && npm install
@@ -41,8 +44,3 @@ complexity:
 	radon cc playreveal -n C -s
 
 quality: lint type-check complexity test
-
-download-test-data:
-	@echo "Place a 3-5 second fixed-camera basketball clip at:"
-	@echo "  tests/fixtures/videos/sample_fixed_cam.mp4"
-	@echo "This file is excluded from git (see .gitignore)."

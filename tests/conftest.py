@@ -186,6 +186,7 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
     """Phase1Config pointing to tmp_path so tests don't write to real dirs."""
     _ball_model = Path("models/basketball_ball.pt")
     cfg = Phase1Config(
+        detector_backend="yolo",  # the one these tests fake (yolo_mock); the default is RF-DETR
         model_path=weights_file,
         ball_model_path=_ball_model if _ball_model.exists() else None,
         output_dir=tmp_path,

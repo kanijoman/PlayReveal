@@ -20,7 +20,7 @@ from playreveal.offline import require_local_weights
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], np.float32) * 255
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], np.float32) * 255
 PAD_GREY = 114
-_HOW = "docs/OPERATIONS.md, court models"
+HOW_TO_GET_THEM = "docs/OPERATIONS.md, court line model"
 
 LineNetwork = Callable[[np.ndarray], np.ndarray]  # (3, H, W) normalised RGB -> (H, W) most likely class, uint8
 
@@ -52,7 +52,7 @@ class CourtLineModel:
         self._network: LineNetwork | None = None
 
     def _load(self) -> LineNetwork:
-        require_local_weights(self._weights, how=_HOW)
+        require_local_weights(self._weights, how=HOW_TO_GET_THEM)
         import torch  # noqa: PLC0415 (lazy, heavy)
 
         net = build_line_network(self._cfg.line_encoder)
