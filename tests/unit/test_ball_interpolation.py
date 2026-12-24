@@ -46,6 +46,15 @@ class TestInterpolatedBalls:
         assert not balls[0].interpolated and not balls[40].interpolated
         assert all(r.interpolated for f, r in balls.items() if 0 < f < 40)
 
+    def test_a_guess_carries_the_instant_of_its_frame_regression(self) -> None:
+        """Symptom: its instant was frame / fps, so in a broadcast whose first frame lasts 0.4 s the guess came
+        before the ball it follows (#197)."""
+        late = [_ball(f, 110 + f, 110, (3.0 + f / 10, 3.0)) for f in (10, 14)]
+        late = [r.model_copy(update={"timestamp_ms": 389.0 + 40.0 * r.frame_idx}) for r in late]
+        balls = _balls(interpolate_ball_positions(_player(range(20)) + late, fps=25.0))
+        instants = [r.timestamp_ms for r in sorted(balls, key=lambda r: r.frame_idx)]
+        assert instants == pytest.approx([389.0 + 40.0 * f for f in range(10, 15)])
+
     def test_interpolation_does_not_run_without_a_calibration_regression(self) -> None:
         """Without homography every court_pos was (0, 0): the speed check always passed and any gap was filled."""
         records = [r.model_copy(update={"court_pos": None}) for r in (

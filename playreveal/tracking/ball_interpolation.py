@@ -39,16 +39,16 @@ def interpolate_ball_positions(
             continue
         speed = math.hypot(end.x_m - start.x_m, end.y_m - start.y_m) * fps / gap
         if speed <= max_velocity_m_per_s:
-            synthetic += [_between(anchor, nxt, (start, end), frame, fps, speed)
+            synthetic += [_between(anchor, nxt, (start, end), frame, speed)
                           for frame in range(anchor.frame_idx + 1, nxt.frame_idx) if frame in free]
     return records + synthetic
 
 
 def _between(
     anchor: EnrichedTrackRecord, nxt: EnrichedTrackRecord, roll: tuple[CourtPoint, CourtPoint],
-    frame_idx: int, fps: float, speed: float,
+    frame_idx: int, speed: float,
 ) -> EnrichedTrackRecord:
-    """The ball at *frame_idx*, linearly between two detections: its box and, from one end of *roll* to the other, its place."""
+    """The ball at *frame_idx*, linearly between two detections: its box, its instant and its place, along the *roll*."""
     t = (frame_idx - anchor.frame_idx) / (nxt.frame_idx - anchor.frame_idx)
 
     def middle(first: Sequence[float], second: Sequence[float]) -> list[float]:
@@ -59,7 +59,7 @@ def _between(
     return EnrichedTrackRecord(
         track_id=anchor.track_id,
         frame_idx=frame_idx,
-        timestamp_ms=frame_idx * (1000.0 / fps),
+        timestamp_ms=middle([anchor.timestamp_ms], [nxt.timestamp_ms])[0],
         bbox=BoundingBox(x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max),
         court_pos=CourtPoint(x_m=x_m, y_m=y_m),
         confidence=_GUESS_CONFIDENCE,
