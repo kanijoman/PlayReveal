@@ -29,6 +29,15 @@ class KeyframeMap:
     members: list[int]  # their numbers, the root first
     views: CameraViews  # one per member, in the axes of the root's camera; the position is still unknown
 
+    def rows(self) -> dict[int, int]:
+        """Which of the views is that of each member."""
+        return {keyframe: i for i, keyframe in enumerate(self.members)}
+
+    def own(self, motions: Motions) -> Motions:
+        """The links between its members, by the numbers of their views."""
+        row = self.rows()
+        return {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}
+
 
 @dataclass(frozen=True)
 class _Tree:

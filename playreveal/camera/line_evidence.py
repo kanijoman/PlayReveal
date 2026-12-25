@@ -13,16 +13,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from playreveal.camera.adjust import Equations, least_squares
-from playreveal.camera.model import (
-    PIXEL_MIDDLE,
-    SHARED_UNKNOWNS,
-    VIEW_UNKNOWNS,
-    CameraViews,
-    bend_jacobian,
-    project,
-    unbend,
-)
+from playreveal.camera.adjust import Equations, least_squares, unknowns_of
+from playreveal.camera.model import PIXEL_MIDDLE, CameraViews, by_unknowns, project
 from playreveal.config import CameraConfig
 from playreveal.court.court_lines import LINE_CLASSES, line_template
 
@@ -125,26 +117,6 @@ class LineEvidence:
 
     def equations(self, views: CameraViews) -> Equations:
         distance, weight, slope, pixels = self._look(views)
-        count = len(views)
-        own = np.arange(count)[:, None] * VIEW_UNKNOWNS + np.arange(VIEW_UNKNOWNS)
-        shared = np.tile(count * VIEW_UNKNOWNS + np.arange(SHARED_UNKNOWNS), (count, 1))
-        return least_squares(np.concatenate([own, shared], axis=1), _jacobian(views, pixels, slope), distance,
+        jacobian = by_unknowns(views, template_points()[0], pixels, slope)
+        return least_squares(unknowns_of(np.arange(len(views)), len(views)), jacobian, distance,
                              weight / (self.cfg.line_scale_px**2 + distance**2))
-
-
-def _jacobian(views: CameraViews, pixels: np.ndarray, slope: np.ndarray) -> np.ndarray:
-    """Derivative (n x p x 8) of the distances: turn and zoom of each view, position and lens."""
-    points, _ = template_points()
-    width = views.size[0]
-    rays = np.einsum("nij,pj->npi", views.rotations, points - views.position)
-    straight = unbend(pixels - np.array(views.size) / 2, views.lens, width)
-    by_straight = np.einsum("npi,npij->npj", slope, bend_jacobian(straight, views.lens, width))
-    depth = np.where(np.abs(rays[..., 2]) < 1e-3, 1e-3, rays[..., 2])[..., None]
-    along = (by_straight * straight).sum(axis=-1, keepdims=True)
-    by_ray = np.concatenate([by_straight * views.focals[:, None, None], -along], axis=-1) / depth
-    radius = (straight**2).sum(axis=-1, keepdims=True) / width**2
-    return np.concatenate([
-        np.cross(rays, by_ray), along,
-        -np.einsum("npi,nij->npj", by_ray, views.rotations),
-        (slope * straight).sum(axis=-1, keepdims=True) * radius,
-    ], axis=-1)

@@ -1,186 +1,195 @@
-"""Train the court line model (#174): U-Net ResNet34 over the 7 line classes + background.
+"""Train the court line model (#188) on samples made on the fly (scripts/court_samples.py) from pictures of courts.
 
-    python scripts/train_court_lines.py data/court_dataset [--epochs 25] [--install]
+    python scripts/train_court_lines.py data/court-lines/deepsport data/court-lines/bench --hold-out claret-tgn oses-castellon
+    python scripts/train_court_lines.py data/court-lines/deepsport data/court-lines/bench --init models/court_lines.pt --install
 
-Data from deepsport_court_dataset.py: ``train/<arena>/{images,masks}``, validated (mean IoU of the line
-classes) on the first held-out arena. Cross-entropy (background weighted down) plus Dice, because the
-lines are a few pixels of each picture; random scale, crop, horizontal flip (the classes have no side)
-and colour jitter (floors and lights differ from arena to arena). Lab run (#170): 25 epochs, 55 min on
-an RTX 5070 Laptop, mean IoU 0.69 on Nantes. ``--install`` copies the weights to
-CourtModelsConfig.line_weights.
+The folders come from scripts/court_pictures.py; each counts alike, and each hall within it. The halls held out take
+no part, and are what says how good the model is: every so many steps, the share of their lines that it sees and the
+share of what it sees that is right. Hold out some halls at a time to compare ways of training, and none for the
+weights that the product uses. About an hour for 6,000 steps on an RTX 5070 Laptop (8 GB). ``--install`` copies the
+weights to CourtModelsConfig.line_weights.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
-import time
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
+
+from console_output import make_output_safe  # noqa: E402
+from court_lines_measure import measure_halls  # noqa: E402
+from court_samples import IGNORE, Maker  # noqa: E402
+from court_shots import Shot, load_people, load_shots  # noqa: E402
 
 from playreveal.config import CourtModelsConfig  # noqa: E402
 from playreveal.court.court_lines import LINE_CLASSES  # noqa: E402
-from playreveal.court.court_models import PAD_GREY, build_line_network, line_input  # noqa: E402
+from playreveal.court.court_models import CourtLineModel, build_line_network, line_input  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
-from console_output import make_output_safe  # noqa: E402
-
-CROP = (512, 960)  # rows, columns: multiples of 32
-SCALE_RANGE = (0.6, 1.4)
-BACKGROUND_WEIGHT = 0.2
-N_CLASSES = len(LINE_CLASSES)
+_CLASSES = len(LINE_CLASSES)
+_BACKGROUND_WEIGHT = 0.2  # of the pixels without line, which are nearly all
+_WARM_UP = 0.08  # of the steps, until the learning rate is at its highest
+_LARGEST_STEP = 1.0  # norm of the gradient
+_LOSS_OVER = 100  # steps
 
 
-def pairs_of(folders: list[Path]) -> list[tuple[Path, Path]]:
-    """(picture, mask) pairs of the given arena folders; pictures without mask are skipped."""
-    pairs = []
-    for folder in folders:
-        for image in sorted((folder / "images").glob("*.jpg")):
-            mask = folder / "masks" / f"{image.stem}.png"
-            if mask.is_file():
-                pairs.append((image, mask))
-    return pairs
+class Samples:
+    """The samples of a training: number i is always the same one. At module level so that the DataLoader
+    workers can receive it by pickling (Windows starts them with spawn)."""
 
-
-def augment(image: np.ndarray, mask: np.ndarray, rng: np.random.Generator,
-            crop: tuple[int, int] = CROP) -> tuple[np.ndarray, np.ndarray]:
-    """Random scale and crop (padded if small), horizontal flip, hue/saturation/brightness jitter and blur."""
-    import cv2  # noqa: PLC0415 (lazy)
-
-    s = rng.uniform(*SCALE_RANGE)
-    image = cv2.resize(image, None, fx=s, fy=s, interpolation=cv2.INTER_LINEAR)
-    mask = cv2.resize(mask, None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST)
-    pad_h, pad_w = max(0, crop[0] - mask.shape[0]), max(0, crop[1] - mask.shape[1])
-    image = cv2.copyMakeBorder(image, 0, pad_h, 0, pad_w, cv2.BORDER_CONSTANT, value=(PAD_GREY,) * 3)
-    mask = cv2.copyMakeBorder(mask, 0, pad_h, 0, pad_w, cv2.BORDER_CONSTANT, value=0)
-    y = int(rng.integers(0, mask.shape[0] - crop[0] + 1))
-    x = int(rng.integers(0, mask.shape[1] - crop[1] + 1))
-    image, mask = image[y:y + crop[0], x:x + crop[1]], mask[y:y + crop[0], x:x + crop[1]]
-    if rng.random() < 0.5:
-        image, mask = image[:, ::-1], mask[:, ::-1]
-    hsv = cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_BGR2HSV).astype(np.float32)
-    hsv[..., 0] = (hsv[..., 0] + rng.uniform(-18, 18)) % 180
-    hsv[..., 1] *= rng.uniform(0.6, 1.4)
-    hsv[..., 2] = hsv[..., 2] * rng.uniform(0.6, 1.4) + rng.uniform(-25, 25)
-    image = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
-    if rng.random() < 0.3:
-        image = cv2.GaussianBlur(image, (0, 0), rng.uniform(0.5, 1.5))
-    return image, np.ascontiguousarray(mask)
-
-
-class LineSet:
-    """Picture and class-mask pairs as tensors, augmented for training. At module level so that the
-    DataLoader workers can receive it by pickling (Windows starts them with spawn)."""
-
-    def __init__(self, pairs: list[tuple[Path, Path]], train: bool, seed: int) -> None:
-        self.pairs, self.train, self.seed = pairs, train, seed
+    def __init__(self, folders: Sequence[Path], held_out: Collection[str], seed: int, count: int) -> None:
+        self.seed, self.count = seed, count
+        self.sources = [halls for folder in folders if (halls := _halls(folder, held_out))]
+        shots = tuple(shot for halls in self.sources for hall in halls for shot in hall)
+        self.maker = Maker(shots, tuple(person for folder in folders for person in load_people(folder)))
 
     def __len__(self) -> int:
-        return len(self.pairs)
+        return self.count
 
     def __getitem__(self, i: int) -> tuple[Any, Any]:
-        import cv2  # noqa: PLC0415 (lazy)
         import torch  # noqa: PLC0415 (lazy, heavy)
 
-        image, mask = cv2.imread(str(self.pairs[i][0])), cv2.imread(str(self.pairs[i][1]), 0)
-        if self.train:
-            image, mask = augment(image, mask, np.random.default_rng([self.seed, i, int(time.time_ns() % 1_000_000)]))
-        else:
-            h, w = mask.shape
-            mask = cv2.copyMakeBorder(mask, 0, (-h) % 32, 0, (-w) % 32, cv2.BORDER_CONSTANT, value=0)
-        return torch.from_numpy(line_input(image)), torch.from_numpy(mask.astype(np.int64))
+        rng, choice = np.random.default_rng([self.seed, i]), self.sources
+        for _ in range(3):  # a source, a hall of it and a shot of that hall
+            choice = choice[rng.integers(len(choice))]  # type: ignore[assignment]
+        image, labels = self.maker.make(choice, rng)  # type: ignore[arg-type]
+        return torch.from_numpy(line_input(image)), torch.from_numpy(labels.astype(np.int64))
 
 
-def _mean_iou(model: Any, loader: Any, device: str) -> np.ndarray:
+def _halls(folder: Path, held_out: Collection[str]) -> list[list[Shot]]:
+    halls: dict[str, list[Shot]] = {}
+    for shot in load_shots(folder):
+        if shot.hall not in held_out:
+            halls.setdefault(shot.hall, []).append(shot)
+    return list(halls.values())
+
+
+def _one_thread(_worker: int) -> None:
+    import cv2  # noqa: PLC0415 (lazy)
+
+    cv2.setNumThreads(1)  # each keeps to its core
+
+
+def _batches(samples: Samples, args: argparse.Namespace) -> Iterator[tuple[Any, Any]]:
     import torch  # noqa: PLC0415 (lazy, heavy)
 
-    inter, union = np.zeros(N_CLASSES), np.zeros(N_CLASSES)
-    model.eval()
-    with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=device == "cuda"):
-        for x, y in loader:
-            pred = model(x.to(device)).argmax(1).cpu()
-            for c in range(1, N_CLASSES):
-                inter[c] += ((pred == c) & (y == c)).sum().item()
-                union[c] += ((pred == c) | (y == c)).sum().item()
-    model.train()
-    iou: np.ndarray = inter[1:] / np.maximum(union[1:], 1)
-    return iou
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        os.environ.setdefault(name, "1")  # of the workers
+    return iter(torch.utils.data.DataLoader(samples, batch_size=args.batch, num_workers=args.workers, pin_memory=args.device != "cpu",
+                                            worker_init_fn=_one_thread if args.workers else None))
 
 
-def _train(args: argparse.Namespace, train_pairs: list[tuple[Path, Path]], val_pairs: list[tuple[Path, Path]]) -> Path:
+def _loss() -> Any:
+    """Cross-entropy, that hardly minds the floor, plus Dice: the lines are a few pixels of each picture."""
     import segmentation_models_pytorch as smp  # noqa: PLC0415 (lazy, heavy)
     import torch  # noqa: PLC0415 (lazy, heavy)
-    from tqdm import tqdm  # noqa: PLC0415 (lazy)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = build_line_network(CourtModelsConfig().line_encoder, pretrained=True).to(device)
-    train_loader = torch.utils.data.DataLoader(LineSet(train_pairs, True, args.seed), batch_size=args.batch,
-                                               shuffle=True, num_workers=args.workers, drop_last=True)
-    val_loader = torch.utils.data.DataLoader(LineSet(val_pairs, False, args.seed), batch_size=1)
-    optimiser = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=args.lr, total_steps=args.epochs * len(train_loader),
-                                                   pct_start=0.1)
-    weights = torch.tensor([BACKGROUND_WEIGHT] + [1.0] * (N_CLASSES - 1), device=device)
-    ce, dice = torch.nn.CrossEntropyLoss(weight=weights), smp.losses.DiceLoss("multiclass", classes=list(range(1, N_CLASSES)))
-    scaler, start, out = torch.amp.GradScaler(enabled=device == "cuda"), time.time(), args.runs / args.name
-    out.mkdir(parents=True, exist_ok=True)
-    for epoch in range(args.epochs):
-        losses = []
-        for x, y in tqdm(train_loader, desc=f"epoch {epoch + 1}/{args.epochs}", mininterval=30):
-            with torch.autocast("cuda", dtype=torch.float16, enabled=device == "cuda"):
-                logits = model(x.to(device))
-                loss = ce(logits, y.to(device)) + dice(logits, y.to(device))
-            optimiser.zero_grad(set_to_none=True)
-            scaler.scale(loss).backward()
-            scaler.step(optimiser)
-            scaler.update()
-            schedule.step()
-            losses.append(loss.item())
-        iou, elapsed = _mean_iou(model, val_loader, device), time.time() - start
-        print(f"epoch {epoch + 1}/{args.epochs} loss {np.mean(losses):.3f} val mIoU {iou.mean():.3f} "
-              f"per class {np.round(iou, 2).tolist()} elapsed {elapsed / 60:.1f} min "
-              f"eta {elapsed / (epoch + 1) * (args.epochs - epoch - 1) / 60:.1f} min", flush=True)
-        torch.save(model.state_dict(), out / "last.pt")
-    return out / "last.pt"
+    weight = torch.tensor([_BACKGROUND_WEIGHT] + [1.0] * (_CLASSES - 1))
+    dice = smp.losses.DiceLoss("multiclass", classes=list(range(1, _CLASSES)), ignore_index=IGNORE)
+
+    def loss(logits: Any, labels: Any) -> Any:
+        logits = logits.float()
+        return torch.nn.functional.cross_entropy(logits, labels, weight.to(logits.device), ignore_index=IGNORE) + dice(logits, labels)
+
+    return loss
+
+
+def _print_measure(net: Any, held_out: Sequence[Shot], device: str, step: int) -> None:
+    import torch  # noqa: PLC0415 (lazy, heavy)
+
+    def look(x: np.ndarray) -> np.ndarray:
+        with torch.no_grad(), torch.autocast(device, enabled=device == "cuda"):
+            return np.asarray(net(torch.from_numpy(x)[None].to(device))[0].argmax(dim=0).to(torch.uint8).cpu())
+
+    net.eval()
+    halls = measure_halls(CourtLineModel(Path(), CourtModelsConfig(), device, loader=lambda: look), held_out)
+    net.train()
+    found, right = (np.mean([getattr(score, name) for score in halls.values()]) for name in ("found", "right"))
+    each = "  ".join(f"{hall} {score.found:.2f}/{score.right:.2f}" for hall, score in sorted(halls.items()))
+    tqdm.write(f"paso {step}: ve {found:.3f} de las líneas y acierta {right:.3f} de lo que ve | {each}")
+
+
+def _train(samples: Samples, held_out: Sequence[Shot], args: argparse.Namespace) -> Path:
+    import torch  # noqa: PLC0415 (lazy, heavy)
+
+    torch.manual_seed(args.seed)
+    torch.backends.cudnn.benchmark = True
+    net = build_line_network(CourtModelsConfig().line_encoder, pretrained=args.init is None)
+    if args.init is not None:
+        net.load_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
+    net = net.to(args.device).to(memory_format=torch.channels_last).train()
+    optimiser = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-4)
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, args.lr, total_steps=args.steps, pct_start=_WARM_UP)
+    loss_of, scaler, losses = _loss(), torch.amp.GradScaler(args.device, enabled=args.device == "cuda"), []
+    weights = args.runs / args.name / "last.pt"
+    weights.parent.mkdir(parents=True, exist_ok=True)
+    progress = tqdm(_batches(samples, args), total=args.steps, desc=args.name, unit="paso", mininterval=10)
+    for step, (x, y) in enumerate(progress, start=1):
+        with torch.autocast(args.device, enabled=args.device == "cuda"):
+            logits = net(x.to(args.device, non_blocking=True).to(memory_format=torch.channels_last))
+        loss = loss_of(logits, y.to(args.device, non_blocking=True))
+        optimiser.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimiser)
+        torch.nn.utils.clip_grad_norm_(net.parameters(), _LARGEST_STEP)
+        scaler.step(optimiser)
+        scaler.update()
+        schedule.step()
+        losses.append(loss.detach())
+        if step % _LOSS_OVER == 0:
+            progress.set_postfix(loss=f"{torch.stack(losses[-_LOSS_OVER:]).mean().item():.3f}")
+        if step % args.every == 0 or step == args.steps:
+            torch.save(net.state_dict(), weights)
+            if held_out:
+                _print_measure(net, held_out, args.device, step)
+    return Path(weights)
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("data", type=Path, help="output folder of deepsport_court_dataset.py")
-    parser.add_argument("--epochs", type=int, default=25)
+    parser.add_argument("folders", type=Path, nargs="+", help="output folders of court_pictures.py")
+    parser.add_argument("--hold-out", nargs="*", default=[], metavar="HALL", help="halls to measure with instead of learning from them")
+    parser.add_argument("--init", type=Path, help="weights to go on from (default: an encoder that knows ImageNet)")
+    parser.add_argument("--steps", type=int, default=6000)
     parser.add_argument("--batch", type=int, default=6)
     parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--workers", type=int, default=4, help="processes that make samples: each takes 1.5 GB of memory, and 3 keep up")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--every", type=int, default=1000, help="steps between one measure and the next")
+    parser.add_argument("--device", default="cuda")
     parser.add_argument("--runs", type=Path, default=Path("models/runs"))
     parser.add_argument("--name", default="court_lines")
     parser.add_argument("--install", action="store_true", help="copy the weights to the configured path")
     return parser
 
 
-def _arenas(split: Path) -> list[Path]:
-    return sorted(p for p in split.glob("*") if p.is_dir())  # none if the split has no folder
-
-
 def main(argv: list[str] | None = None) -> int:
     make_output_safe()
     args = _parser().parse_args(argv)
-    train_pairs = pairs_of(_arenas(args.data / "train"))
-    held_out = _arenas(args.data / "test")
-    if not train_pairs or not held_out:
-        print("ERROR: no training pictures or no held-out arena under", args.data)
+    every_shot = [shot for folder in args.folders for shot in load_shots(folder)]
+    halls = {shot.hall for shot in every_shot}
+    if unknown := set(args.hold_out) - halls:
+        print("ERROR: no hay ningún pabellón con ese nombre:", ", ".join(sorted(unknown)))
         return 1
-    print(f"{len(train_pairs)} training pictures, validation on {held_out[0].name}", flush=True)
-    weights = _train(args, train_pairs, pairs_of(held_out[:1]))
+    if not halls - set(args.hold_out):
+        print("ERROR: no queda ningún pabellón del que aprender en", ", ".join(map(str, args.folders)))
+        return 1
+    samples = Samples(args.folders, args.hold_out, args.seed, args.steps * args.batch)
+    print(f"{len(samples.maker.shots)} instantes de {len(halls - set(args.hold_out))} pabellones; fuera: {', '.join(args.hold_out) or 'ninguno'}", flush=True)
+    weights = _train(samples, [shot for shot in every_shot if shot.hall in args.hold_out], args)
     if args.install:
         shutil.copy(weights, CourtModelsConfig().line_weights)
-        print("installed", CourtModelsConfig().line_weights)
-    print("weights:", weights)
+        print("instalados en", CourtModelsConfig().line_weights)
+    print("pesos:", weights)
     return 0
 
 

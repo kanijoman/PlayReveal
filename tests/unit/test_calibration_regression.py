@@ -1322,7 +1322,7 @@ class TestColorExtractionSeekBased:
         from playreveal.config import Phase1Config
         from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
-        cfg = Phase1Config(color_sample_frames=150)
+        cfg = Phase1Config(color_sample_frames=150, detector_backend="yolo")  # the one faked below
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
@@ -1353,7 +1353,7 @@ class TestColorExtractionSeekBased:
             extract_colors_with_detection,
         )
 
-        cfg = Phase1Config(color_sample_frames=150)
+        cfg = Phase1Config(color_sample_frames=150, detector_backend="yolo")  # the one faked below
         total_frames = 160
         cap_mock = self._make_cap_mock(total_frames)
 
@@ -1383,7 +1383,7 @@ class TestColorExtractionSeekBased:
         from playreveal.config import Phase1Config
         from playreveal.pipeline.color_extraction import extract_colors_with_detection
 
-        cfg = Phase1Config(color_sample_frames=150)
+        cfg = Phase1Config(color_sample_frames=150, detector_backend="yolo")  # the one faked below
         cap_mock = self._make_cap_mock(160)
 
         with patch("cv2.VideoCapture", return_value=cap_mock):
@@ -1512,7 +1512,7 @@ class TestCancelExtraction:
             extract_colors_with_detection,
         )
 
-        cfg = Phase1Config(color_sample_frames=150)
+        cfg = Phase1Config(color_sample_frames=150, detector_backend="yolo")  # the one faked below
 
         cap_mock = MagicMock()
 

@@ -3,7 +3,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 
 ## Identidad
 Análisis de vídeo de baloncesto (fichero o URL) → estadísticas por jugador (también las que la oficial no da: distancia, velocidad, tiempo con balón), PBP automático y análisis táctico (sistemas ofensivos y defensivos). **Producto de la suite BasketLab en repo aparte**, integrado por contratos: entran plantilla, PBP y SHOTCHART de FEB/FBCYL desde BasketLab; sale un paquete de vídeo versionado.
-**Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · YOLOv8 + ByteTrack (supervision) hoy, en revisión · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
+**Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · RF-DETR + ByteTrack (supervision) · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
 **Estado (23/12/2026):** analiza una emisión de principio a fin (detección, tracking, pista encontrada sola una vez por partido, señales, informe de calidad), sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Mapa de documentación (leer cuando…)
@@ -46,8 +46,8 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 | `playreveal/api` | lo anterior + `tests/unit/test_calibration_regression.py tests/functional` |
 | `frontend/` | `cd frontend; npx vitest run <ruta>; npm run build` |
 | docs o `CLAUDE.md` | `.venv\Scripts\python.exe -m pytest --no-cov tests/test_docs_consistency.py` |
-| `scripts/` | `.venv\Scripts\python.exe -m pytest --no-cov tests/test_pre_pr.py tests/test_red_proof.py tests/test_bench_script.py tests/test_evaluate_script.py tests/test_predict_pipeline_script.py tests/test_annotation_scripts.py tests/test_court_training_scripts.py` |
-La suite completa sin smoke tarda ≈ 3 min (≈ 1 min en partes a la vez, docs/TESTING.md): ejecútala antes del PR (`pytest -q --no-cov`).
+| `scripts/` | `.venv\Scripts\python.exe -m pytest --no-cov tests/test_pre_pr.py tests/test_red_proof.py tests/test_bench_script.py tests/test_evaluate_script.py tests/test_predict_pipeline_script.py tests/test_annotation_scripts.py tests/test_court_floor_scripts.py tests/test_court_samples_scripts.py tests/test_court_pictures_scripts.py tests/test_court_training_scripts.py` |
+La suite completa sin smoke tarda 3-4 min (≈ 1 min en partes a la vez, docs/TESTING.md): ejecútala antes del PR (`pytest -q --no-cov`).
 
 ## Calidad (antes de escribir y cada ~100 líneas)
 | Comprobación | Umbral | Acción |
@@ -115,6 +115,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Repo aparte, producto de la suite BasketLab, integrado por contratos** (14/12/2026); fusión reevaluada cuando BasketLab consuma la salida.
 - **Emisión tipo FEB TV primero** (14/12/2026): calibración por frame, planos y repeticiones; cámara fija después.
 - **Una sola calibración por partido** (23/12/2026): la cámara gira y hace zoom, pero no se mueve; automática y solo con las líneas de la pista (#187).
+- **El modelo de líneas aprende de todos los pabellones y se juzga en los que no ha visto** (24/12/2026); uno nuevo solo se anota si su pista no se encuentra con encaje ≥ 0,7 (#188).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
 - **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
@@ -123,7 +124,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 ## Comandos
 ```powershell
 .venv\Scripts\python.exe -m pytest -q --no-cov                       # suite sin smoke (unit, functional, docs, scripts)
-.venv\Scripts\python.exe -m pytest -q -m smoke                       # smoke: vídeo real en tests/fixtures/videos/ y pesos
+.venv\Scripts\python.exe -m pytest -q -m smoke                       # smoke: modelos reales sobre un clip del banco (pesos y data/bench)
 .venv\Scripts\python.exe -m ruff check . ; .venv\Scripts\python.exe -m mypy playreveal/
 .venv\Scripts\python.exe -m uvicorn playreveal.api.main:app --reload --port 8000   # API :8000
 cd frontend; npm run dev                                            # Vite :5173

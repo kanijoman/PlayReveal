@@ -9,8 +9,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from playreveal.camera.model import CameraViews, project
-from playreveal.court.court_lines import draw_line_classes
+from playreveal.camera.model import CameraViews, image_to_court, project
+from playreveal.court.court_lines import Projector, line_polylines
 from playreveal.court.matching import FrameFeatures
 from playreveal.detection.models import BoundingBox
 
@@ -41,6 +41,18 @@ def box_at(view: CameraViews, x_m: float, y_m: float, frame_size: tuple[int, int
     feet, head = feet * frame_size / np.array(view.size), head * frame_size / np.array(view.size)
     half = 0.2 * (feet[1] - head[1])
     return BoundingBox(x_min=float(feet[0] - half), y_min=float(head[1]), x_max=float(feet[0] + half), y_max=float(feet[1]))
+
+
+def court_error_m(found: CameraViews, truth: CameraViews) -> float:
+    """Mean distance between where the court is in the pictures and where *found* puts it."""
+    court = np.stack(np.meshgrid(np.arange(0, 28.1), np.arange(0, 15.1)), -1).reshape(-1, 2)
+    pixels, in_front = project(truth, np.column_stack([court, np.zeros(len(court))]))
+    errors = []
+    for matrix, px, front in zip(image_to_court(found), pixels, in_front, strict=True):
+        seen = front & (px >= 0).all(axis=1) & (px <= SIZE).all(axis=1)
+        back = np.column_stack([px[seen], np.ones(seen.sum())]) @ matrix.T
+        errors.append(np.linalg.norm(back[:, :2] / back[:, 2:] - court[seen], axis=1))
+    return float(np.concatenate(errors).mean())
 
 
 def scenery(seed: int, count: int = 4000) -> tuple[np.ndarray, np.ndarray]:
@@ -114,5 +126,20 @@ def line_labels(
             pixels, front = project(views.take([view]), painted)
             return pixels[0] * zoom - 0.5, front[0]
 
-        labels.append(draw_line_classes(np.zeros((round(views.size[1] * zoom), width), np.uint8), to_pixels, thickness))
+        labels.append(_draw_line_classes(np.zeros((round(views.size[1] * zoom), width), np.uint8), to_pixels, thickness))
+    return labels
+
+
+def _draw_line_classes(labels: np.ndarray, project: Projector, thickness: int, step: float = 0.02) -> np.ndarray:
+    """Draw every marking into a class-id image (in place, returned). Lines behind the camera or
+    far outside the image are cut, so a wide-angle projection does not draw wrapped-around strokes."""
+    h, w = labels.shape[:2]
+    for cls, line in line_polylines(step):
+        px, front = project(line)
+        ok = front & (np.abs(px[:, 0] - w / 2) < 1.5 * w) & (np.abs(px[:, 1] - h / 2) < 1.5 * h)
+        runs = np.split(np.arange(len(line)), np.flatnonzero(np.diff(ok.astype(int))) + 1)
+        for run in runs:
+            if len(run) >= 2 and ok[run[0]]:
+                pts = np.round(px[run] * 8).astype(np.int32)  # 3 fractional bits
+                cv2.polylines(labels, [pts], False, int(cls), thickness, cv2.LINE_8, shift=3)
     return labels

@@ -123,13 +123,14 @@ class Phase1Config(BaseModel):
     model_config = {"frozen": True}
 
     # --- Model ---
-    model_path: Path = Path("models/basketball.pt")
     device: str = Field(default_factory=_auto_device)
     confidence_threshold: float = Field(0.45, ge=0.0, le=1.0)
-    # Long side the local detector works at (Ultralytics default 640); frames reach it unresized.
+    # Local detector family: RF-DETR (Apache 2.0; #16, #158) or YOLOv8 (Ultralytics, AGPL: to compare).
+    detector_backend: Literal["rfdetr", "yolo"] = "rfdetr"
+    # YOLO only: its weights and the long side it works at (Ultralytics default 640; frames reach it unresized).
+    model_path: Path = Path("models/basketball.pt")
     detector_imgsz: int = Field(640, gt=0)
-    # Local detector family: YOLOv8 (Ultralytics, AGPL: experiments) or RF-DETR (Apache 2.0, #16).
-    detector_backend: Literal["yolo", "rfdetr"] = "yolo"
+    # RF-DETR only. Base and Medium were no better on the bench than Small, and slower.
     rfdetr_size: Literal["nano", "small", "base", "medium", "large"] = "small"
     # Where the RF-DETR checkpoints live (RF-DETR's own cache); never downloaded during a run.
     rfdetr_weights_dir: Path = Path.home() / ".cache" / "roboflow" / "models"
@@ -139,7 +140,7 @@ class Phase1Config(BaseModel):
     # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.
     roboflow_model_id: str | None = None
 
-    # Secondary ball-detection model (optional).
+    # Secondary ball-detection model (optional; YOLO only: RF-DETR gives the ball of its own checkpoint until #21).
     # When set, PlayerDetector runs a second YOLO inference pass with this model
     # and merges BALL detections into the primary batch.
     # Set PLAYREVEAL_BALL_MODEL_PATH env var or pass directly via Phase1Config.
@@ -386,6 +387,8 @@ def get_config() -> Phase1Config:
                            ("rfdetr_size", "PLAYREVEAL_RFDETR_SIZE")):
             if value := os.getenv(env):
                 kwargs[field] = value
+        if "model_path" in kwargs:  # weights that only fit YOLO: the default detector would ignore them silently
+            kwargs.setdefault("detector_backend", "yolo")
         for field, env in (("drop_out_of_play", "PLAYREVEAL_DROP_OUT_OF_PLAY"),
                            ("auto_calibration", "PLAYREVEAL_AUTO_CALIBRATION")):
             if value := os.getenv(env):

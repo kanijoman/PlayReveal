@@ -14,9 +14,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from playreveal.camera.adjust import Equations, Evidence, adjust, free_unknowns
+from playreveal.camera.adjust import Evidence, UsualLens, adjust, free_unknowns
 from playreveal.camera.court_search import find_court
-from playreveal.camera.keyframe_map import Motions, map_keyframes, turned_through
+from playreveal.camera.keyframe_map import KeyframeMap, Motions, map_keyframes, turned_through
 from playreveal.camera.line_evidence import LineEvidence, LineMaps, line_maps, line_share
 from playreveal.camera.links import LinkEvidence, link_errors, pack_links
 from playreveal.camera.model import (
@@ -46,7 +46,7 @@ class MatchCamera:
     members: list[int]  # the keyframes it was found with, by their number
     features: list[FrameFeatures]  # theirs
     views: CameraViews  # theirs
-    score: float  # share of the court lines in view that are where the camera says
+    score: float  # share of the court lines in view (or of the marks) that are where the camera says
     hidden: np.ndarray | None  # the burnt-in graphics
     cfg: CameraConfig
     track: CourtTrackingConfig
@@ -101,12 +101,19 @@ def calibrate_match(
 
     Raises CourtNotFoundError like `calibrate_camera`, which says what the lines are.
     """
+    features, size, hidden = look_at(grays, track)
+    return calibrate_camera(features, labels, size, hidden, cfg, track)
+
+
+def look_at(
+    grays: Sequence[np.ndarray], track: CourtTrackingConfig
+) -> tuple[list[FrameFeatures], tuple[int, int], np.ndarray | None]:
+    """The features of the keyframes, the size of their pictures, and the graphics burnt into all of them."""
     if not grays:
         raise CourtNotFoundError("no hay fotogramas con los que calibrar")
     hidden, (height, width) = static_overlay_mask(grays, track), grays[0].shape
     with ThreadPoolExecutor(_THREADS) as pool:
-        features = list(pool.map(lambda grey: extract_features(grey, track, hidden), grays))
-    return calibrate_camera(features, labels, (width, height), hidden, cfg, track)
+        return list(pool.map(lambda grey: extract_features(grey, track, hidden), grays)), (width, height), hidden
 
 
 def calibrate_camera(
@@ -122,23 +129,33 @@ def calibrate_camera(
 
     Raises CourtNotFoundError when the keyframes do not show a court: better no court than a wrong one.
     """
-    motions = _links_between(features, track)
-    found = map_keyframes(motions, len(features), size, cfg)
-    if len(found.members) < MIN_KEYFRAMES:
-        raise CourtNotFoundError("los fotogramas clave no tienen nada en común")
+    found, motions = join_keyframes(features, size, cfg, track)
     members = found.members
     maps = line_maps([labels[i] for i in members], size, hidden)
     camera = find_court(found, maps, [labels[i] for i in members], cfg)
     if camera is None:
         raise CourtNotFoundError("no se ve ninguna línea de la pista")
-    row = {keyframe: i for i, keyframe in enumerate(members)}
-    camera = _adjusted(camera, {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}, maps, cfg)
+    camera = _adjusted(camera, found.own(motions), maps, cfg)
     score = line_share(maps, camera, cfg)
-    _check(camera, score, cfg)
+    if score < cfg.min_score:
+        raise CourtNotFoundError(f"solo el {score:.0%} de las líneas de la pista queda en su sitio")
+    check_place(camera, cfg)
     return MatchCamera(members, [features[i] for i in members], camera, score, hidden, cfg, track)
 
 
-def _links_between(features: Sequence[FrameFeatures], track: CourtTrackingConfig) -> dict[tuple[int, int], FrameMotion]:
+def join_keyframes(
+    features: Sequence[FrameFeatures], size: tuple[int, int], cfg: CameraConfig, track: CourtTrackingConfig
+) -> tuple[KeyframeMap, Motions]:
+    """The map of the keyframes and all the links between them. Raises CourtNotFoundError when nothing joins them."""
+    motions = links_between(features, track)
+    found = map_keyframes(motions, len(features), size, cfg)
+    if len(found.members) < MIN_KEYFRAMES:
+        raise CourtNotFoundError("los fotogramas clave no tienen nada en común")
+    return found, motions
+
+
+def links_between(features: Sequence[FrameFeatures], track: CourtTrackingConfig) -> dict[tuple[int, int], FrameMotion]:
+    """What every two of the keyframes have in common, if anything."""
     pairs = [(i, j) for i in range(len(features)) for j in range(i + 1, len(features))]
     with ThreadPoolExecutor(_THREADS) as pool:
         found = pool.map(lambda pair: match_frames(features[pair[0]], features[pair[1]], track), pairs)
@@ -149,29 +166,14 @@ def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: Camera
     """Every unknown at once: rotations and focals, the position and the lens, to the links and the lines."""
     links, free = pack_links(motions, camera.size, cfg), free_unknowns(len(camera), position=True, lens=True)
     for scale, cap in cfg.adjust_stages_px:
-        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), _UsualLens(cfg.usual_lens)]
+        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), UsualLens(cfg.usual_lens)]
         camera = adjust(camera, evidence, free, cfg)
     return camera
 
 
-@dataclass(frozen=True)
-class _UsualLens:
-    """A lens hardly bends the picture unless the rest of the evidence says so."""
-
-    spread: float
-
-    def cost(self, views: CameraViews) -> float:
-        return (views.lens / self.spread) ** 2
-
-    def equations(self, views: CameraViews) -> Equations:
-        last = VIEW_UNKNOWNS * len(views) + SHARED_UNKNOWNS - 1
-        return Equations(np.array([[last]]), np.full((1, 1, 1), self.spread**-2), np.array([[views.lens / self.spread**2]]))
-
-
-def _check(camera: CameraViews, score: float, cfg: CameraConfig) -> None:
+def check_place(camera: CameraViews, cfg: CameraConfig) -> None:
+    """Raises CourtNotFoundError when the camera would stand where there can be none."""
     low, high = np.array(cfg.camera_ranges_m).T
-    if score < cfg.min_score:
-        raise CourtNotFoundError(f"solo el {score:.0%} de las líneas de la pista queda en su sitio")
     if not ((camera.position >= low) & (camera.position <= high)).all():
         place = ", ".join(f"{v:.1f}" for v in camera.position)
         raise CourtNotFoundError(f"la cámara estaría en ({place}) m, donde no puede haber ninguna")

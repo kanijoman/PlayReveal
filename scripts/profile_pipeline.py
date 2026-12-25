@@ -43,6 +43,7 @@ from playreveal.evaluation.profiling import (  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 from console_output import make_output_safe  # noqa: E402
+from detector_options import add_detector_options, detector_settings, parse_with_detector  # noqa: E402
 
 Measure = Callable[[list[BenchClip], argparse.Namespace], ProfileRun]
 
@@ -76,10 +77,7 @@ def _targets() -> list[Target]:
 
 
 def _config(clip: BenchClip, args: argparse.Namespace) -> Phase1Config:
-    """Without the hosted model that the environment may set: it would run instead of the detector asked for."""
-    return get_config().model_copy(update={
-        "roboflow_model_id": None, "target_fps": clip.fps, "model_path": args.model, "device": args.device,
-        "detector_backend": args.backend, "rfdetr_size": args.rfdetr_size})
+    return get_config().model_copy(update={"target_fps": clip.fps, **detector_settings(args)})
 
 
 def _run_pipeline(clip: BenchClip, args: argparse.Namespace, tmp: Path) -> float:
@@ -149,10 +147,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bench-dir", type=Path, default=cfg.bench_dir)
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
-    parser.add_argument("--model", type=Path, default=cfg.model_path)
-    parser.add_argument("--device", default=cfg.device)
-    parser.add_argument("--backend", choices=["yolo", "rfdetr"], default=cfg.detector_backend)
-    parser.add_argument("--rfdetr-size", choices=["nano", "small", "base", "medium", "large"], default=cfg.rfdetr_size)
+    add_detector_options(parser, cfg)
     parser.add_argument("--clips", nargs="*", default=[], help="clip ids (default: every clip of the manifest)")
     parser.add_argument("--out", type=Path, default=None, help="report (default: docs/evaluaciones/AAAA-MM-DD_perfilado.md)")
     parser.add_argument("--sin-python", action="store_true", help="skip the cProfile pass")
@@ -161,7 +156,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, measure: Measure = _measure) -> int:
     make_output_safe()
-    args = _parser().parse_args(argv)
+    args = parse_with_detector(_parser(), get_config(), argv)
     manifest = load_manifest(args.manifest)
     clips = [manifest.get(c) for c in args.clips] or list(manifest.clips)
     if not clips:

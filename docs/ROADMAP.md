@@ -27,12 +27,12 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | Fichero | Líneas | Problema |
 |---|---|---|
 | `tests/unit/test_calibration_regression.py` | 2.279 | regresiones de toda la API en un fichero; partir por área |
-| `playreveal/config.py` | 401 | toda la configuración que no es de la pista; partir por área como `config_court.py` |
+| `playreveal/config.py` | 404 | toda la configuración que no es de la pista; partir por área como `config_court.py` |
 | `playreveal/detection/detector.py` | 336 | YOLO, Roboflow y el mapa de clases en un fichero (#115) |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
-- **Pistas que no se encuentran**: el análisis calibra solo, una vez por partido (#187, #20), pero en 3 de los 13 pabellones del banco no encuentra la pista y sale sin posiciones, con aviso: líneas poco visibles, como las de `claret-tgn-1` (#188), o un encaje que no llega al mínimo (#176). Se puede marcar a mano sobre un fotograma, pero esa calibración se aplica a todo el vídeo y solo vale si la cámara no se mueve; marcarla para una cámara que gira está pendiente (#195). Las que no miden 28 m se calibran con más error (#191).
+- **Pistas difíciles**: el análisis calibra solo, una vez por partido (#187, #20), y encuentra la pista en los 13 pabellones del banco, también con un modelo de líneas que no los ha visto (#188); falta medirlo en pabellones de fuera del banco. Si no la encuentra, sale sin posiciones, con aviso. Se puede marcar a mano sobre un fotograma, pero esa calibración se aplica a todo el vídeo y solo vale si la cámara no se mueve; marcarla para una cámara que gira está pendiente (#195). Las que no miden 28 × 15 m se calibran con más error, y nada lo avisa (#191).
 - **Una repetición cuenta como juego** (#19).
 - **Velocidades y distancias sin suavizar**: salen de más (#194).
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.

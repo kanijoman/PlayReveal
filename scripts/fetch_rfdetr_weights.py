@@ -1,9 +1,9 @@
-"""Download the RF-DETR checkpoint of a size into the weights directory, on purpose (never during a run, #108).
+"""Download the RF-DETR checkpoint of the default detector (or of another size), on purpose (never during a run, #108).
 
-    python scripts/fetch_rfdetr_weights.py --size small [--weights-dir DIR]
+    python scripts/fetch_rfdetr_weights.py [--size small] [--weights-dir DIR]
 
-RF-DETR downloads its COCO checkpoint the first time a model is built; this builds it once so the
-runs, which refuse to download, find it. Needs the optional dependency: pip install -e ".[rfdetr]".
+It is a step of the installation (docs/OPERATIONS.md): RF-DETR downloads its COCO checkpoint the first
+time a model is built; this builds it once so that the analyses, which refuse to download, find it.
 """
 
 from __future__ import annotations

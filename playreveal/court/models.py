@@ -14,6 +14,7 @@ from pydantic import BaseModel
 COURT_LENGTH_M = 28.0
 COURT_WIDTH_M = 15.0
 # Markings (FIBA Official Basketball Rules, court diagram, 2010 and later).
+LINE_WIDTH_M = 0.05  # paint outside the measures of the court (boundary lines) and inside every other one
 KEY_WIDTH_M = 4.90
 FREE_THROW_LINE_M = 5.80  # from the inner edge of the baseline
 HOOP_CENTRE_M = 1.575  # from the inner edge of the baseline

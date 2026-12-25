@@ -126,6 +126,15 @@ def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, mo
     assert model.predict.call_count == 8  # one inference per frame of the clip
 
 
+def test_yolo_weights_with_another_detector_are_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """#158: they would be ignored, and the figures published as theirs."""
+    bench_dir, manifest = _bench(tmp_path)
+    with pytest.raises(SystemExit):
+        _load_script().main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(tmp_path / "preds"),
+                             "--model", "mine.pt", "--backend", "rfdetr"])
+    assert "--model" in capsys.readouterr().err
+
+
 def test_clips_option_runs_only_the_named_clips(tmp_path: Path, weights_file: Path) -> None:
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)

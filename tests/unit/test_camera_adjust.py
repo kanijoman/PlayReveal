@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-from playreveal.camera.adjust import adjust, free_unknowns
+from playreveal.camera.adjust import UsualLens, adjust, free_unknowns
+from playreveal.camera.line_evidence import LineEvidence, line_maps
 from playreveal.camera.links import LinkEvidence, link_errors, pack_links
 from playreveal.camera.model import CameraViews
 from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.matching import FrameMotion, match_frames
-from tests.unit.camera_scene import SIZE, features_of, panning_camera, scenery
+from tests.unit.camera_scene import (
+    SIZE,
+    court_error_m,
+    features_of,
+    line_labels,
+    panning_camera,
+    scenery,
+)
 
 _CFG = CameraConfig()
 _TRACK = CourtTrackingConfig()
@@ -27,6 +37,16 @@ def _nudged(views: CameraViews, seed: int = 0) -> CameraViews:
     step = np.random.default_rng(seed).normal(0, 0.03, 4 * len(views) + 4)
     step[:4], step[-4:] = 0.0, 0.0
     return views.moved(step)
+
+
+def _bent(views: CameraViews, share: float) -> CameraViews:
+    """As if the camera had turned that much less from end to end: the more a view looks aside, the farther off it is."""
+    ahead = views.rotations[:, 2]
+    aside = np.unwrap(np.arctan2(ahead[:, 0], ahead[:, 1]))
+    turn = share * (aside - aside.mean())
+    cos, sin, zero = np.cos(turn), np.sin(turn), np.zeros(len(views))
+    about_vertical = np.stack([cos, -sin, zero, sin, cos, zero, zero, zero, zero + 1], axis=-1).reshape(-1, 3, 3)
+    return replace(views, rotations=views.rotations @ about_vertical, lens=0.0)
 
 
 def _turned_deg(views: CameraViews, truth: CameraViews) -> np.ndarray:
@@ -89,6 +109,18 @@ class TestAdjust:
         for scale in (15.0, 2.0):
             views = adjust(views, [LinkEvidence(links, scale)], free_unknowns(12, fixed_rotation=0), _CFG)
         assert len(far) == 4 and _turned_deg(views, truth).max() < 0.2
+
+    def test_it_goes_on_while_it_gets_somewhere_regression(self) -> None:
+        """A lens bends the map of the keyframes. Cut short after 20 steps, the adjustment left one end of a hall 0.7 m
+        off, with half of the lines in their place: enough to be taken for good (#188)."""
+        truth = panning_camera(13, position=(15.0, -6.0, 5.3), lens=0.14)
+        links, maps = pack_links(_motions(truth), SIZE, _CFG), line_maps(line_labels(truth), SIZE, None)
+        views = _bent(truth, 0.3)
+        assert court_error_m(views, truth) > 1.5
+        for scale, cap in _CFG.adjust_stages_px:
+            evidence = [LinkEvidence(links, scale), LineEvidence(maps, cap, _CFG), UsualLens(_CFG.usual_lens)]
+            views = adjust(views, evidence, free_unknowns(13, position=True, lens=True), _CFG)
+        assert court_error_m(views, truth) < 0.1
 
     def test_what_is_not_free_stays(self) -> None:
         truth = panning_camera(8)

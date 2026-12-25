@@ -1,5 +1,7 @@
-"""The court line model (#173): which line of the court, if any, is painted at each pixel (U-Net). It was
-trained on DeepSportRadar with synthetic camera poses (#170, #174).
+"""The court line model (#173, #188): which line of the court, if any, is painted at each pixel (U-Net).
+
+It learnt from pictures of real halls, as a camera in the stands would see them and with the floors of many
+others (`scripts/court_samples.py`): only the lines of today's court count, whatever their colour.
 
 It is loaded lazily from local weights only (never downloaded during a run, #108); the loader can be
 injected so that the logic around it is tested without a GPU.
@@ -20,7 +22,7 @@ from playreveal.offline import require_local_weights
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], np.float32) * 255
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], np.float32) * 255
 PAD_GREY = 114
-_HOW = "docs/OPERATIONS.md, court models"
+HOW_TO_GET_THEM = "docs/OPERATIONS.md, court line model"
 
 LineNetwork = Callable[[np.ndarray], np.ndarray]  # (3, H, W) normalised RGB -> (H, W) most likely class, uint8
 
@@ -52,7 +54,7 @@ class CourtLineModel:
         self._network: LineNetwork | None = None
 
     def _load(self) -> LineNetwork:
-        require_local_weights(self._weights, how=_HOW)
+        require_local_weights(self._weights, how=HOW_TO_GET_THEM)
         import torch  # noqa: PLC0415 (lazy, heavy)
 
         net = build_line_network(self._cfg.line_encoder)
@@ -77,6 +79,4 @@ class CourtLineModel:
         width = self._cfg.line_work_width
         height = round(bgr.shape[0] * width / bgr.shape[1])
         way = cv2.INTER_AREA if width < bgr.shape[1] else cv2.INTER_LINEAR
-        seen = self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]
-        drop = self._cfg.line_drop_px
-        return np.pad(seen[drop:], ((0, drop), (0, 0)))
+        return self._network(line_input(cv2.resize(bgr, (width, height), interpolation=way)))[:height, :width]

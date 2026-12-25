@@ -87,19 +87,15 @@ class CourtTrackingConfig(BaseModel):
 
 
 class CourtModelsConfig(BaseModel):
-    """The court line model, trained on DeepSportRadar with synthetic camera poses (#170, #173): a U-Net with
-    the 7 classes of `court_lines`."""
+    """The court line model (#173, #188): a U-Net with the 7 classes of `court_lines`."""
 
     model_config = {"frozen": True}
 
     line_weights: Path = Path("models/court_lines.pt")
     line_encoder: str = "resnet34"
-    # Width at which the frames are segmented: the lines of FEB TV, thinner than those it learnt from, are found
-    # better at the full size of the video (#187). Only the keyframes go through the model.
+    # Width at which the frames are segmented: the lines of FEB TV are thin, and are found best at the full size
+    # of the video (#187), one of those it learns at. Only the keyframes go through the model.
     line_work_width: int = Field(1920, gt=0)
-    # Rows of that width by which these weights draw the lines below the painted ones, all classes alike: 1 to 2
-    # in the 13 halls of the bench, and 2 is what takes the most error off the calibration.
-    line_drop_px: int = Field(2, ge=0)
 
 
 class CameraConfig(BaseModel):
@@ -156,13 +152,22 @@ class CameraConfig(BaseModel):
     fit_caps_px: tuple[float, ...] = (31.0, 11.0, 3.5)
     min_fit_scale_px: float = Field(1.0, gt=0.0)
     # Whole adjustment, coarse to fine: how wrong a link may be and from how far a line pulls (px), and how
-    # much of a lens is usual (the radial term of `camera.model.bend`; 0.03 moves the corners by 1 %). Any
-    # line out of its place asks for a lens that is not there; one that is there and is held back costs 7 cm at most.
+    # much of a lens is usual (the radial term of `camera.model.bend`; 0.03 moves the corners by 1 %). Any line
+    # out of its place asks for a lens that is not there, but two halls of the bench have one of 0.14: with four
+    # times less room (0.03) and few lines seen, the court of one was 0.38 m off, and with this 0.08 (#188).
     adjust_stages_px: tuple[tuple[float, float], ...] = ((60.0, 24.0), (15.0, 12.0), (4.0, 6.0), (2.0, 4.0))
-    usual_lens: float = Field(0.03, gt=0.0)
-    # The court is found when at least this share of the lines in view is where the camera says. On the bench,
-    # 0.42 to 0.85 in the ten halls where it is, and up to 0.19 by chance, with lines that are not the court's.
+    usual_lens: float = Field(0.12, gt=0.0)
+    # The court is found when at least this share of the lines in view is where the camera says. In 207 calibrations
+    # of the twelve halls of the bench with an official court (whole matches and parts, the lines of three models),
+    # those of 0.39 and up were right, those of 0.17 and down were not, and there was none from 0.22 to 0.38 (#176).
     min_score: float = Field(0.3, gt=0.0, le=1.0)
+    # The camera from points of the court that a person marked in some keyframes, instead of its lines: the focals tried
+    # (times that of the map: the shortest, the longest and how many), and how wrong a mark and a link may be at each
+    # stage (px). Marks are few but right: they may ask for any lens.
+    marks_zooms: tuple[float, float] = (0.7, 1.45)
+    marks_starts: int = Field(9, gt=0)
+    marks_stages_px: tuple[tuple[float, float], ...] = ((15.0, 15.0), (6.0, 4.0), (2.0, 2.0), (1.5, 2.0))
+    marks_usual_lens: float = Field(0.2, gt=0.0)
     # Any other frame is placed by its links to the keyframes that look the most like the last one, and to
     # some spread over all of them when those have fewer matched points than needed (after a cut).
     locate_closest: int = Field(4, gt=0)
@@ -172,6 +177,8 @@ class CameraConfig(BaseModel):
     # Following the camera: one frame placed every so many seconds, the rest interpolated. In a match, twice as many
     # frames in between multiply by three what the camera is off when it starts, stops or turns back (#193).
     sample_every_s: float = Field(0.2, gt=0.0)
-    # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops.
-    max_steps: int = Field(20, gt=0)
+    # Solver (Levenberg-Marquardt): steps at most, and the relative gain below which it stops. The first is only not
+    # to go on for ever: placing a frame takes 3, a clip of the bench 17 at most, a whole match 27, and 84 the clip
+    # whose lens bends the map the most, which was left 0.7 m off at one end when it was cut short at 20 (#188).
+    max_steps: int = Field(200, gt=0)
     min_gain: float = Field(1e-5, gt=0.0)

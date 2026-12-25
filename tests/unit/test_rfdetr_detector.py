@@ -1,12 +1,13 @@
-"""RF-DETR detector (Apache 2.0): same contract as the YOLO detector, selectable by config (#16).
+"""RF-DETR detector (Apache 2.0), the default one (#158): same contract as the YOLO detector (#16).
 
-The model is faked at the boundary (it is an optional dependency and weighs hundreds of MB): what is
-tested is the mapping of COCO classes, the fail-safe behaviour and the factory.
+The model is faked at the boundary (it weighs hundreds of MB): what is tested is the mapping of COCO
+classes, the fail-safe behaviour and the factory.
 """
 
 from __future__ import annotations
 
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import supervision as sv
+from packaging.requirements import Requirement
 
 from playreveal.config import Phase1Config
 from playreveal.detection.detector import ModelLoadError, PlayerDetector, RoboflowPlayerDetector
@@ -25,6 +27,7 @@ from playreveal.ingestion.video_reader import VideoFrame
 
 pytestmark = pytest.mark.unit
 
+_ROOT = Path(__file__).resolve().parents[2]
 _PERSON, _BALL, _CHAIR = 1, 37, 62  # COCO category ids, as RF-DETR returns them
 
 
@@ -129,10 +132,17 @@ class TestFailSafe:
 
 
 class TestFactory:
-    def test_default_is_the_yolo_detector(self, sample_config: Phase1Config) -> None:
-        assert isinstance(build_detector(sample_config), PlayerDetector)
+    def test_a_plain_install_analyses_with_rfdetr(self) -> None:
+        """#158: the default used to need weights of a YOLO that were lost, so no analysis ran without setting it up."""
+        detector = build_detector(Phase1Config())
+        assert isinstance(detector, RfDetrPlayerDetector) and detector.size == "small"
+        project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        assert "rfdetr" in {Requirement(needed).name for needed in project["dependencies"]}
 
-    def test_rfdetr_backend_builds_the_rfdetr_detector_of_the_configured_size(self, sample_config: Phase1Config) -> None:
+    def test_yolo_is_still_there_to_compare_with(self, sample_config: Phase1Config) -> None:
+        assert isinstance(build_detector(sample_config.model_copy(update={"detector_backend": "yolo"})), PlayerDetector)
+
+    def test_the_rfdetr_detector_is_of_the_configured_size(self, sample_config: Phase1Config) -> None:
         cfg = sample_config.model_copy(update={"detector_backend": "rfdetr", "rfdetr_size": "nano"})
         detector = build_detector(cfg)
         assert isinstance(detector, RfDetrPlayerDetector) and detector.size == "nano"
@@ -156,8 +166,21 @@ class TestFactory:
         monkeypatch.setattr(config, "_default_config", None)
         monkeypatch.setenv("PLAYREVEAL_DETECTOR_BACKEND", backend)
         monkeypatch.setenv("PLAYREVEAL_RFDETR_SIZE", "medium")
+        monkeypatch.setenv("PLAYREVEAL_MODEL_PATH", "mine.pt")  # said outright, the backend wins over the weights
         try:
             cfg = config.get_config()
             assert (cfg.detector_backend, cfg.rfdetr_size) == (backend, "medium")
+        finally:
+            config._default_config = None
+
+    def test_yolo_weights_in_the_environment_are_the_ones_used(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """They only fit that detector: with the default one they would be ignored without a word."""
+        import playreveal.config as config
+
+        monkeypatch.setattr(config, "_default_config", None)
+        monkeypatch.delenv("PLAYREVEAL_DETECTOR_BACKEND", raising=False)
+        monkeypatch.setenv("PLAYREVEAL_MODEL_PATH", "mine.pt")
+        try:
+            assert config.get_config().detector_backend == "yolo"
         finally:
             config._default_config = None
