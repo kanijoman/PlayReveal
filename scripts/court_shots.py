@@ -13,12 +13,17 @@ The pictures of one instant, taken by several cameras of a hall, make one shot.
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from playreveal.evaluation.atomic import write_text_atomic  # noqa: E402
 
 PEOPLE = "people"
 _HIDDEN = ".hidden.png"
@@ -67,7 +72,7 @@ def save_picture(
     cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])[1].tofile(target / f"{name}.jpg")
     cv2.imencode(".png", hidden)[1].tofile(target / f"{name}{_HIDDEN}")
     meta = {"court_to_image": np.asarray(to_image, float).tolist(), "instant": instant or name}
-    (target / f"{name}.json").write_text(json.dumps(meta), encoding="utf-8")
+    write_text_atomic(target / f"{name}.json", json.dumps(meta))  # `has_picture` goes by it
 
 
 def load_shots(folder: Path) -> list[Shot]:

@@ -70,6 +70,32 @@ def folders(tmp_path: Path) -> list[Path]:
     return [tmp_path / "one", tmp_path / "two"]
 
 
+class TestSavePicture:
+    def test_a_description_cut_short_does_not_pass_for_a_whole_picture_regression(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A disk that filled up while the json was written left it cut short: `has_picture` took the picture
+        for a whole one, so it was not made again, and `load_shots` failed to read it."""
+        whole_open = Path.open
+
+        def open_on_a_full_disk(path: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+            handle = whole_open(path, mode, *args, **kwargs)  # type: ignore[call-overload]
+            if "w" in mode and ".json" in path.name:
+                handle.write("{")
+                handle.close()
+                raise OSError("No space left on device")
+            return handle
+
+        picture = np.zeros((*_SIZE[::-1], 3), np.uint8)
+        with monkeypatch.context() as full_disk:
+            full_disk.setattr(Path, "open", open_on_a_full_disk)
+            with pytest.raises(OSError, match="No space left"):
+                court_shots.save_picture(tmp_path, "hall-a", "1", picture, _NOBODY, _TO_IMAGE)
+        assert not court_shots.has_picture(tmp_path, "hall-a", "1") and court_shots.load_shots(tmp_path) == []
+        court_shots.save_picture(tmp_path, "hall-a", "1", picture, _NOBODY, _TO_IMAGE)
+        assert len(court_shots.load_shots(tmp_path)) == 1
+
+
 def _tiny_network(encoder: str, pretrained: bool = False) -> object:
     import torch
 

@@ -39,9 +39,10 @@ def test_the_court_is_found_and_most_of_those_who_play_are_on_it(result: Phase1R
     assert report is not None and report.calibration_source is CalibrationSource.AUTOMATIC
     assert (report.court_frames_ratio or 0.0) > 0.95
 
-    people: dict[int, int] = {}
+    people: dict[int, int] = {}  # by frame; those with nobody on the court are not in it
     for record in json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]:
         if record["detection_class"] == "PLAYER" and record["is_in_court"]:
             people[record["frame_idx"]] = people.get(record["frame_idx"], 0) + 1
     # Ten players and two referees, that the detector takes for players; so few frames a second lose the tracker some.
-    assert 7 <= np.median(list(people.values())) <= 14
+    counts = [*people.values(), *[0] * (report.total_frames - len(people))]
+    assert 7 <= np.median(counts) <= 14

@@ -27,7 +27,7 @@ El modelo anterior aprendió de 15 pabellones de la liga profesional francesa (D
    - el contraste de esas líneas repartido como en el banco; las que ni así se distinguen no se preguntan;
    - luz, enfoque y compresión de una emisión.
 3. **La plantilla, al centro de la pintura** (las bandas por fuera de los 28 × 15 m; las demás, por dentro), igual para etiquetar que para calibrar.
-4. **Entrenamiento por pabellones** (`scripts/train_court_lines.py`): cada pabellón pesa lo mismo tenga las imágenes que tenga, y se mide en los que se apartan.
+4. **Entrenamiento por pabellones** (`scripts/train_court_lines.py`): las dos fuentes (los franceses y el banco) pesan lo mismo y, dentro de cada una, también cada pabellón, tenga las imágenes que tenga; se mide en los que se apartan.
 5. **Dos arreglos en el calibrador**, que salieron al medir (abajo): el ajuste se cortaba antes de acabar y la lente se frenaba de más.
 
 ## Resultado, en pabellones que el modelo no ha visto
