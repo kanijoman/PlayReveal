@@ -7,7 +7,8 @@ The first are the calibrated ones of DeepSportRadar, 15 French halls. The second
 each clip is found from the points of the court that a person marked in a few of its frames, so the halls whose lines
 the model does not see yet teach it too. In a clip without marks it is the one that the analysis finds by itself, if it
 is found beyond doubt. Needs the RF-DETR weights and downloads SAM 2.1 the first time. The pictures of DeepSportRadar
-that are already there are not made again: remove the folder to begin anew.
+that are already there are not made again: remove the folder to begin anew. Those of a clip are, and none of the
+previous ones is left, nor when its court is no longer found.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 
 from console_output import make_output_safe  # noqa: E402
-from court_shots import PEOPLE, has_picture, save_picture  # noqa: E402
+from court_shots import PEOPLE, has_picture, remove_pictures, save_picture  # noqa: E402
 from deepsport import DeepSportView, iter_views  # noqa: E402
 from people_masks import Finder, load_finder  # noqa: E402
 
@@ -42,7 +43,7 @@ from playreveal.court.matching import grey_picture  # noqa: E402
 from playreveal.evaluation.annotations import load_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.court_annotation import court_frame_path, extract_court_frames  # noqa: E402
-from playreveal.ingestion.video_reader import VideoReader  # noqa: E402
+from playreveal.ingestion.video_reader import VideoReader, VideoReadError  # noqa: E402
 
 _WIDEST = 1920  # px: the model looks at them no larger
 _THREADS = 8
@@ -139,7 +140,7 @@ def _keyframes(clip: BenchClip, marked: Mapping[int, Points], bench_dir: Path, c
     path = bench_dir / CLIPS_SUBDIR / clip.file
     video = VideoReader(path)
     numbers = keyframe_numbers(video.metadata.total_frames, video.metadata.fps, cfg.camera)
-    pictures = {number + 1: picture for number, picture in zip(numbers, video.pictures_at(numbers), strict=True)}
+    pictures = {number + 1: picture for number, picture in video.pictures_at(numbers)}
     extract_court_frames(path, marked, bench_dir, clip_id=clip.id, fps=clip.fps)
     for frame in marked:
         pictures[frame] = cv2.imdecode(np.fromfile(court_frame_path(bench_dir, clip.id, frame), np.uint8), cv2.IMREAD_COLOR)
@@ -172,6 +173,7 @@ def _save_views(
 ) -> None:
     """Pictures of every way that the camera looked. Clips of the same match are the same hall."""
     frames, rows = list(pictures), spread_views(camera.views, args.pictures)
+    remove_pictures(args.out, clip.game_id, clip.id)  # those of another camera
     for row in tqdm(rows, desc=clip.id, unit="imagen", mininterval=5):
         frame = frames[camera.members[row]]
         picture, _ = _smaller(pictures[frame])
@@ -197,13 +199,18 @@ def _bench(args: argparse.Namespace, find_people: Finder, see_lines: LineSight) 
         if args.clips and clip.id not in args.clips:
             continue
         marked = _marks_of(clip, args.bench_dir)
-        pictures = _keyframes(clip, marked, args.bench_dir, cfg)
         try:
+            pictures = _keyframes(clip, marked, args.bench_dir, cfg)
             camera = _camera_marked(pictures, marked, cfg) if marked else _camera_found(pictures, see_lines, args.sure, cfg)
             _save_views(clip, pictures, camera, args, find_people)
         except (CourtNotFoundError, FileNotFoundError) as err:  # the latter, of the weights of the line model
             failures += bool(marked)
+            if isinstance(err, CourtNotFoundError) and (gone := remove_pictures(args.out, clip.game_id, clip.id)):
+                print(f"{clip.id}: retiradas sus {gone} imágenes de antes")
             print(f"FALLO {clip.id}: {err}" if marked else f"OMITIDO {clip.id}: {err}; anota su pista para aprender de él")
+        except VideoReadError as err:
+            failures += 1
+            print(f"FALLO {clip.id}: {err}")
     return 1 if failures else 0
 
 

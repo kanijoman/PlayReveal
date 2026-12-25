@@ -13,7 +13,9 @@ The pictures of one instant, taken by several cameras of a hall, make one shot.
 from __future__ import annotations
 
 import json
+import re
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -75,6 +77,15 @@ def save_picture(
     write_text_atomic(target / f"{name}.json", json.dumps(meta))  # `has_picture` goes by it
 
 
+def remove_pictures(folder: Path, hall: str, clip: str) -> int:
+    """Take away the pictures of a clip, named <clip>_<frame>, and say how many there were."""
+    own = [meta for meta in (folder / hall).glob("*.json") if re.fullmatch(rf"{re.escape(clip)}_\d+", meta.stem)]
+    for meta in own:
+        for path in (meta, meta.with_suffix(".jpg"), meta.with_suffix(_HIDDEN)):  # without the first it is no picture
+            path.unlink(missing_ok=True)
+    return len(own)
+
+
 def load_shots(folder: Path) -> list[Shot]:
     """Every shot of a folder, hall by hall."""
     shots: dict[tuple[str, str], list[Picture]] = {}
@@ -85,5 +96,7 @@ def load_shots(folder: Path) -> list[Shot]:
     return [Shot(hall, tuple(pictures)) for (hall, _), pictures in shots.items()]
 
 
-def load_people(folder: Path) -> list[Path]:
-    return sorted((folder / PEOPLE).glob("*.png"))
+def load_people(folder: Path, held_out: Collection[str] = ()) -> list[Path]:
+    """The people cut out, but those of the halls *held_out*: each is named <hall>_<picture>_<person>."""
+    others = tuple(f"{hall}_" for hall in held_out)
+    return [path for path in sorted((folder / PEOPLE).glob("*.png")) if not path.name.startswith(others)]

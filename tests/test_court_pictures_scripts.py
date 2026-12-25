@@ -27,7 +27,13 @@ from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID  # noqa:
 from playreveal.detection.failures import FailureTally  # noqa: E402
 from playreveal.detection.models import BoundingBox, Detection, DetectionBatch, DetectionClass  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, save_annotation  # noqa: E402
-from playreveal.evaluation.bench import BenchManifest, ClipKind, register_clip, save_manifest  # noqa: E402
+from playreveal.evaluation.bench import (  # noqa: E402
+    BenchManifest,
+    ClipKind,
+    load_manifest,
+    register_clip,
+    save_manifest,
+)
 from playreveal.ingestion.preprocessor import ProcessedFrame  # noqa: E402
 from tests.unit.camera_scene import SIZE, line_labels, panning_camera, pictures_of  # noqa: E402
 
@@ -264,3 +270,52 @@ class TestBench:
         assert self._run(folder, tmp_path / "out", "--sure", sure, see_lines=see_lines) == 0
         said = capsys.readouterr().out
         assert "OMITIDO hall-a-1" in said and "anota" in said and not (tmp_path / "out").exists()
+
+    def test_making_them_again_leaves_none_of_the_previous_ones_regression(
+        self, bench: tuple[Path, CameraViews], tmp_path: Path
+    ) -> None:
+        """The pictures picked only the first time stayed with the camera of then: after correcting a
+        mark, the model went on learning from the wrong one."""
+        folder, _ = bench
+        out, another = tmp_path / "out", (np.zeros((9, 9, 3), np.uint8), np.zeros((9, 9), np.uint8), np.eye(3))
+        court_shots.save_picture(out, "hall-a", "hall-a-10_00001", *another)  # of another clip of the hall
+        for count in (6, 3):
+            assert self._run(folder, out, "--pictures", str(count)) == 0
+            assert len(court_shots.load_shots(out)) == count + 1
+        shutil.rmtree(folder / "annotations")  # and now its court is not known
+        assert self._run(folder, out) == 0
+        assert [path.name for path in sorted((out / "hall-a").iterdir())] == [
+            "hall-a-10_00001.hidden.png", "hall-a-10_00001.jpg", "hall-a-10_00001.json"]
+
+    def test_without_the_weights_the_previous_ones_stay(self, bench: tuple[Path, CameraViews], tmp_path: Path) -> None:
+        """That they are missing says nothing against the camera that was found."""
+        folder, truth = bench
+        out = tmp_path / "out"
+        shutil.rmtree(folder / "annotations")
+        assert self._run(folder, out, "--pictures", "3", see_lines=_TrueLines(truth)) == 0
+        no_weights = CourtLineModel(tmp_path / "none.pt", CourtModelsConfig(), "cpu").labels
+        assert self._run(folder, out, see_lines=no_weights) == 0
+        assert len(court_shots.load_shots(out)) == 3
+
+    def test_a_frame_that_cannot_be_read_is_left_out_regression(
+        self, bench: tuple[Path, CameraViews], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A container that announces more frames than it holds stopped the whole bench with a ValueError."""
+        folder, _ = bench
+        numbers = court_pictures.keyframe_numbers
+        monkeypatch.setattr(court_pictures, "keyframe_numbers", lambda *args: [*numbers(*args), 4000])
+        assert self._run(folder, tmp_path / "out", "--pictures", "6") == 0
+        assert len(court_shots.load_shots(tmp_path / "out")) == 6
+
+    @pytest.mark.parametrize("marked", [True, False])
+    def test_a_clip_that_cannot_be_read_does_not_stop_the_others_regression(
+        self, bench: tuple[Path, CameraViews], tmp_path: Path, capsys: pytest.CaptureFixture[str], marked: bool
+    ) -> None:
+        folder, _ = bench
+        manifest = load_manifest(folder / "manifest.json")
+        lost = manifest.clips[0].model_copy(update={"id": "lost-1", "file": "lost-1.mp4"})
+        save_manifest(BenchManifest(clips=[lost, *manifest.clips]), folder / "manifest.json")
+        if marked:
+            shutil.copytree(folder / "annotations" / "hall-a-1", folder / "annotations" / "lost-1")
+        assert self._run(folder, tmp_path / "out", "--pictures", "6") == 1
+        assert "FALLO lost-1" in capsys.readouterr().out and len(court_shots.load_shots(tmp_path / "out")) == 6

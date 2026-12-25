@@ -116,6 +116,16 @@ class TestSamples:
             samples[i]
         assert asked.count("hall-a") == pytest.approx(200, abs=40) and asked.count("hall-b") + asked.count("hall-a") == 400
 
+    def test_the_people_of_a_hall_held_out_do_not_stand_on_the_others_regression(self, folders: list[Path]) -> None:
+        """They were cut out with the edge of its floor around them, so the model saw something of the hall
+        that was to say how it does in one it has never seen."""
+        people = folders[1] / court_shots.PEOPLE
+        people.mkdir()
+        for name in ("hall-b_1_1001.png", "hall-c_1_1001.png", "hall-c_2_1002.png", "hall-cb_1_1001.png"):
+            (people / name).write_bytes(b"")
+        samples = train_court_lines.Samples(folders, ["hall-c"], seed=0, count=1)
+        assert [path.name for path in samples.maker.people] == ["hall-b_1_1001.png", "hall-cb_1_1001.png"]
+
     def test_they_can_go_to_the_loader_workers_and_are_the_same_there_regression(self, folders: list[Path]) -> None:
         """Windows starts DataLoader workers by pickling the dataset: a class defined inside a function
         failed with "Can't pickle local object" before the first batch."""
@@ -152,6 +162,32 @@ class TestTraining:
         assert self._run(folders, tmp_path, "--init", str(tmp_path / "first.pt"), "--lr", "1e-9") == 0
         after = torch.load(tmp_path / "runs" / "try" / "last.pt", weights_only=True)
         assert torch.allclose(after["weight"], first.weight.detach(), atol=1e-5)  # type: ignore[attr-defined]
+
+    def test_without_a_gpu_it_uses_the_cpu_regression(
+        self, folders: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The device was always cuda unless said otherwise: it failed after loading every picture."""
+        import torch
+
+        used: list[str] = []
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+        monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+        monkeypatch.setattr(train_court_lines, "_train", lambda samples, held_out, args: used.append(args.device) or tmp_path)
+        assert train_court_lines.main([*map(str, folders), "--steps", "1"]) == 0
+        assert used == ["cpu"]
+
+    @pytest.mark.parametrize(("device", "mixed"), [("cuda", True), ("cuda:1", True), ("cpu", False), ("mps", False)])
+    def test_a_gpu_with_a_number_trains_as_fast_regression(self, device: str, mixed: bool) -> None:
+        """cuda:0 trained in full precision without a word."""
+        assert train_court_lines._mixed_precision(device) is mixed
+
+    def test_a_folder_without_pictures_stops_it_before_it_starts_regression(
+        self, folders: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A mistyped folder was left out without a word, and --install put weights that had learnt nothing from it."""
+        monkeypatch.setattr(train_court_lines, "build_line_network", _tiny_network)
+        assert self._run([*folders, tmp_path / "bnch"], tmp_path) == 1
+        assert "bnch" in capsys.readouterr().out and not (tmp_path / "runs").exists()
 
     @pytest.mark.parametrize(("more", "message"), [
         (("--hold-out", "hall-x"), "hall-x"), (("--hold-out", "hall-a", "hall-b", "hall-c"), "no queda ningún pabellón"),
