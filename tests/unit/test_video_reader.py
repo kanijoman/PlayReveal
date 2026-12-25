@@ -94,12 +94,12 @@ class TestPicturesAt:
 
     def test_it_jumps_to_the_frames_asked_for(self, video: Path) -> None:
         in_a_row = [frame.bgr for frame in VideoReader(video).frames()]
-        for number, picture in zip([3, 20, 39], VideoReader(video).pictures_at([3, 20, 39]), strict=True):
+        for number, picture in VideoReader(video).pictures_at([3, 20, 39]):
             assert np.array_equal(picture, in_a_row[number])
         assert len({picture.mean() for picture in in_a_row}) == 40  # no two frames alike
 
     def test_frames_that_are_not_there_are_left_out(self, video: Path) -> None:
-        assert len(list(VideoReader(video).pictures_at([5, 400]))) == 1
+        assert [number for number, _ in VideoReader(video).pictures_at([400, 5])] == [5]
 
 
 class TestVideoReaderEffectiveFpsRegression:

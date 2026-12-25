@@ -36,7 +36,7 @@ def calibrate_video(
     """
     numbers = keyframe_numbers(video.metadata.total_frames, video.metadata.fps, cfg.camera)
     grays, labels = [], []
-    for bgr in video.pictures_at(numbers):
+    for _, bgr in video.pictures_at(numbers):
         grays.append(grey_picture(bgr, cfg.court_tracking))
         labels.append(lines.labels(bgr))
         if progress_cb is not None:

@@ -13,6 +13,7 @@ The pictures of one instant, taken by several cameras of a hall, make one shot.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -74,6 +75,15 @@ def save_picture(
     cv2.imencode(".png", hidden)[1].tofile(target / f"{name}{_HIDDEN}")
     meta = {"court_to_image": np.asarray(to_image, float).tolist(), "instant": instant or name}
     write_text_atomic(target / f"{name}.json", json.dumps(meta))  # `has_picture` goes by it
+
+
+def remove_pictures(folder: Path, hall: str, clip: str) -> int:
+    """Take away the pictures of a clip, named <clip>_<frame>, and say how many there were."""
+    own = [meta for meta in (folder / hall).glob("*.json") if re.fullmatch(rf"{re.escape(clip)}_\d+", meta.stem)]
+    for meta in own:
+        for path in (meta, meta.with_suffix(".jpg"), meta.with_suffix(_HIDDEN)):  # without the first it is no picture
+            path.unlink(missing_ok=True)
+    return len(own)
 
 
 def load_shots(folder: Path) -> list[Shot]:

@@ -126,8 +126,8 @@ class VideoReader:
             return 1
         return max(1, round(source_fps / self._target_fps))
 
-    def pictures_at(self, numbers: Iterable[int]) -> Iterator[np.ndarray]:
-        """The pictures (BGR) of those source frames, jumping to each; one that cannot be read is left out."""
+    def pictures_at(self, numbers: Iterable[int]) -> Iterator[tuple[int, np.ndarray]]:
+        """Those source frames, jumping to each: its number and its picture (BGR). One that cannot be read is left out."""
         import cv2  # noqa: PLC0415 (lazy)
 
         cap = cv2.VideoCapture(str(self._path))
@@ -138,7 +138,7 @@ class VideoReader:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, number)
                 ok, bgr = cap.read()
                 if ok:
-                    yield bgr
+                    yield number, bgr
         finally:
             cap.release()
 
