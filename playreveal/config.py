@@ -6,6 +6,7 @@ numbers in domain code.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +18,8 @@ from playreveal.config_court import (
     CourtModelsConfig,
     CourtTrackingConfig,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "BallContactConfig",
@@ -365,6 +368,12 @@ def _section_overrides() -> dict[str, object]:
     return kwargs
 
 
+def _warn_of_unused_ball_model(cfg: Phase1Config) -> None:
+    if cfg.ball_model_path and (cfg.roboflow_model_id or cfg.detector_backend != "yolo"):
+        logger.warning("PLAYREVEAL_BALL_MODEL_PATH is ignored: only the YOLO detector uses a second model for the ball "
+                       "(PLAYREVEAL_DETECTOR_BACKEND=yolo)")
+
+
 def get_config() -> Phase1Config:
     """Returns the singleton default config, loading .env on first call."""
     global _default_config
@@ -395,6 +404,7 @@ def get_config() -> Phase1Config:
                 kwargs[field] = value.strip().lower() in ("1", "true", "yes")
         kwargs.update(_section_overrides())
         _default_config = Phase1Config(**kwargs)
+        _warn_of_unused_ball_model(_default_config)
     return _default_config
 
 

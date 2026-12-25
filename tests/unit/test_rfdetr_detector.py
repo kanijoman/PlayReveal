@@ -184,3 +184,23 @@ class TestFactory:
             assert config.get_config().detector_backend == "yolo"
         finally:
             config._default_config = None
+
+    @pytest.mark.parametrize(("settings", "ignored"), [
+        ({}, True), ({"ROBOFLOW_MODEL_ID": "proj/1", "PLAYREVEAL_DETECTOR_BACKEND": "yolo"}, True),
+        ({"PLAYREVEAL_DETECTOR_BACKEND": "yolo"}, False), ({"PLAYREVEAL_MODEL_PATH": "mine.pt"}, False),
+    ])
+    def test_a_ball_model_that_nobody_will_use_is_said_regression(
+        self, settings: dict[str, str], ignored: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """With RF-DETR as the default detector, the ball model of the environment did nothing, without a word."""
+        import playreveal.config as config
+
+        monkeypatch.setattr(config, "_default_config", None)
+        for name in ("PLAYREVEAL_DETECTOR_BACKEND", "PLAYREVEAL_MODEL_PATH", "ROBOFLOW_MODEL_ID"):
+            monkeypatch.setenv(name, settings.get(name, ""))  # empty and not absent: a .env would fill it in
+        monkeypatch.setenv("PLAYREVEAL_BALL_MODEL_PATH", "ball.pt")
+        try:
+            config.get_config()
+        finally:
+            config._default_config = None
+        assert ("PLAYREVEAL_BALL_MODEL_PATH" in caplog.text) is ignored
