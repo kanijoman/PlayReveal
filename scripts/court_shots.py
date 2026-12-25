@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -85,5 +86,7 @@ def load_shots(folder: Path) -> list[Shot]:
     return [Shot(hall, tuple(pictures)) for (hall, _), pictures in shots.items()]
 
 
-def load_people(folder: Path) -> list[Path]:
-    return sorted((folder / PEOPLE).glob("*.png"))
+def load_people(folder: Path, held_out: Collection[str] = ()) -> list[Path]:
+    """The people cut out, but those of the halls *held_out*: each is named <hall>_<picture>_<person>."""
+    others = tuple(f"{hall}_" for hall in held_out)
+    return [path for path in sorted((folder / PEOPLE).glob("*.png")) if not path.name.startswith(others)]
