@@ -164,6 +164,7 @@ export const es = {
   rowsOf: 'de',
   previousPage: 'Anteriores',
   nextPage: 'Siguientes',
+  retry: 'Reintentar',
   // ── Court picker, counts and enum labels (#124) ───────────────────────────
   pickerHint: 'Selecciona un punto y haz clic en el encuadre. Mín. 4 puntos visibles.',
   pickerPerspectiveNote: 'Izquierda y derecha son los lados del vídeo tal como lo ves, no el sentido del ataque; «cerca» es la banda del lado de la cámara (abajo en la imagen) y «lejos» la de enfrente.',

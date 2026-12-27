@@ -29,7 +29,7 @@ def summarise(timeline: GameTimeline, max_gap_s: float) -> TimelineSummary:
     pairs = defaultdict(list)
     for pair in timeline.proximity_records:  # there are none in a replay, where nobody has a position
         pairs[pair.track_id_a, pair.track_id_b].append(pair)
-    stretches = [_stretch(run) for seen in pairs.values() for run in _runs(seen, max_gap_s * timeline.fps)]
+    stretches = [_stretch(run) for seen in pairs.values() for run in _runs(seen, 1000 * max_gap_s)]
     return TimelineSummary(
         tracks=sorted(map(_track, records.values()), key=lambda track: (track.first_timestamp_ms, track.track_id)),
         proximity=sorted(stretches, key=lambda stretch: (stretch.start_ms, stretch.track_id_a, stretch.track_id_b)),
@@ -45,11 +45,11 @@ def _track(records: list[EnrichedTrackRecord]) -> TrackSummary:
     )
 
 
-def _runs(pairs: list[ProximityRecord], max_gap: float) -> list[list[ProximityRecord]]:
-    """The records of a pair, in order, split where more than *max_gap* frames go by from one to the next."""
+def _runs(pairs: list[ProximityRecord], max_gap_ms: float) -> list[list[ProximityRecord]]:
+    """The records of a pair, in order, split where more than *max_gap_ms* go by from one to the next."""
     runs = [pairs[:1]]
     for before, pair in zip(pairs, pairs[1:], strict=False):
-        if pair.frame_idx - before.frame_idx > max_gap:
+        if pair.timestamp_ms - before.timestamp_ms > max_gap_ms:
             runs.append([])
         runs[-1].append(pair)
     return runs

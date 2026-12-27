@@ -33,8 +33,8 @@ def _seen(track: int, frames: range, speed: float | None = 2.0, **fields: object
             for n in frames]
 
 
-def _close(a: int, b: int, frames: range, distance_m: float = 2.0) -> list[ProximityRecord]:
-    return [ProximityRecord(track_id_a=a, track_id_b=b, frame_idx=n, timestamp_ms=40.0 * n, distance_m=distance_m)
+def _close(a: int, b: int, frames: range, distance_m: float = 2.0, fps: float = 25.0, late_ms: float = 0.0) -> list[ProximityRecord]:
+    return [ProximityRecord(track_id_a=a, track_id_b=b, frame_idx=n, timestamp_ms=1000 * n / fps + late_ms, distance_m=distance_m)
             for n in frames]
 
 
@@ -79,9 +79,15 @@ class TestProximity:
         """Two people around the limit are in and out of it all the time."""
         moment = int(_GAP_S * fps)
         def rows(next_one: int) -> int:
-            pairs = [*_close(1, 2, range(5)), *_close(1, 2, range(next_one, next_one + 5))]
+            pairs = [*_close(1, 2, range(5), fps=fps), *_close(1, 2, range(next_one, next_one + 5), fps=fps)]
             return len(summarise(_timeline([], pairs, fps=fps), _GAP_S).proximity)
         assert (rows(4 + moment), rows(4 + moment + 1)) == (1, 2)
+
+    def test_the_time_that_a_video_skips_goes_by_too(self) -> None:
+        """Its frames may be further apart than usual: what counts is when each one is, not how many there are between."""
+        pairs = [*_close(1, 2, range(5)), *_close(1, 2, range(5, 10), late_ms=600.0)]
+        found = summarise(_timeline([], pairs), _GAP_S).proximity
+        assert [(s.start_ms, s.end_ms) for s in found] == [(0.0, 160.0), (800.0, 960.0)]
 
     def test_each_pair_has_its_own_in_order_of_time(self) -> None:
         pairs = [pair for n in range(50) for pair in [*_close(1, 2, range(n, n + 1)), *(_close(1, 3, range(n, n + 1)) if n < 9 else []),

@@ -11,6 +11,6 @@ describe('pageRange', () => {
     [0, 0, { first: 0, last: 0, previous: false, next: false }],
   ])('says which rows of the list page %i of %i are and where one can go from it', (page, total, range) => {
     expect(ROWS_PER_PAGE).toBe(50);
-    expect(pageRange(page, total)).toEqual(range);
+    expect(pageRange({ page, total })).toEqual(range);
   });
 });

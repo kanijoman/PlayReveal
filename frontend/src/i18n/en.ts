@@ -159,6 +159,7 @@ export const en: Translations = {
   rowsOf: 'of',
   previousPage: 'Previous',
   nextPage: 'Next',
+  retry: 'Retry',
   // ── Court picker, counts and enum labels (#124) ───────────────────────────
   pickerHint: 'Select a point below, then click its position on the frame. Place ≥ 4 visible points.',
   pickerPerspectiveNote: 'Left and right are the sides of the video as you see it, not the direction of play; "near" is the touchline on the camera side (bottom of the picture) and "far" the opposite one.',

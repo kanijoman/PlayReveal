@@ -29,27 +29,32 @@ export default function PagedTable<Row>({
 }: Props<Row>) {
   const t = useT();
   const [page, setPage] = useState(0);
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: [name, gameId, page],
     queryFn: () => load(gameId, page),
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const range = pageRange(page, data?.total ?? 0);
+  const range = pageRange(data ?? { page, total: 0 });
   const button = 'px-2 py-1 rounded bg-gray-700 enabled:hover:bg-gray-600 disabled:opacity-40';
 
   return (
     <section>
       <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{title}</h2>
       {isPending && <p className="text-gray-500 text-sm">{t.loading}</p>}
-      {error && <p className="text-red-400 text-sm">{error.message}</p>}
+      {error && (
+        <p className="flex items-center gap-3 mb-2 text-sm text-red-400">
+          {error.message}
+          <button className={`${button} text-xs text-white`} onClick={() => refetch()}>{t.retry}</button>
+        </p>
+      )}
       {data?.total === 0 && <p className="text-gray-500 text-sm">{empty}</p>}
       {data && data.total > 0 && (
         <>
           <div className="flex items-center gap-3 mb-2 text-xs text-gray-500">
             <span>{`${range.first}–${range.last} ${t.rowsOf} ${data.total} · ${t.seekHint}`}</span>
-            <button className={button} disabled={!range.previous} onClick={() => setPage(page - 1)}>{t.previousPage}</button>
-            <button className={button} disabled={!range.next} onClick={() => setPage(page + 1)}>{t.nextPage}</button>
+            <button className={button} disabled={!range.previous} onClick={() => setPage(data.page - 1)}>{t.previousPage}</button>
+            <button className={button} disabled={!range.next} onClick={() => setPage(data.page + 1)}>{t.nextPage}</button>
           </div>
           <div className="overflow-y-auto max-h-72 rounded border border-gray-700">
             <table className="w-full text-sm text-left">
