@@ -50,7 +50,7 @@ def _resolve_ball(
         resolved = interpolate_ball_positions(
             resolve_ball_contact([records[i] for i in indices], fps=fps, config=cfg.ball_contact),
             fps=fps, max_velocity_m_per_s=cfg.ball_interp_max_speed_ms,
-            max_gap_frames=seconds_to_frames(cfg.ball_interp_max_gap_s, fps),
+            max_gap_frames=seconds_to_frames(cfg.ball_interp_max_gap_s, fps), motion=cfg.motion,
         )
         for i, record in zip(indices, resolved, strict=False):
             out[i] = record

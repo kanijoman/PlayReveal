@@ -6,16 +6,17 @@ from datetime import UTC, datetime
 
 import pytest
 
-from playreveal.config import Phase1Config
+from playreveal.config import MotionConfig, Phase1Config
+from playreveal.court.models import COURT_WIDTH_M
 from playreveal.detection.models import DetectionClass
 from playreveal.evaluation.annotations import TrackClass
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.pipeline_adapter import timeline_to_prediction
-from playreveal.export.models import GameTimeline
+from playreveal.export.models import EnrichedTrackRecord, GameTimeline
 from playreveal.metrics.quality import VideoQualityAnalyzer
 from playreveal.tracking.ball_interpolation import interpolate_ball_positions
 from playreveal.tracking.cleaning import clean_records
-from tests.unit.test_ball_state import _ball, _player
+from tests.unit.test_ball_state import _PLAYER_BOX, _ball, _player, _rec
 
 pytestmark = pytest.mark.unit
 
@@ -79,6 +80,77 @@ class TestInterpolatedBalls:
         records = _player(range(frames[-1] + 1)) + balls
         out = _balls(clean_records(records, fps=fps, cfg=CFG, stretches=[range(1000)]))
         assert any(r.interpolated for r in out) is interpolated
+
+
+_OTHER_BOX = (400.0, 100.0, 460.0, 280.0)
+
+
+def _running(frame: int) -> EnrichedTrackRecord:
+    """A player who steps off the court and comes back: another place and another movement in every frame."""
+    x, y = 10.0 + frame / 5, COURT_WIDTH_M + 0.1 - ((frame - 15) / 10) ** 2
+    return _rec(1, frame, _PLAYER_BOX, (x, y), velocity=4.0 + frame / 10).model_copy(update={
+        "acceleration_ms2": 2.5 - frame / 10, "heading_deg": 60.0 - 4 * frame, "is_in_court": y <= COURT_WIDTH_M})
+
+
+def _two(place: tuple[float, float]) -> list[EnrichedTrackRecord]:
+    """Two players standing still, the second one at *place*."""
+    return [r for f in range(30) for r in (_rec(1, f, _PLAYER_BOX, (10.0, 5.0)), _rec(2, f, _OTHER_BOX, place))]
+
+
+def _guesses(players: list[EnrichedTrackRecord], *, then: int = 1, cfg: Phase1Config = CFG) -> list[EnrichedTrackRecord]:
+    """The ball is ten frames in the hands of player 1, ten more unseen and the last ten in those of player *then*."""
+    balls = [_ball(f, 130.0 if f < 10 or then == 1 else 430.0, 200, court=(3.0, 3.0))
+             for f in (*range(10), *range(20, 30))]
+    guesses = [r for r in clean_records(players + balls, fps=25.0, cfg=cfg, stretches=[range(30)]) if r.interpolated]
+    assert [r.frame_idx for r in guesses] == list(range(10, 20))
+    return guesses
+
+
+def _how(record: EnrichedTrackRecord) -> tuple:
+    return record.velocity_ms, record.acceleration_ms2, record.heading_deg, record.is_stationary
+
+
+class TestWhereTheGuessIsAndHowItMoves:
+    """#206. Symptoms: whatever the ball did, the guess had heading 0, was moving and was on the court; and while nobody
+    saw it in the hands of the same player, it went straight at the speed of a jump of his box, up to 10 m/s."""
+
+    def test_in_the_same_hands_it_is_with_him_and_moves_like_him_regression(self) -> None:
+        him = [_running(f) for f in range(30)]
+        assert {r.is_in_court for r in him[10:20]} == {True, False}
+        assert [(r.court_pos, r.is_in_court, _how(r)) for r in _guesses(him)] == [
+            (r.court_pos, r.is_in_court, _how(r)) for r in him[10:20]]
+
+    def test_where_he_has_no_place_either_nobody_knows_how_it_moves(self) -> None:
+        """A movement nobody measured is None (#144). The place is on the way between the two detections."""
+        hidden, beyond_the_horizon = 14, 15
+        him = {f: _running(f) for f in range(30) if f != hidden}
+        him[beyond_the_horizon] = him[beyond_the_horizon].model_copy(update={
+            "court_pos": None, "velocity_ms": None, "acceleration_ms2": 0.0, "heading_deg": None, "is_stationary": None})
+        watching = [_rec(2, f, _OTHER_BOX, (20.0, 5.0)) for f in range(30)]
+        for guess in _guesses([*him.values(), *watching]):
+            f = guess.frame_idx
+            assert guess.court_pos.x_m == pytest.approx(10.0 + f / 5)
+            assert _how(guess) == ((None, 0.0, None, None) if f in (hidden, beyond_the_horizon) else _how(_running(f)))
+
+    @pytest.mark.parametrize(("place", "metres", "heading", "still", "outside"), [
+        pytest.param((13.0, 9.0), 5.0, 53.13, False, 0, id="across the court"),
+        pytest.param((10.0, 5.1), 0.1, 90.0, True, 0, id="handed over"),
+        pytest.param((10.0, -3.0), 8.0, -90.0, False, 4, id="off the court"),
+    ])
+    def test_from_one_player_to_another_it_goes_straight_regression(
+        self, place: tuple[float, float], metres: float, heading: float, still: bool, outside: int,
+    ) -> None:
+        guesses = _guesses(_two(place), then=2)
+        assert [r.velocity_ms for r in guesses] == pytest.approx([metres / 0.44] * 10)
+        assert [r.heading_deg for r in guesses] == pytest.approx([heading] * 10, abs=0.01)
+        assert all(r.is_stationary is still and r.acceleration_ms2 == 0.0 for r in guesses)
+        assert [r.is_in_court for r in guesses] == [True] * (10 - outside) + [False] * outside
+
+    @pytest.mark.parametrize(("stationary_ms", "still"), [(0.23, True), (0.22, False)])
+    def test_how_slow_is_standing_still_is_set_in_the_configuration(self, stationary_ms: float, still: bool) -> None:
+        """Ten centimetres in 0.44 s are 0.227 m/s."""
+        cfg = CFG.model_copy(update={"motion": MotionConfig(stationary_ms=stationary_ms)})
+        assert all(r.is_stationary is still for r in _guesses(_two((10.0, 5.1)), then=2, cfg=cfg))
 
 
 class TestInterpolatedBallsAreNotEvidence:
