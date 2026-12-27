@@ -118,7 +118,7 @@ class TestPipelineEffectiveFpsRegression:
     """Regression #23: the pipeline mixed three different frame rates.
 
     Symptom: with a 25 fps video and target_fps=10 the reader yields every 2nd
-    frame (12.5 fps), but the tracker assumed 25, the signal derivator 10 and the
+    frame (12.5 fps), but the tracker assumed 25, the speeds 10 and the
     ball interpolation and timeline 25, so speeds and gaps were wrong.
     Fix: one effective fps (VideoReader.effective_fps) feeds every consumer.
     """
@@ -127,7 +127,6 @@ class TestPipelineEffectiveFpsRegression:
         import supervision as sv
 
         from playreveal.pipeline import phase1
-        from playreveal.signals.derivator import SignalDerivator
 
         video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
         cfg = sample_config.model_copy(update={"target_fps": 10.0})
@@ -142,16 +141,14 @@ class TestPipelineEffectiveFpsRegression:
             patch(
                 "playreveal.tracking.tracker.sv.ByteTrack", MagicMock(side_effect=sv.ByteTrack)
             ) as byte_track,
-            patch.object(
-                SignalDerivator, "from_config", MagicMock(side_effect=SignalDerivator.from_config)
-            ) as derivator,
+            patch.object(phase1, "enrich_video", MagicMock(side_effect=phase1.enrich_video)) as enrich,
             patch.object(phase1, "clean_records", MagicMock(side_effect=phase1.clean_records)) as clean,
         ):
             result = Phase1Pipeline(config=cfg).run(video_path, homography_matrix=np.eye(3))
 
         assert result.success is True, result.errors
         assert byte_track.call_args.kwargs["frame_rate"] == 12.5
-        assert derivator.call_args.kwargs["fps"] == 12.5
+        assert enrich.call_args.kwargs["fps"] == 12.5
         assert clean.call_args.kwargs["fps"] == 12.5
         assert clean.call_args.kwargs["stretches"] == [range(25)]  # frames of the resampled video
 

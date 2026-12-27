@@ -20,7 +20,7 @@ interface Accumulator {
 export function buildTrackSummaries(records: TrackRecord[]): TrackSummary[] {
   const map = new Map<number, Accumulator>();
   for (const r of records) {
-    // A record without speed (first of its track or after an occlusion) is not a 0 m/s sample.
+    // A record without speed (nobody could measure it) is not a 0 m/s sample.
     const speed = r.velocity_ms;
     const entry = map.get(r.track_id);
     if (!entry) {

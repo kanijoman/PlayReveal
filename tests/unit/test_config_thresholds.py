@@ -13,9 +13,7 @@ import numpy as np
 import pytest
 
 from playreveal.config import JerseyColorConfig, Phase1Config, seconds_to_frames
-from playreveal.court.models import CourtPoint
 from playreveal.identification.color_extractor import JerseyColorExtractor
-from playreveal.signals.derivator import SignalDerivator
 
 pytestmark = pytest.mark.unit
 
@@ -33,22 +31,6 @@ pytestmark = pytest.mark.unit
 )
 def test_seconds_to_frames(seconds: float, fps: float, frames: int) -> None:
     assert seconds_to_frames(seconds, fps) == frames
-
-
-class TestSignalGapFollowsTheFps:
-    @staticmethod
-    def _velocity_after_gap(fps: float, gap_frames: int) -> float | None:
-        derivator = SignalDerivator.from_config(Phase1Config(signal_max_gap_s=0.4), fps=fps)
-        derivator.update(1, 0, CourtPoint(x_m=0.0, y_m=0.0))
-        return derivator.update(1, gap_frames, CourtPoint(x_m=1.0, y_m=0.0)).velocity_ms
-
-    @pytest.mark.parametrize(("fps", "limit_frames"), [(25.0, 10), (50.0, 20), (12.5, 5)])
-    def test_a_gap_up_to_the_limit_keeps_the_speed_and_a_longer_one_restarts_it_regression(
-        self, fps: float, limit_frames: int
-    ) -> None:
-        """Symptom: the occlusion limit was a fixed 10 frames, 0.4 s at 25 fps but 0.2 s at 50."""
-        assert (self._velocity_after_gap(fps, limit_frames) or 0.0) > 0.0
-        assert self._velocity_after_gap(fps, limit_frames + 1) is None  # unmeasured, not 0 (#144)
 
 
 def _crop(parts: list[tuple[int, int, int, float]]) -> np.ndarray:
@@ -102,19 +84,21 @@ def test_court_tracking_settings_come_from_the_environment(monkeypatch: pytest.M
         config._default_config = None
 
 
-def test_camera_and_line_model_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of #192: neither had a PLAYREVEAL_* override; a list of thresholds is written as JSON."""
+def test_the_settings_of_a_section_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of #192: camera and line model had no PLAYREVEAL_* override; a list of thresholds is written as JSON."""
     import playreveal.config as config
 
     monkeypatch.setattr(config, "_default_config", None)
     monkeypatch.setenv("PLAYREVEAL_CAMERA_KEYFRAME_EVERY_S", "4")
     monkeypatch.setenv("PLAYREVEAL_CAMERA_FIT_CAPS_PX", "[20, 5]")
     monkeypatch.setenv("PLAYREVEAL_COURT_MODELS_LINE_WEIGHTS", "models/other.pt")
+    monkeypatch.setenv("PLAYREVEAL_MOTION_WINDOW_S", "0.6")
     try:
         cfg = config.get_config()
         assert (cfg.camera.keyframe_every_s, cfg.camera.fit_caps_px) == (4.0, (20.0, 5.0))
         assert cfg.camera.min_score == config.CameraConfig().min_score  # the rest keeps its default
         assert cfg.court_models.line_weights == Path("models/other.pt")
         assert cfg.court_tracking == config.CourtTrackingConfig()  # COURT_MODELS_* is not of COURT_*
+        assert cfg.motion == config.MotionConfig(window_s=0.6)
     finally:
         config._default_config = None

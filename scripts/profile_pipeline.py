@@ -58,7 +58,7 @@ def _targets() -> list[Target]:
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoReader
     from playreveal.pipeline import match_court
-    from playreveal.signals.derivator import SignalDerivator
+    from playreveal.signals import enrichment
     from playreveal.tracking.tracker import MultiObjectTracker
 
     return [
@@ -70,7 +70,8 @@ def _targets() -> list[Target]:
         Target(match_court, "calibrate_video", CALIBRATION_STAGE),
         Target(match_court, "follow", "cámara (seguirla)"),
         *(Target(court, "tracks_to_court", "pista (posiciones)") for court in (CourtCoordinateTransformer, SeenCourt)),
-        Target(SignalDerivator, "update", "señales"),
+        Target(enrichment, "proximity_pairs", "señales"),
+        Target(enrichment, "motion_of", "señales"),
         Target(TrackExporter, "export_json", "exportación"),
         Target(TrackExporter, "export_csv", "exportación"),
     ]

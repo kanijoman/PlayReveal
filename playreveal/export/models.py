@@ -8,7 +8,6 @@ from pydantic import BaseModel
 
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.signals.derivator import ProximityPair
 from playreveal.tracking.models import TrackState
 
 
@@ -23,7 +22,7 @@ class EnrichedTrackRecord(BaseModel):
     bbox: BoundingBox
     # None = not known, here and in the speed below: `null` in the JSON, empty cells in the CSV.
     # Consumers must skip it, never read it as 0 (#20, #144). Position: the frame has no calibration, or
-    # the ball is in the air. Speed: that, the first record of a track, or after an occlusion or a cut.
+    # the ball is in the air. Speed: that, someone seen too briefly, or faster than anybody runs (#194).
     court_pos: CourtPoint | None
     confidence: float
     track_state: TrackState
@@ -50,16 +49,6 @@ class ProximityRecord(BaseModel):
     frame_idx: int
     timestamp_ms: float
     distance_m: float
-
-    @classmethod
-    def from_pair(cls, pair: ProximityPair, timestamp_ms: float) -> ProximityRecord:
-        return cls(
-            track_id_a=pair.track_id_a,
-            track_id_b=pair.track_id_b,
-            frame_idx=pair.frame_idx,
-            timestamp_ms=timestamp_ms,
-            distance_m=pair.distance_m,
-        )
 
 
 class GameTimeline(BaseModel):

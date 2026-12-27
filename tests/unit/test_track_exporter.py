@@ -11,7 +11,7 @@ import pytest
 
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline, ProximityRecord
+from playreveal.export.models import EnrichedTrackRecord, GameTimeline
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.tracking.models import TrackState
 
@@ -193,16 +193,6 @@ class TestGameTimelineToCsvRows:
         timeline = _make_timeline([_make_record(detection_class=DetectionClass.BALL)])
         rows = timeline.to_csv_rows()
         assert rows[0]["detection_class"] == "BALL"
-
-    def test_proximity_record_from_pair_round_trip(self) -> None:
-        from playreveal.signals.derivator import ProximityPair
-
-        pair = ProximityPair(track_id_a=1, track_id_b=2, frame_idx=5, distance_m=2.5)
-        rec = ProximityRecord.from_pair(pair, timestamp_ms=200.0)
-        assert rec.track_id_a == 1
-        assert rec.track_id_b == 2
-        assert rec.distance_m == pytest.approx(2.5)
-        assert rec.timestamp_ms == pytest.approx(200.0)
 
 
 class TestUnknownSpeedExport:
