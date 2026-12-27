@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from playreveal.config import Phase1Config
+from playreveal.detection.detector import Detector
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.profiling import (
     CALIBRATION_STAGE,
@@ -52,8 +53,7 @@ def test_the_stages_are_those_of_the_analysis_with_either_detector() -> None:
     assert all(callable(getattr(target.owner, target.attr)) for target in targets)
     stages = {target.stage for target in targets}
     assert {CALIBRATION_STAGE, MODEL_LOAD_STAGE, "cámara (seguirla)", "detección (modelo)", "pista (posiciones)"} <= stages
-    detectors = {target.owner.__name__ for target in targets if target.attr == "detect"}
-    assert detectors == {"PlayerDetector", "RfDetrPlayerDetector"}
+    assert [target.owner for target in targets if target.attr == "detect"] == [Detector]  # where all of them go through
 
 
 def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

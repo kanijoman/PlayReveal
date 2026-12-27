@@ -52,8 +52,9 @@ def _targets() -> list[Target]:
     """The stages of Phase1Pipeline, as (class or module, function, stage name)."""
     from playreveal.camera.path import SeenCourt
     from playreveal.court.coordinates import CourtCoordinateTransformer
-    from playreveal.detection.detector import PlayerDetector
+    from playreveal.detection.detector import Detector
     from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
+    from playreveal.detection.yolo_detector import PlayerDetector
     from playreveal.export.track_exporter import TrackExporter
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoReader
@@ -65,7 +66,7 @@ def _targets() -> list[Target]:
         Target(VideoReader, "frames", "decodificación", generator=True),
         Target(FramePreprocessor, "process", "preprocesado"),
         *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
-        *(Target(detector, "detect", "detección (modelo)") for detector in (PlayerDetector, RfDetrPlayerDetector)),
+        Target(Detector, "detect", "detección (modelo)"),
         Target(MultiObjectTracker, "update", "seguimiento"),
         Target(match_court, "calibrate_video", CALIBRATION_STAGE),
         Target(match_court, "follow", "cámara (seguirla)"),

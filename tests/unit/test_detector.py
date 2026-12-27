@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from playreveal.detection.detector import PlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame
 

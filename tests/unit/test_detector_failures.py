@@ -7,9 +7,10 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
 from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import DetectionClass
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from tests.unit.test_detector import _make_processed_frame
 
 pytestmark = pytest.mark.unit

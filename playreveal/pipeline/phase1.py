@@ -18,7 +18,8 @@ from playreveal.config import Phase1Config
 from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import HomographyMatrix
-from playreveal.detection.factory import AnyDetector, build_detector
+from playreveal.detection.detector import Detector
+from playreveal.detection.factory import build_detector
 from playreveal.detection.failures import FailureTally
 from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import TrackExporter
@@ -128,7 +129,7 @@ class Phase1Pipeline:
         return self._finish(timeline, verdict, TrackExporter(output_dir=output_dir), _cb, errors)
 
     def _watch(
-        self, reader: VideoReader, detector: AnyDetector, seen: deque[TrackFrame], _cb: ProgressCallback
+        self, reader: VideoReader, detector: Detector, seen: deque[TrackFrame], _cb: ProgressCallback
     ) -> Iterator[VideoFrame]:
         """The frames of the video, each once everyone in it has been found, followed and added to *seen*."""
         cfg = self._config

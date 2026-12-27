@@ -18,10 +18,12 @@ import supervision as sv
 from packaging.requirements import Requirement
 
 from playreveal.config import Phase1Config
-from playreveal.detection.detector import ModelLoadError, PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.detector import ModelLoadError
 from playreveal.detection.factory import build_detector
 from playreveal.detection.models import DetectionClass
 from playreveal.detection.rfdetr_detector import RFDETR_WEIGHTS, RfDetrPlayerDetector
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame
 

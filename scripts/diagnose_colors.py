@@ -81,7 +81,7 @@ def step1_video_metadata() -> tuple[float, int, int, int]:
 
 def step2_roboflow_detection(sample_bgr: np.ndarray) -> object:
     print("\n" + "=" * 60)
-    print("STEP 2 — Roboflow inference on one frame (exceptions NOT suppressed)")
+    print("STEP 2 — Roboflow inference on one frame")
     print("=" * 60)
 
     model_id = os.getenv("ROBOFLOW_MODEL_ID", "basketball-players-fy4c2-vfsuv/7")
@@ -89,7 +89,7 @@ def step2_roboflow_detection(sample_bgr: np.ndarray) -> object:
     print(f"  model_id={model_id}")
     print(f"  api_key present: {bool(api_key)} (length {len(api_key)})")
 
-    from playreveal.detection.detector import RoboflowPlayerDetector
+    from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoFrame
 
@@ -107,22 +107,19 @@ def step2_roboflow_detection(sample_bgr: np.ndarray) -> object:
         confidence_threshold=0.3,
     )
 
-    try:
-        batch = detector._run_inference(processed)
-        print(f"  Detections: {len(batch.detections)}  players={len(batch.players())} (referees included)")
-        for d in batch.detections[:10]:
-            print(
-                f"    {d.detection_class.value}  conf={d.confidence:.2f}"
-                f"  bbox=({d.bbox.x_min:.0f},{d.bbox.y_min:.0f}"
-                f"→{d.bbox.x_max:.0f},{d.bbox.y_max:.0f})"
-                f"  w={d.bbox.width:.0f}  h={d.bbox.height:.0f}"
-            )
-        return batch
-    except Exception as exc:
-        print(f"  ERROR during Roboflow inference: {type(exc).__name__}: {exc}")
-        import traceback
-        traceback.print_exc()
+    batch = detector.detect(processed)
+    if detector.failures.failed:  # the log has the traceback
+        print(f"  ERROR during Roboflow inference: {detector.failures.first_error}")
         return None
+    print(f"  Detections: {len(batch.detections)}  players={len(batch.players())} (referees included)")
+    for d in batch.detections[:10]:
+        print(
+            f"    {d.detection_class.value}  conf={d.confidence:.2f}"
+            f"  bbox=({d.bbox.x_min:.0f},{d.bbox.y_min:.0f}"
+            f"→{d.bbox.x_max:.0f},{d.bbox.y_max:.0f})"
+            f"  w={d.bbox.width:.0f}  h={d.bbox.height:.0f}"
+        )
+    return batch
 
 
 # ── Step 3: HSV extraction from detected players ───────────────────────────────

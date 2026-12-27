@@ -11,7 +11,8 @@ import logging
 from collections.abc import Callable
 
 from playreveal.config import Phase1Config
-from playreveal.detection.factory import AnyDetector, build_detector
+from playreveal.detection.detector import Detector
+from playreveal.detection.factory import build_detector
 from playreveal.identification.color_extractor import JerseyColorExtractor
 from playreveal.identification.models import PlayerColorSample
 from playreveal.identification.team_clusterer import InsufficientSamplesError, TeamClusterer
@@ -58,7 +59,7 @@ def collect_jersey_samples(
     target_indices: list[int],
     fps: float,
     preprocessor: FramePreprocessor,
-    detector: AnyDetector,
+    detector: Detector,
     extractor: JerseyColorExtractor,
     progress_cb: Callable[[float], None],
     cancel_check: Callable[[], bool] | None,

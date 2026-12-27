@@ -9,7 +9,8 @@ import cv2
 import numpy as np
 import pytest
 
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import FramePreprocessor, ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 
