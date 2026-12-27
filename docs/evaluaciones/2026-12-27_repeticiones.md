@@ -4,7 +4,7 @@
 La repetición la graba la misma cámara, así que con la pista encontrada sus posiciones parecían juego de verdad: en tres clips del banco sumaban entre un 19 y un 34 % a la distancia recorrida en directo (#19).
 
 - **Datos**: dos partidos enteros de FEB TV (Claret-TGN, 121 min, y Coruña-Valencia, 141 min) y los 17 clips del banco. Base: `c6dca57`.
-- **Verdad**: los 278 planos de los dos partidos, clasificados a ojo al medir: 185 de repetición, 89 en directo y 4 que no son ni una cosa ni la otra (negro o rótulos). Las cinco repeticiones del banco las marcó el usuario.
+- **Verdad**: los 278 planos de los dos partidos, clasificados a ojo al medir: 185 de repetición, 89 en directo y 4 que no son ni una cosa ni la otra (negro o rótulos). El usuario marcó las cinco repeticiones del banco y revisó después los 40 tramos encontrados en Claret-TGN: todos son repeticiones. Los 46 de Coruña-Valencia se dan por buenos sin esa segunda revisión.
 
 ## Qué se probó
 **El marcador no basta.** Falta en las repeticiones, pero también en directo: hasta 2,6 s junto a una cortinilla y un tiempo muerto entero.
