@@ -76,9 +76,18 @@ describe('the report', () => {
     expect(report({ calibration_source: 'manual' })).not.toContain(t.analysisWarnings);
   });
 
-  it('says nothing of the court of a report from before it was looked for', () => {
+  it('says how much of the video are replays, which count for nothing (#19)', () => {
+    const html = report({ total_frames: 181837, replay_count: 43, replay_seconds: 636.2 });
+    expect(html).toContain(`${t.replays}: 43 (10:36), ${t.replaysLeftOut}`);
+    const none = report({ total_frames: 1000, replay_count: 0, replay_seconds: 0 });
+    expect(none).toContain(`${t.replays}: 0`);
+    expect(none).not.toContain(t.replaysLeftOut);
+  });
+
+  it('says nothing of the court or the replays of a report from before they were looked for', () => {
     const html = report({ total_frames: 10 });
     expect(html).not.toContain(t.courtNotFound);
     expect(html).not.toContain(t.courtFoundInVideo);
+    expect(html).not.toContain(t.replays);
   });
 });

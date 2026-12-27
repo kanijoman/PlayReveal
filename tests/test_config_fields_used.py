@@ -7,18 +7,20 @@ static: an attribute access with the field's name in any other module of the pro
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
 import playreveal.config as config_module
+import playreveal.config_broadcast as broadcast_module
 import playreveal.config_court as court_module
 import playreveal.config_signals as signals_module
 
 ROOT = Path(__file__).resolve().parent.parent
 _SOURCES = [*(ROOT / "playreveal").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]
-_CONFIG_MODULES = (config_module, court_module, signals_module)
+_CONFIG_MODULES = (config_module, broadcast_module, court_module, signals_module)
 _CONFIG_FILES = {Path(str(m.__file__)).resolve() for m in _CONFIG_MODULES}
 
 
@@ -31,6 +33,7 @@ def _config_models() -> list[type[BaseModel]]:
     ]
 
 
+@cache
 def _attribute_names_outside_config() -> set[str]:
     names: set[str] = set()
     for path in _SOURCES:

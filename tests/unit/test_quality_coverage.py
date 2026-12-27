@@ -6,7 +6,8 @@ import pytest
 
 from playreveal.config import Phase1Config
 from playreveal.detection.models import DetectionClass
-from playreveal.metrics.quality import VideoQualityAnalyzer
+from playreveal.export.models import Replay
+from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from tests.unit.test_quality import _make_enriched, _make_timeline
 
 pytestmark = pytest.mark.unit
@@ -54,6 +55,36 @@ class TestCoverageIsOverTotalFrames:
         assert (report.frames_below_min_players, report.avg_detections_per_frame, report.ball_visibility_ratio) == (
             below, pytest.approx(avg), pytest.approx(ball),
         )
+
+
+class TestReplaysAreNotJudged:
+    """They are not play to see (#19): what was detected in them says nothing of the analysis, for better or worse."""
+
+    @staticmethod
+    def _analyze(records: list, total: int, *replays: range) -> QualityReport:
+        found = [Replay(first_frame_idx=r.start, last_frame_idx=r.stop - 1, start_ms=0.0, end_ms=0.0) for r in replays]
+        timeline = _make_timeline(records, total_frames=total).model_copy(update={"replays": found})
+        return VideoQualityAnalyzer().analyze(timeline, CFG)
+
+    def test_the_report_is_that_of_the_live_play_and_says_how_much_was_left_out(self) -> None:
+        live = _players(range(40)) + _ball(range(20)) + _players(range(60, 100))
+        replay = _players(range(40, 50), tracks=1) + _ball(range(40, 60)) + [_make_enriched(track_id=9, frame_idx=45, confidence=0.1)]
+        report = self._analyze(live + replay, 100, range(40, 60))
+        alone = _analyze(_players(range(80)) + _ball(range(20)), total=80)
+        for judged in ("avg_detections_per_frame", "frames_below_min_players", "ball_visibility_ratio",
+                       "avg_track_confidence", "lost_track_ratio", "track_id_switch_count"):
+            assert getattr(report, judged) == pytest.approx(getattr(alone, judged)), judged
+        assert (report.total_frames, report.live_frames, report.replay_count, report.replay_seconds) == (100, 80, 1, 0.8)
+
+    def test_too_few_players_are_too_few_of_the_live_frames_regression(self) -> None:
+        """30 frames without players are half of 60, but only a third of a video with 30 more of replays."""
+        report = self._analyze(_players(range(30)), 90, range(60, 75), range(75, 90))
+        assert report.frames_below_min_players == 30 and report.live_frames == 60
+        assert report.is_acceptable(Phase1Config(quality_max_low_coverage_ratio=0.4)) is False
+
+    def test_a_video_that_is_all_replay_has_nothing_to_judge(self) -> None:
+        report = self._analyze(_players(range(10)), 10, range(10))
+        assert (report.avg_detections_per_frame, report.ball_visibility_ratio, report.is_acceptable(CFG)) == (0.0, 0.0, False)
 
 
 class TestLostTrackRatio:

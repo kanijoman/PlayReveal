@@ -51,6 +51,21 @@ class ProximityRecord(BaseModel):
     distance_m: float
 
 
+class Replay(BaseModel):
+    """Frames in a row that show what had already been on air: a replay or several, with the graphics around them (#19)."""
+
+    model_config = {"frozen": True}
+
+    first_frame_idx: int
+    last_frame_idx: int  # included
+    start_ms: float
+    end_ms: float  # when its last frame is on air
+
+    @property
+    def frames(self) -> range:
+        return range(self.first_frame_idx, self.last_frame_idx + 1)
+
+
 class GameTimeline(BaseModel):
     """Top-level output artifact of Phase 1."""
 
@@ -58,11 +73,19 @@ class GameTimeline(BaseModel):
     processed_at: datetime
     fps: float
     total_frames: int
+    # In order. What is seen in them stays among the records, with no position nor speed, but it is not live play:
+    # whoever counts anything must leave it out. Empty too in the timelines from before they were looked for.
+    replays: list[Replay] = []
     records: list[EnrichedTrackRecord]
     proximity_records: list[ProximityRecord]
 
+    def replayed_frames(self) -> frozenset[int]:
+        """The frames of all the replays."""
+        return frozenset(number for replay in self.replays for number in replay.frames)
+
     def to_csv_rows(self) -> list[dict[str, object]]:
         """Flatten records to a list of dicts suitable for csv.DictWriter."""
+        replayed = self.replayed_frames()
         rows: list[dict[str, object]] = []
         for r in self.records:
             rows.append(
@@ -70,6 +93,7 @@ class GameTimeline(BaseModel):
                     "track_id": r.track_id,
                     "frame_idx": r.frame_idx,
                     "timestamp_ms": r.timestamp_ms,
+                    "in_replay": r.frame_idx in replayed,
                     "court_x_m": r.court_pos.x_m if r.court_pos else None,
                     "court_y_m": r.court_pos.y_m if r.court_pos else None,
                     "velocity_ms": r.velocity_ms,

@@ -1,7 +1,7 @@
 """Central configuration for Phase 1 pipeline.
 
-All numeric thresholds are defined here, those of the court in `playreveal.config_court` and those of the
-signals in `playreveal.config_signals`. No magic numbers in domain code.
+All numeric thresholds are defined here, those of the court in `playreveal.config_court`, those of the signals in
+`playreveal.config_signals` and those of the broadcast in `playreveal.config_broadcast`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from playreveal.config_broadcast import ReplayConfig
 from playreveal.config_court import (
     CalibrationConfig,
     CameraConfig,
@@ -34,6 +35,7 @@ __all__ = [
     "Phase1Config",
     "PlayFilterConfig",
     "PreannotationConfig",
+    "ReplayConfig",
     "get_config",
     "seconds_to_frames",
 ]
@@ -153,6 +155,9 @@ class Phase1Config(BaseModel):
     court_tracking: CourtTrackingConfig = Field(default_factory=CourtTrackingConfig)
     court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
+
+    # --- Broadcast ---
+    replays: ReplayConfig = Field(default_factory=ReplayConfig)
 
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)
@@ -300,6 +305,7 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("court_models", CourtModelsConfig, "PLAYREVEAL_COURT_MODELS_"),
     ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
     ("motion", MotionConfig, "PLAYREVEAL_MOTION_"),
+    ("replays", ReplayConfig, "PLAYREVEAL_REPLAYS_"),
 )
 
 

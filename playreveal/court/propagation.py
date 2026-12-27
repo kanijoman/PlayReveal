@@ -11,7 +11,7 @@ Matrices map image pixels to court metres. Frames are grey images of the resolut
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -32,7 +32,7 @@ _FEATURE_QUALITY = 0.01
 _MIN_MATCHES = 4  # a homography needs four correspondences
 _T = TypeVar("_T")
 
-__all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate"]
+__all__ = ["FrameMotion", "estimate_motion", "is_shot_cut", "propagate", "shot_starts"]
 
 
 def _track_features(
@@ -88,6 +88,15 @@ def is_shot_cut(prev: np.ndarray, cur: np.ndarray, cfg: CourtTrackingConfig) -> 
     if contrast == 0:  # one of them is of a single grey: only another one like it is the same
         return bool(before.any() or now.any())
     return bool(before @ now < cfg.cut_min_correlation * contrast)
+
+
+def shot_starts(grays: Iterable[np.ndarray], cfg: CourtTrackingConfig) -> Iterator[int]:
+    """The first frame (from 0) of every shot of a video after the first one."""
+    before = None
+    for number, grey in enumerate(grays):
+        if before is not None and is_shot_cut(before, grey, cfg):
+            yield number
+        before = grey
 
 
 def _small_picture(grey: np.ndarray, width: int) -> np.ndarray:

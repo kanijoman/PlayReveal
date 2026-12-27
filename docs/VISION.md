@@ -1,8 +1,8 @@
 # Percepción y modelos (para Claude)
-Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada para la emisión FEB TV y la política de licencias. Los umbrales viven en `playreveal/config.py`, `playreveal/config_court.py` (pista y cámara) y `playreveal/config_signals.py` (movimiento, balón en manos y quién está en juego); aquí se explican.
+Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada para la emisión FEB TV y la política de licencias. Los umbrales viven en `playreveal/config.py`, `playreveal/config_court.py` (pista y cámara), `playreveal/config_broadcast.py` (repeticiones) y `playreveal/config_signals.py` (movimiento, balón en manos y quién está en juego); aquí se explican.
 
 ## Mapa del documento
-- Estado actual por etapa -> detección, tracking, balón, calibración, señales, equipos, calidad.
+- Estado actual por etapa -> detección, tracking, balón, calibración, repeticiones, señales, equipos, calidad.
 - Límites conocidos de la percepción actual -> lo que no funciona y por qué.
 - Dirección: emisión FEB TV -> etapas objetivo y candidatos de modelo.
 - Comparativa de detección y seguimiento -> candidatos A/B/C y criterio.
@@ -35,6 +35,11 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - **A mano, si la pista no se encuentra**: homografía única por vídeo desde ≥ 4 puntos de control elegidos en un frame (o un perfil guardado por pabellón de la misma resolución), que solo vale mientras la cámara no se mueva. RANSAC en metros descarta el clic que no casa y la calibración se valida con el error dejando un punto fuera (≥ 5 puntos; con 4 no es verificable).
 - Posición en cancha = `foot_point` (centro inferior de la caja) proyectado al plano del suelo, sin redondear a píxel y en float64; nadie la tiene por encima del horizonte. Una sola proyección vectorizada por fotograma (`tracks_to_court`) que reutilizan las señales y los pares por proximidad (#111). `is_in_court` marca lo que cae fuera de 28 × 15 m.
 
+**Repeticiones** (`playreveal/broadcast`, `ReplayConfig`; #19)
+- **Cómo se reconocen**: una repetición es la misma grabación, algo más lenta o más rápida y sin el marcador, así que cada fotograma suyo ya salió y los siguientes le siguen en orden. Mientras pasa el vídeo se guarda una miniatura gris (80 × 45) cada 0,08 s, 162 MB por hora; al acabar, las de cada plano se buscan en los planos anteriores. Lo que cambia entre dos se mide sin los rótulos (`static_overlay_mask`) y comparado con lo que la imagen cambia ella sola en medio segundo: en un tiro libre no se mueve casi nada y cualquier otro se le parece. Es repetición el plano con al menos un 10 % de miniaturas seguidas así. Las piezas de cortinilla de menos de 1 s van con la repetición de al lado.
+- **Qué pasa con ellas**: siguen en la línea temporal, con quien se ve en ellas, pero nadie tiene posición (`VideoCourt.without`), ni por tanto distancia, velocidad, balón en manos ni pares; el informe de calidad solo juzga el resto.
+- **Medido** ([informe](evaluaciones/2026-12-27_repeticiones.md)) en dos partidos enteros: 184 de los 185 planos de repetición y ninguno de los 89 de directo. Son el 10 y el 12 % del vídeo, contando los resúmenes del descanso y del final. Tarda 10 s por partido, tras recorrerlo.
+
 **Señales** (`playreveal/signals/motion.py`, `MotionConfig`)
 - **Velocidad**: la de la recta que mejor sigue las posiciones de 1 s alrededor de cada instante (`window_s`), con el tiempo real de cada una; la aceleración, el cambio de esa velocidad medido igual. Entre un fotograma y el siguiente mandan los saltos de la caja, cuyos pies tapa o destapa otro: el 4-6 % de los pasos pasaba de 9 m/s y sumaba un tercio de la distancia (#194). La medida vuelve a empezar tras un corte de plano, un hueco de más de `max_gap_s` (0,4 s) o un paso que nadie puede dar (`max_jump_m`, 3 m, más lo que se corre mientras tanto: el número ha pasado a otra persona).
 - No tiene velocidad (`null`, no 0; #144) quien no tiene posición, quien se ve menos de medio segundo seguido y lo que pasa de `max_speed_ms` (10 m/s). Parado si < 0,3 m/s. Pares a menos de 4 m.
@@ -52,7 +57,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 
 ## Límites conocidos de la percepción actual
 - **Pistas que no se encuentran**: ninguna de los 13 pabellones del banco, pero puede pasar en otro con las líneas aún menos visibles que las de `claret-tgn-1`. El análisis sale sin posiciones, con aviso, o con la homografía marcada a mano, inválida en cuanto la cámara gira o hace zoom (#195).
-- **Repeticiones**: se detectan los cortes de plano, pero una repetición cuenta como juego (#19).
+- **Repeticiones que cuentan como juego**: la de una jugada que no se vio en directo (en dos partidos, una: pasó durante otra repetición, y también le ocurre a un clip que empieza después de la jugada) y la que no enseña casi movimiento. Si se pasa del directo a la repetición con un fundido, sin corte, los dos son el mismo plano y van juntos a un lado o al otro; en las emisiones del banco siempre hay cortinilla. Analizando a 12,5 fps salen las mismas que a 25; a 6, 180 de 185, y a 4, 170.
 - **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire no tiene posición en cancha. Se marca `ball_in_flight` y no lleva posición ni velocidad; su trayectoria se estimará con la calibración por frame.
 - **Sin identidad**: no hay dorsales; las estadísticas por jugador no son posibles.
 - **Escala**: todo en memoria y un JSON único; no apto para un partido completo (ver DATA_FORMATS).
@@ -62,7 +67,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 Etapas objetivo (fases en [ROADMAP.md](ROADMAP.md)), cada una con artefacto Parquet propio:
 | Etapa | Candidatos (permisivos) | Nota |
 |---|---|---|
-| Planos y repeticiones | TransNetV2 o detector propio ligero | solo los planos de juego en directo alimentan tracking y métricas |
+| Planos y repeticiones | hecha: los planos que enseñan lo que ya salió (arriba) | tiempos muertos y descansos cuentan como juego hasta leer el reloj (#31) |
 | Detección | RF-DETR (Apache 2.0, tamaños Nano-Large) afinado: jugador, árbitro, balón, aro, dorsal | sustituye a YOLOv8 (AGPL) |
 | Calibración por frame | hecha: una cámara por partido, buscada con las líneas de la pista (abajo) | a mano si no se encuentra |
 | Tracking | ganador de la comparativa A/B/C | ReID por apariencia en oclusiones |

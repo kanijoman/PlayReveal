@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from playreveal.broadcast.pictures import PictureLog
+from playreveal.broadcast.replays import find_replays
 from playreveal.camera.calibration import CourtNotFoundError, MatchCamera
 from playreveal.camera.path import follow
 from playreveal.camera.video import calibrate_video
@@ -12,6 +14,7 @@ from playreveal.config import Phase1Config
 from playreveal.court.coordinates import FrameCourt, VideoCourt
 from playreveal.court.court_models import CourtLineModel
 from playreveal.court.matching import grey_picture
+from playreveal.court.propagation import shot_starts
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import CalibrationSource
 
@@ -29,23 +32,30 @@ class MatchCourt:
             return CalibrationSource.AUTOMATIC
         return None if self.by_hand is None else CalibrationSource.MANUAL
 
-    def watch(self, frames: Iterable[VideoFrame], video: VideoReader, cfg: Phase1Config) -> VideoCourt:
-        """The court in each of the *frames* of the video, in order. It goes through all of them even without a court,
-        so that whoever gives them can do their own work on each in the same pass."""
-        if self.camera is None:
-            numbers = [frame.index for frame in frames]
-            return VideoCourt({} if self.by_hand is None else dict.fromkeys(numbers, self.by_hand))
-        grays = (grey_picture(frame.bgr, cfg.court_tracking) for frame in frames)
-        path = follow(self.camera, grays, video.effective_fps)
-        return path.court((video.metadata.width, video.metadata.height))
+    def watch(
+        self, frames: Iterable[VideoFrame], video: VideoReader, cfg: Phase1Config
+    ) -> tuple[VideoCourt, list[range]]:
+        """The court in each of the *frames* of the video, in order, and which of them are replays, where nobody stands
+        anywhere: that has already been seen (#19). It goes through all of them even without a court, so that whoever
+        gives them can do their own work on each in the same pass."""
+        log = PictureLog(video.effective_fps, cfg.replays)
+        grays = log.watch(grey_picture(frame.bgr, cfg.court_tracking) for frame in frames)
+        if self.camera is not None:
+            path = follow(self.camera, grays, video.effective_fps)
+            court = path.court((video.metadata.width, video.metadata.height))
+        else:
+            cuts = frozenset(shot_starts(grays, cfg.court_tracking))  # and with them, every frame has gone by
+            court = VideoCourt({} if self.by_hand is None else dict.fromkeys(range(log.frames), self.by_hand), cuts)
+        replays = find_replays(log, court.cuts, cfg.replays, cfg.court_tracking)
+        return court.without(replays), replays
 
-    def verdict(self, court: VideoCourt, total_frames: int) -> dict[str, object]:
+    def verdict(self, court: VideoCourt, live_frames: int) -> dict[str, object]:
         """What the quality report says of the calibration, once the video has gone by."""
         return {
             "calibration_source": self.source,
             "calibration_validated": None if self.camera is None else True,
             "calibration_score": None if self.camera is None else self.camera.score,
-            "court_frames_ratio": len(court.frames) / total_frames if total_frames else 0.0,
+            "court_frames_ratio": len(court.frames) / live_frames if live_frames else 0.0,
         }
 
 

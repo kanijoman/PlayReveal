@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Protocol
 
@@ -37,6 +37,11 @@ class VideoCourt:
             else:
                 runs.append(range(number, number + 1))
         return runs
+
+    def without(self, runs: Iterable[range]) -> VideoCourt:
+        """The same, as if the court were not known in the frames of those *runs*."""
+        left_out = {number for run in runs for number in run}
+        return replace(self, frames={number: court for number, court in self.frames.items() if number not in left_out})
 
 
 class CourtCoordinateTransformer:

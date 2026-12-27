@@ -136,6 +136,8 @@ export const en: Translations = {
   courtNotFound: 'The court of this video is not known: the analysis says who is seen and when, but gives no positions, distances or speeds.',
   courtFoundInVideo: 'Frames with the court, found in the video',
   courtMarkedByHandLimit: 'Court marked by hand: only valid while the camera does not move',
+  replays: 'Replays',
+  replaysLeftOut: 'not counted as play',
   analysisWarnings: 'Analysis warnings',
   videoPlayer: 'Video',
   videoNotSupported: 'Your browser cannot play this format. Download the file.',

@@ -11,7 +11,7 @@ import pytest
 
 from playreveal.court.models import CourtPoint
 from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline
+from playreveal.export.models import EnrichedTrackRecord, GameTimeline, Replay
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.tracking.models import TrackState
 
@@ -100,6 +100,22 @@ class TestTrackExporterJson:
 
         assert path.exists()
         assert subdir.is_dir()
+
+
+class TestReplays:
+    """What is seen in a replay stays in the timeline, but whoever reads it knows that it had already happened (#19)."""
+
+    def test_the_json_lists_them_and_the_csv_marks_their_rows(self, tmp_path: Path) -> None:
+        replay = Replay(first_frame_idx=2, last_frame_idx=3, start_ms=80.0, end_ms=120.0)
+        timeline = _make_timeline([_make_record(frame_idx=i) for i in range(5)]).model_copy(update={"replays": [replay]})
+        exporter = TrackExporter(tmp_path)
+        assert json.loads(exporter.export_json(timeline).read_text(encoding="utf-8"))["replays"] == [
+            {"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}]
+        with exporter.export_csv(timeline).open(newline="", encoding="utf-8") as fh:
+            assert [row["in_replay"] for row in csv.DictReader(fh)] == ["False", "False", "True", "True", "False"]
+
+    def test_a_timeline_from_before_they_were_looked_for_has_none(self) -> None:
+        assert GameTimeline(**_make_timeline().model_dump(exclude={"replays"})).replays == []
 
 
 class TestTimelineKeepsNonAsciiPaths:

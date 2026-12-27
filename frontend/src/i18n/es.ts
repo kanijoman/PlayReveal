@@ -141,6 +141,8 @@ export const es = {
   courtNotFound: 'No se conoce la pista de este vídeo: el análisis dice a quién se ve y cuándo, pero no da posiciones, distancias ni velocidades.',
   courtFoundInVideo: 'Frames con la pista, encontrada en el vídeo',
   courtMarkedByHandLimit: 'Pista marcada a mano: solo vale mientras la cámara no se mueva',
+  replays: 'Repeticiones',
+  replaysLeftOut: 'que no cuentan como juego',
   analysisWarnings: 'Avisos del análisis',
   videoPlayer: 'Vídeo',
   videoNotSupported: 'Tu navegador no puede reproducir este formato. Descarga el archivo.',
