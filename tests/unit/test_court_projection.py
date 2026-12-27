@@ -93,6 +93,13 @@ class TestStretches:
     ) -> None:
         assert VideoCourt(dict.fromkeys(frames, _camera()[0]), frozenset(cuts)).stretches == stretches
 
+    def test_a_replay_has_no_court_and_nobody_is_followed_across_it(self) -> None:
+        """What it shows has already been counted (#19), and whoever comes after it was not there when it began."""
+        court = VideoCourt(dict.fromkeys(range(10), _camera()[0]), frozenset({3, 7}))
+        live = court.without([range(3, 7)])
+        assert list(live.frames) == [0, 1, 2, 7, 8, 9] and live.stretches == [range(0, 3), range(7, 10)]
+        assert live.cuts == court.cuts and len(court.frames) == 10 and court.without([]).stretches == court.stretches
+
 
 class TestProximityUsesProjectedPositions:
     @staticmethod

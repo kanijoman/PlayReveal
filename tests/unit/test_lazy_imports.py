@@ -39,8 +39,6 @@ print(",".join(loaded))
         "playreveal.court.homography",
         "playreveal.ingestion.video_reader",
         "playreveal.ingestion.preprocessor",
-        "playreveal.visualization.bird_eye_view",
-        "playreveal.visualization.debug_overlay",
     ],
 )
 def test_importing_the_module_loads_no_heavy_library_regression(module: str) -> None:

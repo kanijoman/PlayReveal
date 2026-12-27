@@ -51,9 +51,9 @@ def cluster_hsv(
     """K-means on hue-aware features. Returns (centres (k, 3) as H, S, V; labels; inertia).
 
     Centres are K-means' own centroids mapped back to (H, S, V): hue = angle, S = radius, V.
-    Re-featurising a centre therefore gives the centroid the labels were computed against, so
-    predicting a fitted sample agrees with its label (member means would not: they differ from
-    the centroid wherever a cluster's hues spread).
+    Re-featurising a centre therefore gives the centroid the labels were computed against: the
+    centre nearest to a sample is that of its label (with member means it would not be: they differ
+    from the centroid wherever a cluster's hues spread).
     """
     from sklearn.cluster import KMeans  # noqa: PLC0415 (lazy)
 

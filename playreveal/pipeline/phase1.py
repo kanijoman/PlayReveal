@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 from collections import deque
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +25,10 @@ from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
+from playreveal.metrics.summary import summarise
 from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
-from playreveal.signals.enrichment import enrich_video
-from playreveal.tracking.cleaning import clean_proximity, clean_records
+from playreveal.pipeline.timeline import timeline_of
 from playreveal.tracking.models import TrackFrame
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
 
@@ -52,7 +51,7 @@ def _note_low_quality(report: QualityReport, cfg: Phase1Config, errors: list[str
     if not report.is_acceptable(cfg):
         errors.append(
             "Calidad del análisis por debajo del umbral aceptable: "
-            f"{report.frames_below_min_players} de {report.total_frames} fotogramas con menos de "
+            f"{report.frames_below_min_players} de {report.live_frames} fotogramas con menos de "
             f"{cfg.min_players_per_frame} jugadores, confianza media {report.avg_track_confidence:.2f}, "
             f"perdidos {report.lost_track_ratio:.0%}"
         )
@@ -118,24 +117,14 @@ class Phase1Pipeline:
             reader, cfg, self._load_transformer(cfg, homography_matrix=homography_matrix), errors,
             progress_cb=lambda done, total: _cb(2.0 + 4.0 * done / total, AnalysisStep.CALIBRATING))
         seen: deque[TrackFrame] = deque()
-        court = found.watch(self._watch(reader, detector, seen, _cb), reader, cfg)
+        court, replays = found.watch(self._watch(reader, detector, seen, _cb), reader, cfg)
         _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
 
         _cb(82.0, AnalysisStep.SIGNALS)
-        turned = (seen.popleft() for _ in range(len(seen)))  # let go one by one: those of a match take gigabytes
-        records, proximity = enrich_video(turned, court, fps=reader.effective_fps, cfg=cfg)
-        records = clean_records(records, fps=reader.effective_fps, cfg=cfg, stretches=court.stretches)
-        timeline = GameTimeline(
-            video_path=str(video_path),
-            processed_at=datetime.now(UTC),
-            fps=reader.effective_fps,
-            total_frames=reader.frames_delivered,  # what was processed, not what the container announced
-            records=records,
-            proximity_records=clean_proximity(proximity, records),
-        )
-        verdict = found.verdict(court, timeline.total_frames)
+        timeline = timeline_of(video_path, reader, seen, court, replays, cfg)
+        verdict = found.verdict(court, timeline.total_frames - len(timeline.replayed_frames()))
         return self._finish(timeline, verdict, TrackExporter(output_dir=output_dir), _cb, errors)
 
     def _watch(
@@ -167,6 +156,7 @@ class Phase1Pipeline:
         _cb(88.0, AnalysisStep.EXPORTING)
         timeline_path = exporter.export_json(timeline)
         exporter.export_csv(timeline)
+        exporter.export_summary(summarise(timeline, self._config.proximity_max_gap_s))
 
         _cb(95.0, AnalysisStep.QUALITY)
         report = VideoQualityAnalyzer().analyze(timeline, self._config).model_copy(update=calibration)

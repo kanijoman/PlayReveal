@@ -99,51 +99,30 @@ export interface ExtractionStatusResponse {
   extraction_error: string | null;  // why the last run ended in ERROR
 }
 
-// --- Timeline / Report ---
+// --- Report ---
 
-export interface BoundingBox {
-  x_min: number;
-  y_min: number;
-  x_max: number;
-  y_max: number;
+/** A page of a list: `total` is of the whole list. */
+export interface PageResponse<Row> {
+  total: number;
+  items: Row[];
 }
 
-export interface CourtPos {
-  x_m: number;
-  y_m: number;
-}
-
-export interface TrackRecord {
+/** Returned by GET /games/{id}/analysis/tracks. */
+export interface TrackSummaryResponse {
   track_id: number;
-  frame_idx: number;
-  timestamp_ms: number;
-  bbox: BoundingBox;
-  // null = not known, here (no camera for that frame, ball in the air) and in the speed below: never read it as 0.
-  court_pos: CourtPos | null;
-  confidence: number;
-  track_state: string;
   detection_class: string;
-  velocity_ms: number | null;
-  acceleration_ms2: number;
-  heading_deg: number | null;
-  is_stationary: boolean | null;
+  first_timestamp_ms: number;
+  frame_count: number;
+  avg_velocity_ms: number | null;  // m/s; null when no speed was measured, never 0
 }
 
-export interface ProximityRecord {
+/** Returned by GET /games/{id}/analysis/proximity. */
+export interface ProximityStretchResponse {
   track_id_a: number;
   track_id_b: number;
-  frame_idx: number;
-  timestamp_ms: number;
-  distance_m: number;
-}
-
-export interface TimelineResponse {
-  video_path: string;
-  processed_at: string;
-  fps: number;
-  total_frames: number;
-  records: TrackRecord[];
-  proximity_records: ProximityRecord[];
+  start_ms: number;
+  end_ms: number;
+  min_distance_m: number;
 }
 
 // --- Court annotation of the calibration bench (#183) ---

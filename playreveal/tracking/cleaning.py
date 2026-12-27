@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from itertools import chain
 
 from playreveal.config import Phase1Config, seconds_to_frames
 from playreveal.export.models import EnrichedTrackRecord, ProximityRecord
@@ -13,16 +14,22 @@ from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.play_filter import filter_in_play
 
 
-def filter_short_tracks(records: list[EnrichedTrackRecord], min_track_frames: int) -> list[EnrichedTrackRecord]:
-    """Return *records* with tracks appearing fewer than *min_track_frames* times removed.
+def filter_short_tracks(
+    records: list[EnrichedTrackRecord], min_track_frames: int, replays: Iterable[range] = ()
+) -> list[EnrichedTrackRecord]:
+    """Return *records* with tracks appearing fewer than *min_track_frames* times removed: in the live play and in the
+    *replays*, each on its own, because the same number may go on from one to the other.
 
     Pure function — the input list is never mutated."""
-    counts = Counter(r.track_id for r in records)
-    return [r for r in records if counts[r.track_id] >= min_track_frames]
+    replayed = set(chain.from_iterable(replays))
+    tracks = [(r.track_id, r.frame_idx in replayed) for r in records]
+    counts = Counter(tracks)
+    return [r for r, track in zip(records, tracks, strict=True) if counts[track] >= min_track_frames]
 
 
 def clean_records(
-    records: list[EnrichedTrackRecord], *, fps: float, cfg: Phase1Config, stretches: Sequence[range]
+    records: list[EnrichedTrackRecord], *, fps: float, cfg: Phase1Config, stretches: Sequence[range],
+    replays: Iterable[range] = (),
 ) -> list[EnrichedTrackRecord]:
     """Fill ball gaps, and drop short tracks and people out of play.
 
@@ -30,7 +37,7 @@ def clean_records(
     flight and its way between two detections need court positions (#36), and mean nothing across a cut.
     """
     records = _resolve_ball(records, fps, cfg, stretches)
-    records = filter_short_tracks(records, min_track_frames=cfg.min_track_frames)
+    records = filter_short_tracks(records, cfg.min_track_frames, replays)
     if cfg.drop_out_of_play:
         records = filter_in_play(records, fps=fps, config=cfg.play_filter)
     return records

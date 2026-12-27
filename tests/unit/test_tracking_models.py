@@ -29,8 +29,9 @@ class TestWithBall:
         frame = _frame()
         seen = frame.with_ball(batch.ball())
         assert [s.track_id for s in seen.snapshots] == [7, BALL_TRACK_ID]
-        ball = seen.ball()
-        assert ball is not None and (ball.bbox, ball.confidence, ball.frame_idx, ball.timestamp_ms) == (_BOX, 0.6, 3, 120.0)
+        ball = seen.snapshots[-1]
+        assert (ball.bbox, ball.confidence, ball.frame_idx, ball.timestamp_ms) == (_BOX, 0.6, 3, 120.0)
+        assert ball.detection_class == DetectionClass.BALL
         assert ball.state == TrackState.CONFIRMED  # seen, not a track that has to earn it
         assert len(frame.snapshots) == 1  # the frame of the tracker is left as it was
 

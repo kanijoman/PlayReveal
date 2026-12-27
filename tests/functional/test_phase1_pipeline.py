@@ -111,7 +111,8 @@ class TestOutputFolder:
     def test_the_results_go_where_they_are_asked_for(self, sample_config, tmp_path, yolo_mock) -> None:
         result = Phase1Pipeline(sample_config).run(_make_video_file(tmp_path), output_dir=tmp_path / "game-7")
         assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
-        assert (tmp_path / "game-7" / "tracks.csv").exists()
+        written = {file.name for file in (tmp_path / "game-7").iterdir()}
+        assert written == {"timeline.json", "tracks.csv", "summary.json"}  # the last one, what the web lists of it (#118)
 
 
 class TestPipelineEffectiveFpsRegression:
@@ -126,7 +127,7 @@ class TestPipelineEffectiveFpsRegression:
     def test_every_consumer_uses_the_effective_fps(self, sample_config, tmp_path) -> None:
         import supervision as sv
 
-        from playreveal.pipeline import phase1
+        from playreveal.pipeline import timeline as steps
 
         video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
         cfg = sample_config.model_copy(update={"target_fps": 10.0})
@@ -141,8 +142,8 @@ class TestPipelineEffectiveFpsRegression:
             patch(
                 "playreveal.tracking.tracker.sv.ByteTrack", MagicMock(side_effect=sv.ByteTrack)
             ) as byte_track,
-            patch.object(phase1, "enrich_video", MagicMock(side_effect=phase1.enrich_video)) as enrich,
-            patch.object(phase1, "clean_records", MagicMock(side_effect=phase1.clean_records)) as clean,
+            patch.object(steps, "enrich_video", MagicMock(side_effect=steps.enrich_video)) as enrich,
+            patch.object(steps, "clean_records", MagicMock(side_effect=steps.clean_records)) as clean,
         ):
             result = Phase1Pipeline(config=cfg).run(video_path, homography_matrix=np.eye(3))
 

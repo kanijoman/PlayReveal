@@ -14,7 +14,7 @@ Orden acordado el 14/12/2026; una fase no empieza hasta cerrar su épica salvo a
 |---|---|---|
 | 0. Toma de control (**hecha**, 14/12/2026, #57) | Docs al modelo BasketLab, herramientas de PR, CI, GitHub, entorno en la máquina nueva, limpieza | CI verde en `main`, épicas creadas, suite en verde en local |
 | 1. Banco de evaluación | Hecho: esquema y manifiesto (`scripts/bench.py`), 17 clips de 13 partidos (10 de ellos, de pabellones nuevos, solo para la calibración, con la pista anotada en la página `/bench/court` de la web: #179, #183) y `scripts/evaluate.py` (HOTA/IDF1, reproyección, balón, F1 de eventos). Falta: anotar los clips (pre-anotación con SAM 3 vía `scripts/preannotate_sam.py` y corrección en CVAT local con `scripts/cvat_bench.py` humana: tracks con dorsal, keypoints de los clips anteriores a #179, balón, aro, planos y repeticiones, marcador físico), PBP oficial, derechos de uso y línea base | informe reproducible de la línea base (hecho el 17/12/2026 sobre los 2 clips revisados con la verdad corregida, `docs/evaluaciones/2026-12-17_linea-base.md`; se repite con cada clip revisado; la cifra a batir es la de `docs/evaluaciones/2026-12-18_detector-fotograma-original.md`, HOTA 0,264 \| 0,414, tras corregir el umbral del tracker y la entrada del detector) |
-| 2. Modernización de la percepción | Comparativa A/B/C de detección y seguimiento; etapas + Parquet + worker con cola; planos y repeticiones; calibración por frame; RF-DETR afinado; equipos con SigLIP; rendimiento (decodificación por GPU, motores ONNX/TensorRT, etapas solapadas, perfilado) | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
+| 2. Modernización de la percepción | Hecho: comparativa A/B/C de detección y seguimiento, calibración por frame, planos y repeticiones. Falta: etapas + Parquet + worker con cola; RF-DETR afinado; equipos con SigLIP; rendimiento (decodificación por GPU, motores ONNX/TensorRT, etapas solapadas, perfilado) | mejora medida frente a la línea base; un partido de 40 min de principio a fin en local |
 | 3. Alineación con el PBP oficial e identidad | Adaptador de datos de BasketLab, OCR del marcador (el físico del pabellón como verdad; el rótulo de la emisión, auxiliar), alineación vídeo↔PBP, dorsales con VLM local, identidad con plantilla y cambios | > 90 % de eventos anclados en ±1 s; IDF1 con nombre medido |
 | 4. Estadísticas por jugador | Balón 3D aproximado, métricas físicas con cobertura, posesión individual, tiros frente al SHOTCHART, paquete de salida versionado | tabla por jugador en Report y en el paquete |
 | 5. PBP automático | Enriquecer el PBP oficial; detectores solo-visión entrenados con etiquetas de la fase 3 | F1 por evento en el banco |
@@ -27,13 +27,13 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | Fichero | Líneas | Problema |
 |---|---|---|
 | `tests/unit/test_calibration_regression.py` | 2.279 | regresiones de toda la API en un fichero; partir por área |
-| `playreveal/config.py` | 381 | la configuración que no es de la pista ni de las señales; partir por área como `config_court.py` |
+| `playreveal/config.py` | 393 | la configuración que no es de la pista, las repeticiones ni las señales; partir por área como `config_court.py` |
 | `playreveal/detection/detector.py` | 336 | YOLO, Roboflow y el mapa de clases en un fichero (#115) |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos
 - **Pistas difíciles**: el análisis calibra solo, una vez por partido (#187, #20), y encuentra la pista en los 13 pabellones del banco, también con un modelo de líneas que no los ha visto (#188); falta medirlo en pabellones de fuera del banco. Si no la encuentra, sale sin posiciones, con aviso. Se puede marcar a mano sobre un fotograma, pero esa calibración se aplica a todo el vídeo y solo vale si la cámara no se mueve; marcarla para una cámara que gira está pendiente (#195). Las que no miden 28 × 15 m se calibran con más error, y nada lo avisa (#191).
-- **Una repetición cuenta como juego** (#19).
+- **Tiempos muertos y descansos cuentan como juego** hasta leer el reloj (#31). Las repeticiones no (#19), salvo las de una jugada que no se vio en directo.
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
 - **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Estimado a partir de 6 minutos medidos, en un equipo de 32 GB con lo demás abierto: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB) ([informe](evaluaciones/2026-12-23_calibracion-en-el-analisis.md)).

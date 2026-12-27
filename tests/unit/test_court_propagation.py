@@ -18,6 +18,7 @@ from playreveal.court.propagation import (
     estimate_motion,
     is_shot_cut,
     propagate,
+    shot_starts,
 )
 
 _W, _H = 640, 360
@@ -145,6 +146,12 @@ class TestShotCut:
         hall, black = _frame(_canvas(5), 0), np.zeros((_H, _W), np.uint8)
         assert is_shot_cut(hall, black, _CFG) and is_shot_cut(black, hall, _CFG)
         assert not is_shot_cut(black, black, _CFG)
+
+    def test_the_shots_of_a_video_start_at_its_cuts(self) -> None:
+        here = [_frame(_canvas(5), t) for t in range(5)]
+        video = [*here[:4], *map(np.fliplr, here[:3]), here[4]]
+        assert list(shot_starts(video, _CFG)) == [4, 7]
+        assert list(shot_starts(iter(here), _CFG)) == list(shot_starts([], _CFG)) == []
 
 
 class TestPropagate:

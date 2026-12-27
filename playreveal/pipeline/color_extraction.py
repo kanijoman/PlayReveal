@@ -89,7 +89,7 @@ def collect_jersey_samples(
         )
         processed = preprocessor.process(frame)
         batch = detector.detect(processed)
-        players = batch.players() + batch.referees()
+        players = batch.players()
         if players:
             samples.extend(extractor.extract_batch(frame, players))
 

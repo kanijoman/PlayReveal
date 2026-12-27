@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -17,6 +18,7 @@ from playreveal.ingestion.video_reader import VideoFrame
 from playreveal.metrics.quality import CalibrationSource
 from playreveal.pipeline import match_court
 from playreveal.pipeline.match_court import MatchCourt, find_match_court
+from tests.unit.broadcast_scene import again, on_air, play
 
 pytestmark = pytest.mark.unit
 
@@ -100,8 +102,18 @@ class TestWatch:
         self, by_hand: CourtCoordinateTransformer | None, known: list[int]
     ) -> None:
         gone: list[int] = []
-        court = MatchCourt(by_hand=by_hand).watch(self._frames(3, gone)(), _VIDEO, Phase1Config())
-        assert gone == [0, 1, 2] and list(court.frames) == known and court.cuts == frozenset()
+        court, replays = MatchCourt(by_hand=by_hand).watch(self._frames(3, gone)(), _VIDEO, Phase1Config())
+        assert gone == [0, 1, 2] and list(court.frames) == known and court.cuts == frozenset() and replays == []
+
+    def test_a_replay_has_no_court_wherever_it_comes_from(self) -> None:
+        """It counted as live play (#19): whoever ran in it had run twice as far."""
+        shots = [on_air(play(1)), again(play(1)), on_air(play(2))]
+        first, end = len(shots[0]), len(shots[0]) + len(shots[1])
+        frames = (VideoFrame(index=i, timestamp_ms=40.0 * i, bgr=cv2.cvtColor(grey, cv2.COLOR_GRAY2BGR))
+                  for i, grey in enumerate(grey for shot in shots for grey in shot))
+        court, replays = MatchCourt(by_hand=_BY_HAND).watch(frames, _VIDEO, Phase1Config())
+        assert replays == [range(first, end)] and court.cuts == {first, end}
+        assert court.stretches == [range(0, first), range(end, end + len(shots[2]))]
 
     @pytest.mark.parametrize(("found", "expected"), [
         (MatchCourt(camera=_CAMERA), (CalibrationSource.AUTOMATIC, True, 0.59, 0.75)),

@@ -5,16 +5,24 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session
-from playreveal.api.schemas import AnalysisStatusResponse
+from playreveal.api.schemas import (
+    AnalysisStatusResponse,
+    ProximityPageResponse,
+    ProximityStretchResponse,
+    TrackPageResponse,
+    TrackSummaryResponse,
+)
 from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
 from playreveal.db.models import GameSession, GameStatus
+from playreveal.export.models import TimelineSummary
+from playreveal.metrics.summary import summary_of
 from playreveal.pipeline.steps import AnalysisStep
 
 if TYPE_CHECKING:  # heavy imports, only for the annotations
@@ -166,21 +174,43 @@ def get_analysis_status(
     )
 
 
-@router.get("/report")
-def get_report(game_id: str, session: Session = Depends(db_session)) -> dict[str, object]:
+def _summary(
+    game_id: str, session: Session = Depends(db_session), cfg: Phase1Config = Depends(config)
+) -> TimelineSummary:
+    """What the report lists of the analysis of a game."""
     game = _get_game_or_404(game_id, session)
     if game.timeline_path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not yet available")
+    try:
+        return summary_of(Path(game.timeline_path), cfg.proximity_max_gap_s)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report file not found on disk") from exc
+    except ValueError as exc:  # cut short, or written by a version whose timeline was another
+        logger.exception("The analysis of game %s cannot be read", game_id)
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Report not yet available",
-        )
-    timeline_path = Path(game.timeline_path)
-    if not timeline_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Report file not found on disk",
-        )
-    return dict(json.loads(timeline_path.read_text(encoding="utf-8")))
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The analysis cannot be read: its files are incomplete or from another version",
+        ) from exc
+
+
+# A page of a list: those of a match have tens of thousands of rows.
+_Offset = Annotated[int, Query(ge=0)]
+_Limit = Annotated[int, Query(ge=1, le=200)]
+
+
+@router.get("/tracks", response_model=TrackPageResponse)
+def get_tracks(offset: _Offset = 0, limit: _Limit = 50, summary: TimelineSummary = Depends(_summary)) -> TrackPageResponse:
+    page = summary.tracks[offset : offset + limit]
+    return TrackPageResponse(total=len(summary.tracks), items=[TrackSummaryResponse.model_validate(row) for row in page])
+
+
+@router.get("/proximity", response_model=ProximityPageResponse)
+def get_proximity(
+    offset: _Offset = 0, limit: _Limit = 50, summary: TimelineSummary = Depends(_summary)
+) -> ProximityPageResponse:
+    page = summary.proximity[offset : offset + limit]
+    return ProximityPageResponse(
+        total=len(summary.proximity), items=[ProximityStretchResponse.model_validate(row) for row in page])
 
 
 @router.get("/quality-report")

@@ -1,7 +1,7 @@
 """Central configuration for Phase 1 pipeline.
 
-All numeric thresholds are defined here, those of the court in `playreveal.config_court` and those of the
-signals in `playreveal.config_signals`. No magic numbers in domain code.
+All numeric thresholds are defined here, those of the court in `playreveal.config_court`, those of the signals in
+`playreveal.config_signals` and those of the broadcast in `playreveal.config_broadcast`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from playreveal.config_broadcast import ReplayConfig
 from playreveal.config_court import (
     CalibrationConfig,
     CameraConfig,
@@ -34,6 +35,7 @@ __all__ = [
     "Phase1Config",
     "PlayFilterConfig",
     "PreannotationConfig",
+    "ReplayConfig",
     "get_config",
     "seconds_to_frames",
 ]
@@ -154,12 +156,18 @@ class Phase1Config(BaseModel):
     court_models: CourtModelsConfig = Field(default_factory=CourtModelsConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
 
+    # --- Broadcast ---
+    replays: ReplayConfig = Field(default_factory=ReplayConfig)
+
     # --- Quality thresholds ---
     min_players_per_frame: int = Field(3, gt=0)
 
     # --- Signal derivation ---
     motion: MotionConfig = Field(default_factory=MotionConfig)
     proximity_max_distance_m: float = Field(4.0, gt=0.0)
+    # Two people around that distance are in and out of it all the time: apart for no longer than this, they are listed
+    # once. A minute of play has 2,600 stretches without it, 1,000 with it and 850 with twice as long.
+    proximity_max_gap_s: float = Field(0.5, gt=0.0)
 
     # --- Tracking quality ---
     min_track_frames: int = Field(10, gt=0)
@@ -213,10 +221,13 @@ class EvaluationConfig(BaseModel):
     budget_game_minutes: float = Field(40.0, gt=0.0)
     python_share_alert: float = Field(0.25, gt=0.0, le=1.0)
     # Frozen video (a stuck stream, a pause: #126): the picture stops changing and would be scored as
-    # live play. A pixel changed when its gray level moves by more than the delta (compression noise
-    # stays below it); a pair of frames is the same picture when fewer than this share of pixels changed.
-    frozen_pixel_delta: int = Field(25, ge=0, le=255)
-    frozen_max_changed_fraction: float = Field(0.001, gt=0.0, le=1.0)
+    # live play. A pixel changed when its gray level moves by more than the delta; a pair of frames is the
+    # same picture when fewer than this share of pixels changed. The delta is low enough to see the grain of
+    # the camera, which is all that a still one shows of an empty court in a timeout (#182). At 5 levels the
+    # freezes of the bench and of two whole matches are found from a share of 0.00003, and the stillest moment
+    # that is not one would be from 0.0009; at 25 levels both change nothing.
+    frozen_pixel_delta: int = Field(5, ge=0, le=255)
+    frozen_max_changed_fraction: float = Field(0.0003, gt=0.0, le=1.0)
     frozen_min_frames: int = Field(5, ge=2)  # shorter stills are ordinary pauses, not worth marking
     # Court drawn over a frame while its points are annotated (#183): a point every this many metres
     # keeps the arcs round at 1440p (~2000 points for the whole court).
@@ -297,6 +308,7 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("court_models", CourtModelsConfig, "PLAYREVEAL_COURT_MODELS_"),
     ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
     ("motion", MotionConfig, "PLAYREVEAL_MOTION_"),
+    ("replays", ReplayConfig, "PLAYREVEAL_REPLAYS_"),
 )
 
 

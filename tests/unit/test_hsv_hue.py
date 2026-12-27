@@ -8,7 +8,7 @@ import pytest
 
 from playreveal.detection.models import BoundingBox
 from playreveal.identification.color_extractor import JerseyColorExtractor
-from playreveal.identification.hsv import circular_mean_hue, cluster_hsv
+from playreveal.identification.hsv import circular_mean_hue, cluster_hsv, hsv_features
 from playreveal.identification.models import JerseyColor, PlayerColorSample
 from playreveal.identification.team_clusterer import TeamClusterer
 
@@ -85,13 +85,6 @@ class TestClusteringKeepsATeamTogether:
         red = result.cluster_centers[result.assignments[0]]
         assert hue_distance(red.h_mean, 0.0) < 4.0
 
-    def test_predict_team_uses_circular_distance(self) -> None:
-        clusterer = TeamClusterer(n_clusters=2)
-        result = clusterer.fit(_red_and_blue())
-        red_cluster = result.assignments[0]
-        near_wrap = JerseyColor(h_mean=178.5, s_mean=200.0, v_mean=200.0, h_std=0.0)
-        assert clusterer.predict_team(near_wrap, result) == red_cluster
-
 
 class TestRoundingStaysInsideTheRange:
     """Symptom: one player with their most saturated pixels at 255 stopped the extraction of the whole game, because
@@ -120,22 +113,12 @@ class TestClusterHsvHelper:
         assert hue_distance(float(centers[labels[0]][0]), 0.0) < 3.0
 
 
-class TestPredictTeamAgreesWithFit:
-    def test_every_fitted_sample_is_predicted_into_its_own_cluster_regression(self) -> None:
-        """Symptom: centres are circular means of the members but K-means labelled in feature space,
-        so predicting a fitted sample could return another cluster than its own assignment."""
+class TestCentresAgreeWithTheClusters:
+    def test_the_centre_nearest_to_a_sample_is_that_of_its_cluster_regression(self) -> None:
+        """Symptom: the centres were circular means of the members but K-means labels in feature space, so the
+        colour shown for a team could be nearer to the players of another one."""
         rng = np.random.default_rng(0)  # hues spread over the whole circle: centres are far from the data
-        hues = rng.uniform(0, 180, 60)
-        sats = rng.uniform(5, 255, 60)
-        vals = rng.uniform(20, 255, 60)
-        samples = [
-            PlayerColorSample(
-                track_id=i, frame_idx=i, bbox=BoundingBox(x_min=0, y_min=0, x_max=10, y_max=20),
-                color=JerseyColor(h_mean=float(h), s_mean=float(s), v_mean=float(v), h_std=0.0),
-            )
-            for i, (h, s, v) in enumerate(zip(hues, sats, vals, strict=True))
-        ]
-        clusterer = TeamClusterer(n_clusters=3)
-        result = clusterer.fit(samples)
-        predicted = [clusterer.predict_team(s.color, result) for s in samples]
-        assert predicted == result.assignments
+        samples = np.column_stack([rng.uniform(0, 180, 60), rng.uniform(5, 255, 60), rng.uniform(20, 255, 60)])
+        centres, labels, _ = cluster_hsv(samples, n_clusters=3)
+        distances = np.linalg.norm(hsv_features(samples)[:, None] - hsv_features(centres)[None], axis=2)
+        assert distances.argmin(axis=1).tolist() == labels.tolist()

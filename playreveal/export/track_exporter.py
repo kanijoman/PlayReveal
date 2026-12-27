@@ -1,4 +1,4 @@
-"""Track exporter: serialises a GameTimeline to JSON and CSV.
+"""Track exporter: serialises a GameTimeline to JSON and CSV, and its summary to JSON.
 
 Single responsibility: I/O only — no transformation logic.
 """
@@ -8,7 +8,9 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from playreveal.export.models import GameTimeline
+from playreveal.export.models import GameTimeline, TimelineSummary
+
+SUMMARY_FILE = "summary.json"  # next to the timeline
 
 
 class TrackExporter:
@@ -22,6 +24,13 @@ class TrackExporter:
         self._output_dir.mkdir(parents=True, exist_ok=True)
         path = self._output_dir / "timeline.json"
         path.write_text(timeline.model_dump_json(indent=2), encoding="utf-8")
+        return path
+
+    def export_summary(self, summary: TimelineSummary) -> Path:
+        """Serialise what is listed of the timeline, so that reading it does not take reading the timeline."""
+        self._output_dir.mkdir(parents=True, exist_ok=True)
+        path = self._output_dir / SUMMARY_FILE
+        path.write_text(summary.model_dump_json(), encoding="utf-8")
         return path
 
     def export_csv(self, timeline: GameTimeline) -> Path:

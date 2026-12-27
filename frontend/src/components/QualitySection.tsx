@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useT } from '../i18n';
 import { calibrationUnverified, courtOfReport } from '../lib/calibrationVerdict';
+import { formatSeconds } from '../lib/uploadProgress';
 
 function MetricCard({ label, value }: { label: string; value: string }) {
   return (
@@ -32,6 +33,15 @@ function CourtWarning({ gameId, message }: { gameId: string; message: string }) 
   );
 }
 
+/** How much of the video shows again what had already been on air; nothing in a report from before it was looked for. */
+function Replays({ report }: { report: Record<string, unknown> }) {
+  const t = useT();
+  const { replay_count: count, replay_seconds: seconds } = report;
+  if (typeof count !== 'number' || typeof seconds !== 'number') return null;
+  const lasting = count > 0 ? ` (${formatSeconds(Math.round(seconds))}), ${t.replaysLeftOut}` : '';
+  return <p className="mt-1 text-xs text-gray-500">{`${t.replays}: ${count}${lasting}`}</p>;
+}
+
 interface Props {
   gameId: string;
   report: Record<string, unknown>;
@@ -60,6 +70,7 @@ export default function QualitySection({ gameId, report, warnings }: Props) {
         {court.source === 'automatic' && `  |  ${t.courtFoundInVideo}: ${shown(court.framesRatio, percent(1))}`}
         {court.source === 'manual' && `  |  ${t.courtMarkedByHandLimit}`}
       </p>
+      <Replays report={report} />
       {warnings.length > 0 && (
         <div className="mt-3 text-xs text-gray-400">
           <h3 className="font-semibold">{t.analysisWarnings}</h3>

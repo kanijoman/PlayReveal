@@ -161,11 +161,11 @@ class TestInterpolatedBallsAreNotEvidence:
 
     def test_visibility_counts_detected_frames_only_regression(self) -> None:
         """Symptom: a ball seen in 10 of 100 frames reported 0.91 visibility once the gaps were filled."""
-        detected = [_ball(f, 110, 110, (3.0, 3.0)) for f in (0, 99)]
-        records = _player(range(100)) + detected
-        filled = interpolate_ball_positions(records, fps=25.0)
+        detected = [_ball(f, 110, 110, (3.0, 3.0)) for f in range(0, 100, 10)]
+        filled = interpolate_ball_positions(_player(range(100)) + detected, fps=25.0)
+        assert len(_balls(filled)) == 91
         report = VideoQualityAnalyzer().analyze(self._timeline(filled, 100), CFG)
-        assert report.ball_visibility_ratio == pytest.approx(0.02)
+        assert report.ball_visibility_ratio == pytest.approx(0.1)
 
     def test_bench_prediction_leaves_interpolated_balls_out(self) -> None:
         records = interpolate_ball_positions(

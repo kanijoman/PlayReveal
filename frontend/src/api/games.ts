@@ -1,4 +1,5 @@
 import api from './client';
+import { type LoadedPage, ROWS_PER_PAGE } from '../lib/pages';
 import type { UploadProgress } from '../lib/uploadProgress';
 import type {
   GameResponse,
@@ -11,8 +12,10 @@ import type {
   TeamClustersResponse,
   AnalysisStatusResponse,
   ExtractionStatusResponse,
-  TimelineResponse,
+  PageResponse,
+  ProximityStretchResponse,
   TeamLabel,
+  TrackSummaryResponse,
 } from './types';
 
 // --- Games ---
@@ -168,7 +171,12 @@ export async function getQualityReport(id: string): Promise<Record<string, unkno
   return res.data;
 }
 
-export async function getTimeline(id: string): Promise<TimelineResponse> {
-  const res = await api.get<TimelineResponse>(`/games/${id}/analysis/report`);
-  return res.data;
+async function getPage<Row>(id: string, list: string, page: number): Promise<LoadedPage<Row>> {
+  const params = { offset: page * ROWS_PER_PAGE, limit: ROWS_PER_PAGE };
+  const res = await api.get<PageResponse<Row>>(`/games/${id}/analysis/${list}`, { params });
+  return { page, ...res.data };
 }
+
+export const getTrackPage = (id: string, page: number) => getPage<TrackSummaryResponse>(id, 'tracks', page);
+
+export const getProximityPage = (id: string, page: number) => getPage<ProximityStretchResponse>(id, 'proximity', page);

@@ -1,19 +1,20 @@
 """Video quality analyser: computes QA metrics from a GameTimeline.
 
-Stateless — all computation derives from the GameTimeline data structure.
+Stateless — all computation derives from the GameTimeline data structure. Only the live play is judged: replays
+are not play to see (#19).
 """
 
 from __future__ import annotations
 
 import enum
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
 from playreveal.detection.models import DetectionClass
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline
+from playreveal.export.models import EnrichedTrackRecord, GameTimeline, Replay
 
 
 class CalibrationSource(enum.StrEnum):
@@ -24,10 +25,14 @@ class CalibrationSource(enum.StrEnum):
 
 
 class QualityReport(BaseModel):
-    """Summary of processing quality for a single video."""
+    """Summary of processing quality for a single video. What is judged are its live frames: all but the replays."""
 
     video_path: str
     total_frames: int
+    # Replays found (several in a row are one), their frames and what they last (#19).
+    replay_count: int = 0
+    replay_frames: int = 0
+    replay_seconds: float = 0.0
     avg_detections_per_frame: float
     frames_below_min_players: int
     track_id_switch_count: int
@@ -45,10 +50,14 @@ class QualityReport(BaseModel):
     # positions, distances and speeds rest on a mapping that was not verified.
     calibration_validated: bool | None = None
 
+    @property
+    def live_frames(self) -> int:
+        return self.total_frames - self.replay_frames
+
     def is_acceptable(self, config: Phase1Config) -> bool:
         """Return True if the pipeline output meets the quality thresholds of *config*."""
         low_coverage_ratio = (
-            self.frames_below_min_players / self.total_frames if self.total_frames > 0 else 1.0
+            self.frames_below_min_players / self.live_frames if self.live_frames > 0 else 1.0
         )
         return (
             low_coverage_ratio < config.quality_max_low_coverage_ratio
@@ -59,6 +68,7 @@ class QualityReport(BaseModel):
     def summary(self) -> str:
         return (
             f"Frames: {self.total_frames} | "
+            f"Replays: {self.replay_count} ({self.replay_seconds:.0f} s) | "
             f"Avg detections/frame: {self.avg_detections_per_frame:.1f} | "
             f"Below-min frames: {self.frames_below_min_players} | "
             f"ID switches: {self.track_id_switch_count} | "
@@ -68,14 +78,15 @@ class QualityReport(BaseModel):
         )
 
 
-def _lost_track_ratio(player_records: Iterable[EnrichedTrackRecord]) -> float:
-    """Frames inside the life of each track (first to last detection) with no detection, over those lives."""
+def _lost_track_ratio(player_records: Iterable[EnrichedTrackRecord], replays: Sequence[Replay]) -> float:
+    """Live frames inside the life of each track (first to last detection) with no detection, over those lives."""
     frames_by_track: dict[int, list[int]] = {}
     for r in player_records:
         frames_by_track.setdefault(r.track_id, []).append(r.frame_idx)
     span = lost = 0
     for frames in frames_by_track.values():
-        life = max(frames) - min(frames) + 1
+        first, last = min(frames), max(frames)
+        life = last - first + 1 - sum(len(replay.frames) for replay in replays if first < replay.first_frame_idx < last)
         span += life
         lost += life - len(set(frames))
     return lost / span if span else 0.0
@@ -85,20 +96,9 @@ class VideoQualityAnalyzer:
     """Computes QualityReport from a GameTimeline. No external dependencies."""
 
     def analyze(self, timeline: GameTimeline, config: Phase1Config) -> QualityReport:
-        records = timeline.records
-        if not records:
-            return QualityReport(
-                video_path=timeline.video_path,
-                total_frames=timeline.total_frames,
-                avg_detections_per_frame=0.0,
-                frames_below_min_players=timeline.total_frames,
-                track_id_switch_count=0,
-                ball_visibility_ratio=0.0,
-                avg_track_confidence=0.0,
-                lost_track_ratio=0.0,
-            )
-
-        total = timeline.total_frames
+        replayed = timeline.replayed_frames()
+        records = [r for r in timeline.records if r.frame_idx not in replayed]
+        total = timeline.total_frames - len(replayed)
         player_records = [
             r for r in records
             if r.detection_class == DetectionClass.PLAYER and r.is_in_court
@@ -115,14 +115,18 @@ class VideoQualityAnalyzer:
         }
         ball_ratio = min(len(ball_frames) / total, 1.0) if total > 0 else 0.0
 
-        avg_conf = sum(r.confidence for r in records) / len(records)
-        lost_ratio = _lost_track_ratio(r for r in records if r.detection_class == DetectionClass.PLAYER)
+        avg_conf = sum(r.confidence for r in records) / len(records) if records else 0.0
+        lost_ratio = _lost_track_ratio(
+            (r for r in records if r.detection_class == DetectionClass.PLAYER), timeline.replays)
 
         id_switches = self._count_id_switches(player_records)
 
         return QualityReport(
             video_path=timeline.video_path,
             total_frames=timeline.total_frames,
+            replay_count=len(timeline.replays),
+            replay_frames=len(replayed),
+            replay_seconds=len(replayed) / timeline.fps,
             avg_detections_per_frame=avg_per_frame,
             frames_below_min_players=frames_below,
             track_id_switch_count=id_switches,

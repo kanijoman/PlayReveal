@@ -1,4 +1,4 @@
-"""Unit tests for TeamClusterer — K-means clustering and team prediction."""
+"""Unit tests for TeamClusterer — K-means clustering and the suggested label."""
 
 from __future__ import annotations
 
@@ -55,35 +55,6 @@ class TestTeamClusterer:
         clusterer = TeamClusterer(n_clusters=3)
         with pytest.raises(InsufficientSamplesError):
             clusterer.fit(few)
-
-    def test_predict_team_returns_valid_cluster_index(self) -> None:
-        red = _make_samples([(0.0, 200.0, 200.0)] * 20)
-        blue = _make_samples([(120.0, 200.0, 200.0)] * 20, track_id_offset=20)
-        white = _make_samples([(60.0, 10.0, 240.0)] * 20, track_id_offset=40)
-
-        clusterer = TeamClusterer(n_clusters=3)
-        result = clusterer.fit(red + blue + white)
-
-        red_color = JerseyColor(h_mean=0.0, s_mean=200.0, v_mean=200.0, h_std=3.0)
-        cluster_idx = clusterer.predict_team(red_color, result)
-        assert 0 <= cluster_idx < 3
-
-    def test_similar_colors_map_to_same_cluster(self) -> None:
-        """Two similar red samples should predict the same cluster."""
-        red = _make_samples([(0.0, 200.0, 200.0)] * 25)
-        blue = _make_samples([(120.0, 200.0, 200.0)] * 25, track_id_offset=25)
-        white = _make_samples([(60.0, 10.0, 240.0)] * 25, track_id_offset=50)
-
-        clusterer = TeamClusterer(n_clusters=3)
-        result = clusterer.fit(red + blue + white)
-
-        c1 = clusterer.predict_team(
-            JerseyColor(h_mean=2.0, s_mean=195.0, v_mean=205.0, h_std=3.0), result
-        )
-        c2 = clusterer.predict_team(
-            JerseyColor(h_mean=1.0, s_mean=200.0, v_mean=200.0, h_std=3.0), result
-        )
-        assert c1 == c2
 
 
 class TestSuggestLabel:

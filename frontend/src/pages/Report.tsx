@@ -1,11 +1,13 @@
-import { useRef, useMemo, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getAnalysisStatus, getGame, getQualityReport, getTimeline } from '../api/games';
+import { getAnalysisStatus, getGame, getProximityPage, getQualityReport, getTrackPage } from '../api/games';
+import PagedTable from '../components/PagedTable';
 import QualitySection from '../components/QualitySection';
 import { useT } from '../i18n';
 import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
-import { buildTrackSummaries } from '../lib/trackSummaries';
+
+const seconds = (ms: number) => (ms / 1000).toFixed(2);
 
 export default function Report() {
   const t = useT();
@@ -33,18 +35,6 @@ export default function Report() {
     enabled: !!id,
   });
 
-  const { data: timeline, isLoading: timelineLoading } = useQuery({
-    queryKey: ['timeline', id],
-    queryFn: () => getTimeline(id!),
-    enabled: !!id && !!game?.timeline_path,
-    retry: false,
-  });
-
-  const trackSummaries = useMemo(
-    () => (timeline ? buildTrackSummaries(timeline.records) : []),
-    [timeline],
-  );
-
   const videoUrl = game?.video_filename ? `/media/${id}/${game.video_filename}` : null;
   const csvUrl = `/media/${id}/tracks.csv`;
 
@@ -62,6 +52,7 @@ export default function Report() {
   }
 
   if (!id) return null;
+  const moments = { gameId: id, selectedMs, onSeek: seekTo };
 
   return (
     <div className="p-6 space-y-8">
@@ -128,87 +119,40 @@ export default function Report() {
         </section>
       ) : null}
 
-      {/* Track browser */}
-      <section>
-        <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.trackBrowser}</h2>
-        {timelineLoading && <p className="text-gray-500 text-sm">{t.loadingTimeline}</p>}
-        {!timelineLoading && !timeline && <p className="text-gray-500 text-sm">{t.noTimeline}</p>}
-        {timeline && trackSummaries.length > 0 && (
-          <>
-            <p className="text-xs text-gray-500 mb-2">{t.seekHint} · {trackSummaries.length} {t.tracksCount}</p>
-            <div className="overflow-y-auto max-h-72 rounded border border-gray-700">
-              <table className="w-full text-sm text-left">
-                <thead className="text-xs text-gray-400 uppercase bg-gray-800 sticky top-0">
-                  <tr>
-                    <th className="px-3 py-2">{t.colTrackId}</th>
-                    <th className="px-3 py-2">{t.colClass}</th>
-                    <th className="px-3 py-2">{t.colFirstSeen}</th>
-                    <th className="px-3 py-2">{t.colFrames}</th>
-                    <th className="px-3 py-2">{t.colAvgVelocity}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trackSummaries.map((s) => (
-                    <tr
-                      key={s.track_id}
-                      onClick={() => seekTo(s.first_timestamp_ms)}
-                      className={`border-t border-gray-700 cursor-pointer transition-colors ${
-                        selectedMs === s.first_timestamp_ms
-                          ? 'bg-blue-900 text-white'
-                          : 'hover:bg-gray-700'
-                      }`}
-                    >
-                      <td className="px-3 py-2 font-mono">{s.track_id}</td>
-                      <td className="px-3 py-2 capitalize text-xs">{detectionClassLabel(t, s.detection_class)}</td>
-                      <td className="px-3 py-2">{(s.first_timestamp_ms / 1000).toFixed(2)}</td>
-                      <td className="px-3 py-2">{s.frame_count}</td>
-                      <td className="px-3 py-2">{s.avg_velocity === null ? '—' : s.avg_velocity.toFixed(2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </section>
-
-      {/* Proximity events */}
-      {timeline && (
-        <section>
-          <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.proximityEvents}</h2>
-          {timeline.proximity_records.length === 0 ? (
-            <p className="text-gray-500 text-sm">{t.noProximity}</p>
-          ) : (
-            <div className="overflow-y-auto max-h-64 rounded border border-gray-700">
-              <table className="w-full text-sm text-left">
-                <thead className="text-xs text-gray-400 uppercase bg-gray-800 sticky top-0">
-                  <tr>
-                    <th className="px-3 py-2">{t.colTimestamp}</th>
-                    <th className="px-3 py-2">{t.colTracks}</th>
-                    <th className="px-3 py-2">{t.colDistance}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {timeline.proximity_records.map((p, i) => (
-                    <tr
-                      key={i}
-                      onClick={() => seekTo(p.timestamp_ms)}
-                      className={`border-t border-gray-700 cursor-pointer transition-colors ${
-                        selectedMs === p.timestamp_ms
-                          ? 'bg-blue-900 text-white'
-                          : 'hover:bg-gray-700'
-                      }`}
-                    >
-                      <td className="px-3 py-2">{(p.timestamp_ms / 1000).toFixed(2)}</td>
-                      <td className="px-3 py-2 font-mono">{p.track_id_a} ↔ {p.track_id_b}</td>
-                      <td className="px-3 py-2">{p.distance_m.toFixed(2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+      {game?.timeline_path ? (
+        <>
+          <PagedTable
+            {...moments}
+            name="tracks"
+            title={t.trackBrowser}
+            empty={t.noTimeline}
+            load={getTrackPage}
+            startOf={(track) => track.first_timestamp_ms}
+            columns={[
+              { title: t.colTrackId, text: (track) => String(track.track_id) },
+              { title: t.colClass, text: (track) => detectionClassLabel(t, track.detection_class) },
+              { title: t.colStart, text: (track) => seconds(track.first_timestamp_ms) },
+              { title: t.colFrames, text: (track) => String(track.frame_count) },
+              { title: t.colAvgVelocity, text: (track) => track.avg_velocity_ms?.toFixed(2) ?? '—' },
+            ]}
+          />
+          <PagedTable
+            {...moments}
+            name="proximity"
+            title={t.proximityEvents}
+            empty={t.noProximity}
+            load={getProximityPage}
+            startOf={(pair) => pair.start_ms}
+            columns={[
+              { title: t.colStart, text: (pair) => seconds(pair.start_ms) },
+              { title: t.colEnd, text: (pair) => seconds(pair.end_ms) },
+              { title: t.colTracks, text: (pair) => `${pair.track_id_a} ↔ ${pair.track_id_b}` },
+              { title: t.colMinDistance, text: (pair) => pair.min_distance_m.toFixed(2) },
+            ]}
+          />
+        </>
+      ) : (
+        <p className="text-gray-500 text-sm">{t.noTimeline}</p>
       )}
     </div>
   );

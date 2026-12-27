@@ -78,6 +78,35 @@ class TestChangedFractions:
         assert len(list(changed_fractions([self._frame()] * 4, pixel_delta=25))) == 3
 
 
+class TestAStillCameraIsNotAFrozenPicture:
+    """Symptom: the alarm went off in a timeout, with the camera still and hardly anybody moving (adareva-sevilla-1,
+    1802-1807, #182). What tells them apart is the grain of the camera, which a picture that repeats does not have:
+    at the default thresholds, with shares and levels measured on the bench and on two whole matches."""
+
+    @staticmethod
+    def _ten_frames(share: float, levels: int) -> list[np.ndarray]:
+        """A picture where, from each frame to the next, that *share* of its pixels changes by that many *levels*."""
+        rng = np.random.default_rng(0)
+        frames = [np.full((100, 200), 100, dtype=np.uint8)]
+        for _ in range(9):
+            changed = rng.permutation(20_000).reshape(100, 200) < share * 20_000
+            frames.append(np.where(changed, np.where(frames[-1] == 100, 100 + levels, 100), frames[-1]).astype(np.uint8))
+        return frames
+
+    @pytest.mark.parametrize(("share", "levels", "frozen"), [
+        pytest.param(0.0014, 10, False, id="an empty court in a timeout"),
+        pytest.param(0.0, 0, True, id="a stuck picture"),
+        pytest.param(0.12, 4, True, id="a stuck picture, encoded again"),
+        pytest.param(0.0001, 40, True, id="a stuck picture with a spot of the encoder"),
+    ])
+    def test_the_grain_of_the_camera_tells_them_apart_regression(self, share: float, levels: int, frozen: bool) -> None:
+        cfg = EvaluationConfig()
+        fractions = list(changed_fractions(self._ten_frames(share, levels), pixel_delta=cfg.frozen_pixel_delta))
+        found = frozen_ranges(fractions, max_changed_fraction=cfg.frozen_max_changed_fraction,
+                              min_frames=cfg.frozen_min_frames)
+        assert found == ([(1, 10)] if frozen else [])
+
+
 class TestWarning:
     @staticmethod
     def _truth(*segments: tuple[int, int, SegmentKind]) -> ClipAnnotation:
