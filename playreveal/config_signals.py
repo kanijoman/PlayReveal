@@ -15,7 +15,8 @@ class MotionConfig(BaseModel):
 
     # The speed at an instant is that of the straight line that best fits the places of this long about it. From one
     # frame to the next, a third of the distance were jumps of the box, whose feet someone covers or uncovers.
-    # Measured on three matches: 1 s leaves 0.17 m/s of error and takes 0.1 m/s off the sprints.
+    # In simulated movements with the tremble of three videos, 1 s leaves 0.17 m/s of error and takes 0.1 m/s off the
+    # sprints. There is no GPS to compare with.
     window_s: float = Field(1.0, gt=0.0)
     # Someone unseen for longer than this begins again: an occlusion, not a sprint.
     max_gap_s: float = Field(0.4, gt=0.0)

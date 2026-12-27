@@ -51,7 +51,7 @@ class TestSpeed:
         assert np.abs(got - speed).max() < 0.6  # at the instants at which they change pace
 
     def test_who_stands_still_while_the_box_trembles_is_still(self) -> None:
-        tremble = np.random.default_rng(0).normal(0, 0.05, (200, 2))  # as measured in three matches
+        tremble = np.random.default_rng(0).normal(0, 0.05, (200, 2))  # as measured in three videos
         motions = _motion(range(200), lambda t: tuple(tremble[round(t * FPS)]))
         assert np.mean([bool(m.is_stationary) for m in motions]) > 0.95
 

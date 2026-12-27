@@ -38,7 +38,7 @@ Movimientos simulados (240 trayectorias, 46 minutos: parones, esprints, cambios 
 En 58 carreras de campo a campo (14-23 m en 4,5 s) el recorrido medido es, de mediana, 1,05 veces la línea recta (antes 1,55), y 1,02 en el percentil 10: suavizar no se come distancia. Tarda 0,3 s con los 95.000 registros de los 6 minutos.
 
 ## Qué no arregla
-- **El número que pasa a otra persona**: a más de 3 m se corta y se mide cada parte por su lado (0, 3 y 2 veces en los tres vídeos, sin contar los cortes de plano); más cerca cuenta como movimiento. Es cosa del seguimiento.
+- **El número que pasa a otra persona**: si el salto pasa de 3 m más lo que se corre mientras tanto (3,4 m entre dos fotogramas a 25 fps), se corta y se mide cada parte por su lado (0, 3 y 2 veces en los tres vídeos, sin contar los cortes de plano); uno más corto cuenta como movimiento. Es cosa del seguimiento.
 - **La posición de cada fotograma** (`court_pos`) sigue siendo la medida, con su temblor. La distancia es la suma de velocidad por tiempo.
 - La ventana de 1 s está medida con movimientos simulados, no con un GPS ni con otro sistema de seguimiento.
 

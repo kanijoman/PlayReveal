@@ -22,7 +22,7 @@ class EnrichedTrackRecord(BaseModel):
     bbox: BoundingBox
     # None = not known, here and in the speed below: `null` in the JSON, empty cells in the CSV.
     # Consumers must skip it, never read it as 0 (#20, #144). Position: the frame has no calibration, or
-    # the ball is in the air. Speed: that, the first record of a track, or after an occlusion or a cut.
+    # the ball is in the air. Speed: that, someone seen too briefly, or faster than anybody runs (#194).
     court_pos: CourtPoint | None
     confidence: float
     track_state: TrackState
