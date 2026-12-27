@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import os
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -204,16 +205,30 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
 # ---------------------------------------------------------------------------
 
 
+def fake_box(corners: list[float], cls: int = 0, confidence: float = 0.9) -> MagicMock:
+    """A box of YOLO; by default, of a person."""
+    box = MagicMock()
+    box.xyxy = np.array([corners], dtype=np.float32)
+    box.conf = np.array([confidence], dtype=np.float32)
+    box.cls = np.array([cls], dtype=np.float32)
+    return box
+
+
+def fake_yolo(see: Callable[[int], list[MagicMock] | None] = lambda _number: None) -> MagicMock:
+    """A YOLO that answers like the real one, with a result per picture. *see* gives the boxes of each, by its number in
+    the order they come."""
+    numbers = itertools.count()
+    model = MagicMock(names={0: "person", 32: "sports ball"})
+    model.predict.side_effect = lambda pictures, **_: [MagicMock(boxes=see(next(numbers))) for _ in pictures]
+    return model
+
+
 @pytest.fixture()
 def yolo_mock() -> Generator[MagicMock, None, None]:
-    """Patches ultralytics.YOLO. The mock returns empty inference results."""
-    mock_result = MagicMock()
-    mock_result.boxes = None  # triggers the "if boxes is None: continue" guard
-    mock_model = MagicMock()
-    mock_model.predict.return_value = [mock_result]
-
-    with patch("ultralytics.YOLO", return_value=mock_model):
-        yield mock_model
+    """Patches ultralytics.YOLO. The mock finds nothing."""
+    model = fake_yolo()
+    with patch("ultralytics.YOLO", return_value=model):
+        yield model
 
 
 # ---------------------------------------------------------------------------

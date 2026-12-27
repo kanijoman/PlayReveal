@@ -108,6 +108,10 @@ class Phase1Config(BaseModel):
     # Where the RF-DETR checkpoints live (RF-DETR's own cache); never downloaded during a run.
     rfdetr_weights_dir: Path = Path.home() / ".cache" / "roboflow" / "models"
 
+    # Frames that the detector sees at once. On the RTX 5070, with RF-DETR Small at 1080p, one takes 14.7 ms alone and 5.7
+    # among eight; sixteen at once are no faster (docs/evaluaciones/2026-12-28_partido-completo.md, #60).
+    detection_batch_size: int = Field(8, gt=0)
+
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
     # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
     # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.

@@ -119,7 +119,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Una repetición se reconoce porque enseña lo que ya salió**, no por el marcador; queda en la línea temporal, sin posiciones (27/12/2026, #19).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
-- **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
+- **Python como lenguaje único**; rendimiento por GPU (lotes y media precisión; sin motores exportados mientras no compensen, #60) y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
 - **Modelo de trabajo de BasketLab/AportIQ, merge commit, CodeRabbit bajo demanda, un PR abierto a la vez** (14/12/2026).
 
 ## Comandos

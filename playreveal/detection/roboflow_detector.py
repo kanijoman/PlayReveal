@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Sequence
 from typing import Any
 
 from playreveal.detection.class_names import class_for_name
 from playreveal.detection.detector import Detector, Found
+from playreveal.detection.models import DetectionBatch
 from playreveal.ingestion.preprocessor import ProcessedFrame
 
 logger = logging.getLogger(__name__)
@@ -32,12 +33,18 @@ class RoboflowPlayerDetector(Detector):
             self._client = InferenceHTTPClient(api_url=_API_URL, api_key=self._api_key)
             logger.info("Roboflow inference client ready (model=%s)", self._model_id)
 
-    def _find(self, frame: ProcessedFrame) -> Iterator[Found]:
+    def detect_batch(self, frames: Sequence[ProcessedFrame]) -> list[DetectionBatch]:
+        """One by one: when a request fails, those already answered must not be made, and paid for, again."""
+        return [batch for frame in frames for batch in super(RoboflowPlayerDetector, self).detect_batch([frame])]
+
+    def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
         self.load()
-        for seen in self._client.infer(frame.bgr_resized, model_id=self._model_id).get("predictions", []):
-            confidence = float(seen.get("confidence", 0.0))
-            if confidence >= self._confidence_threshold:
-                yield _corners(seen, frame), class_for_name(seen.get("class", "")), confidence
+        return [self._asked(frame) for frame in frames]
+
+    def _asked(self, frame: ProcessedFrame) -> list[Found]:
+        answer = self._client.infer(frame.bgr_resized, model_id=self._model_id)
+        return [(_corners(seen, frame), class_for_name(seen.get("class", "")), float(seen["confidence"]))
+                for seen in answer.get("predictions", []) if seen.get("confidence", 0.0) >= self._confidence_threshold]
 
 
 def _corners(seen: dict[str, Any], frame: ProcessedFrame) -> tuple[float, float, float, float]:

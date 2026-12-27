@@ -66,7 +66,7 @@ def _targets() -> list[Target]:
         Target(VideoReader, "frames", "decodificación", generator=True),
         Target(FramePreprocessor, "process", "preprocesado"),
         *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
-        Target(Detector, "detect", "detección (modelo)"),
+        Target(Detector, "detect_batch", "detección (modelo)"),
         Target(MultiObjectTracker, "update", "seguimiento"),
         Target(match_court, "calibrate_video", CALIBRATION_STAGE),
         Target(match_court, "follow", "cámara (seguirla)"),

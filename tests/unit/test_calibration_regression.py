@@ -6,7 +6,6 @@ confirms the fix holds.  Marker: pytest.mark.regression.
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -751,107 +750,28 @@ class TestHomographyInjectedIntoPipeline:
             "homography_matrix is provided"
         )
 
-    def test_pipeline_produces_nonzero_court_coords_when_matrix_supplied(
-        self, sample_config, reference_homography
+    def test_pipeline_places_people_on_the_court_when_matrix_supplied(
+        self, sample_config, reference_homography, tmp_path
     ) -> None:
-        """End-to-end: with a known homography matrix court_pos values in the
-        Phase1Result must be non-(0,0) for at least one record."""
-        from unittest.mock import patch as _patch
+        """End-to-end: with a known homography matrix, whoever is seen has a place on the court."""
+        import json
 
-        from playreveal.detection.failures import FailureTally
-        from playreveal.detection.models import (
-            BoundingBox,
-            Detection,
-            DetectionBatch,
-            DetectionClass,
-        )
-        from playreveal.ingestion.video_reader import VideoFrame
         from playreveal.pipeline.phase1 import Phase1Pipeline
+        from tests.conftest import fake_box, fake_yolo
+        from tests.unit.test_video_reader_truncation import make_avi
 
-        matrix = reference_homography.matrix
-
-        # One synthetic frame with one player detection
-        frame_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
-        mock_frame = VideoFrame(index=0, timestamp_ms=0.0, bgr=frame_bgr)
-        mock_bbox = BoundingBox(x_min=640.0, y_min=360.0, x_max=700.0, y_max=460.0)
-        mock_detection = Detection(
-            frame_idx=0,
-            timestamp_ms=0.0,
-            bbox=mock_bbox,
-            detection_class=DetectionClass.PLAYER,
-            confidence=0.9,
-        )
-        mock_batch = DetectionBatch(frame_idx=0, timestamp_ms=0.0, detections=[mock_detection])
-
-        with (
-            _patch("playreveal.pipeline.phase1.VideoReader") as MockVR,  # noqa: N806
-            _patch("playreveal.pipeline.phase1.FramePreprocessor") as MockFP,  # noqa: N806
-            _patch("playreveal.detection.factory.PlayerDetector") as MockDet,  # noqa: N806
-            _patch("playreveal.pipeline.phase1.MultiObjectTracker") as MockTrk,  # noqa: N806
-            _patch("playreveal.pipeline.phase1.TrackExporter") as MockExp,  # noqa: N806
-            _patch("playreveal.pipeline.phase1.VideoQualityAnalyzer") as MockQA,  # noqa: N806
-        ):
-            from playreveal.metrics.quality import QualityReport
-            from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
-
-            mock_qr = QualityReport(
-                video_path="fake.mp4",
-                total_frames=1,
-                avg_detections_per_frame=1.0,
-                frames_below_min_players=0,
-                track_id_switch_count=0,
-                ball_visibility_ratio=0.0,
-                avg_track_confidence=0.9,
-                lost_track_ratio=0.0,
+        somebody = fake_box([200, 90, 220, 140])
+        with patch("ultralytics.YOLO", return_value=fake_yolo(lambda _number: [somebody])):
+            result = Phase1Pipeline(sample_config).run(
+                make_avi(tmp_path / "game.avi"), homography_matrix=reference_homography.matrix
             )
-            MockQA.return_value.analyze.return_value = mock_qr
-
-            mock_snapshot = TrackSnapshot(
-                track_id=1,
-                frame_idx=0,
-                timestamp_ms=0.0,
-                bbox=mock_bbox,
-                confidence=0.9,
-                detection_class=DetectionClass.PLAYER,
-                state=TrackState.CONFIRMED,
-            )
-            mock_track_frame = TrackFrame(
-                snapshots=[mock_snapshot], frame_idx=0, timestamp_ms=0.0
-            )
-
-            MockVR.return_value.metadata.total_frames = 1
-            MockVR.return_value.metadata.fps = 25.0
-            MockVR.return_value.effective_total_frames = 1
-            MockVR.return_value.effective_fps = 25.0
-            MockVR.return_value.frames_delivered = 1
-            MockVR.return_value.missing_ratio = 0.0
-            MockVR.return_value.frames.return_value = iter([mock_frame])
-            MockFP.return_value.process.return_value = MagicMock(source_frame=mock_frame)
-            MockDet.return_value.detect.return_value = mock_batch
-            MockDet.return_value.failures = FailureTally()
-            MockTrk.return_value.update.return_value = mock_track_frame
-
-            mock_exporter = MagicMock()
-            mock_exporter.export_json.return_value = Path("fake_timeline.json")
-            MockExp.return_value = mock_exporter
-
-            pipeline = Phase1Pipeline(sample_config)
-            # sample_config has homography_points_path=None, so without injection
-            # the transformer would be None and all court coords would be (0, 0).
-            result = pipeline.run(Path("fake.mp4"), homography_matrix=matrix)
 
         assert result.success, f"Pipeline failed: {result.errors}"
-
-        # Verify the exporter received a GameTimeline whose records have
-        # non-(0,0) court positions.
-        export_call_args = mock_exporter.export_json.call_args
-        assert export_call_args is not None, "export_json was not called"
-        timeline = export_call_args[0][0]
-        assert len(timeline.records) > 0, "No track records produced"
-        first = timeline.records[0]
-        assert not (first.court_pos.x_m == 0.0 and first.court_pos.y_m == 0.0), (
-            f"court_pos is (0, 0) even with homography injected: {first.court_pos}"
-        )
+        records = json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]
+        assert records, "No track records produced"
+        # the feet, at (210, 140), with the court from (100, 100) to (1180, 620)
+        x_m, y_m = 110 / 1080 * 28, 40 / 520 * 15
+        assert all(r["court_pos"] == {"x_m": pytest.approx(x_m, abs=0.05), "y_m": pytest.approx(y_m, abs=0.05)} for r in records)
 
     def test_analysis_router_passes_homography_from_db(
         self, sample_config, api_client

@@ -4,42 +4,23 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-import numpy as np
 import pytest
 
 from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import DetectionClass
 from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
 from playreveal.detection.yolo_detector import PlayerDetector
+from tests.conftest import fake_box, fake_yolo
 from tests.unit.test_detector import _make_processed_frame
 
 pytestmark = pytest.mark.unit
 
 
-def _box(xyxy: list[float], conf: float = 0.9, cls: float = 0) -> MagicMock:
-    box = MagicMock()
-    box.xyxy = np.array([xyxy], dtype=np.float32)
-    box.conf = np.array([conf], dtype=np.float32)
-    box.cls = np.array([cls], dtype=np.float32)
-    return box
-
-
-def _model_returning(boxes: list[MagicMock]) -> MagicMock:
-    result = MagicMock()
-    result.boxes = MagicMock()
-    result.boxes.__iter__ = MagicMock(side_effect=lambda: iter(boxes))
-    result.boxes.__len__ = MagicMock(return_value=len(boxes))
-    model = MagicMock()
-    model.predict.return_value = [result]
-    model.names = {0: "person", 32: "sports ball"}
-    return model
-
-
 class TestDegenerateBoxes:
     def test_one_zero_width_box_costs_only_that_box_regression(self, sample_config) -> None:
         """Symptom: a width-0 YOLO box raised ValueError and the whole frame came back empty."""
-        boxes = [_box([10, 10, 60, 100]), _box([200, 50, 200, 120]), _box([300, 60, 350, 150])]
-        with patch("ultralytics.YOLO", return_value=_model_returning(boxes)):
+        boxes = [fake_box([10, 10, 60, 100]), fake_box([200, 50, 200, 120]), fake_box([300, 60, 350, 150])]
+        with patch("ultralytics.YOLO", return_value=fake_yolo(lambda _: boxes)):
             detector = PlayerDetector(model_path=sample_config.model_path, device="cpu")
             batch = detector.detect(_make_processed_frame())
         assert [d.detection_class for d in batch.detections] == [DetectionClass.PLAYER] * 2

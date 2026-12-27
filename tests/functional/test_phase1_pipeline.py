@@ -9,8 +9,11 @@ import numpy as np
 import pytest
 
 from playreveal.pipeline.phase1 import Phase1Pipeline
+from tests.conftest import fake_box, fake_yolo
 
 pytestmark = pytest.mark.functional
+
+_BALL = 32  # its COCO number
 
 
 def _make_video_file(tmp_path: Path) -> Path:
@@ -36,13 +39,7 @@ class TestPhase1PipelineEndToEnd:
         """Pipeline must complete and return success=True even with no detections."""
         video_path = _make_video_file(tmp_path)
 
-        # Mock YOLO to return empty results
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        mock_model = MagicMock()
-        mock_model.predict.return_value = [mock_result]
-
-        with patch("ultralytics.YOLO", return_value=mock_model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo()):
             pipeline = Phase1Pipeline(config=sample_config)
             result = pipeline.run(video_path)
 
@@ -53,12 +50,7 @@ class TestPhase1PipelineEndToEnd:
         """Pipeline must write timeline .json file to the output directory."""
         video_path = _make_video_file(tmp_path)
 
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        mock_model = MagicMock()
-        mock_model.predict.return_value = [mock_result]
-
-        with patch("ultralytics.YOLO", return_value=mock_model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo()):
             pipeline = Phase1Pipeline(config=sample_config)
             result = pipeline.run(video_path)
 
@@ -73,12 +65,7 @@ class TestPhase1PipelineEndToEnd:
 
         video_path = _make_video_file(tmp_path)
 
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        mock_model = MagicMock()
-        mock_model.predict.return_value = [mock_result]
-
-        with patch("ultralytics.YOLO", return_value=mock_model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo()):
             pipeline = Phase1Pipeline(config=sample_config)
             result = pipeline.run(video_path)
 
@@ -132,13 +119,8 @@ class TestPipelineEffectiveFpsRegression:
         video_path = _make_video_file(tmp_path)  # 50 frames at 25 fps
         cfg = sample_config.model_copy(update={"target_fps": 10.0})
 
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        mock_model = MagicMock()
-        mock_model.predict.return_value = [mock_result]
-
         with (
-            patch("ultralytics.YOLO", return_value=mock_model),
+            patch("ultralytics.YOLO", return_value=fake_yolo()),
             patch(
                 "playreveal.tracking.tracker.sv.ByteTrack", MagicMock(side_effect=sv.ByteTrack)
             ) as byte_track,
@@ -196,48 +178,12 @@ class TestBallDetectionBypassesTracker:
 
     def test_ball_detections_reach_timeline_records(self, sample_config, tmp_path) -> None:
         """When the detector finds BALL in a frame, the timeline must contain that BALL record."""
-        import numpy as np
-
-
         video_path = _make_video_file(tmp_path)
+        # The player goes through the tracker; the ball should not need it to reach the timeline.
+        player, ball = fake_box([100, 100, 160, 250], 0, 0.8), fake_box([600, 300, 630, 330], _BALL, 0.5)
+        model = fake_yolo(lambda number: [player, ball] if number == 0 else [])
 
-        # Player detection (normal — goes through tracker)
-        player_box = MagicMock()
-        player_box.xyxy = np.array([[100, 100, 160, 250]], dtype=np.float32)
-        player_box.conf = np.array([0.8], dtype=np.float32)
-        player_box.cls = np.array([0], dtype=np.float32)  # index 0 → person in COCO
-
-        # Ball detection (should bypass tracker and reach timeline directly)
-        ball_box = MagicMock()
-        ball_box.xyxy = np.array([[600, 300, 630, 330]], dtype=np.float32)
-        ball_box.conf = np.array([0.5], dtype=np.float32)
-        ball_box.cls = np.array([32], dtype=np.float32)  # COCO sports ball
-
-        # First call returns one player + one ball; subsequent calls return empty
-        mock_result_with_ball = MagicMock()
-        mock_result_with_ball.boxes = MagicMock()
-        mock_result_with_ball.boxes.__iter__ = MagicMock(
-            return_value=iter([player_box, ball_box])
-        )
-        mock_result_with_ball.boxes.__len__ = MagicMock(return_value=2)
-
-        mock_result_empty = MagicMock()
-        mock_result_empty.boxes = None
-
-        call_count = 0
-
-        def predict_side_effect(*args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return [mock_result_with_ball]
-            return [mock_result_empty]
-
-        mock_model = MagicMock()
-        mock_model.predict.side_effect = predict_side_effect
-        mock_model.names = {0: "person", 32: "sports ball"}
-
-        with patch("ultralytics.YOLO", return_value=mock_model):
+        with patch("ultralytics.YOLO", return_value=model):
             pipeline = Phase1Pipeline(config=sample_config)
             result = pipeline.run(video_path)
 
@@ -266,30 +212,10 @@ class TestSingleBallRecordPerFrame:
     def test_steady_ball_gives_exactly_one_record_per_frame(self, sample_config, tmp_path) -> None:
         import json
 
-        import numpy as np
-
         video_path = _make_video_file(tmp_path)
+        boxes = [fake_box([100, 100, 160, 250]), fake_box([600, 300, 630, 330], _BALL)]
 
-        def _box(xyxy: list[float], conf: float, cls: float) -> MagicMock:
-            box = MagicMock()
-            box.xyxy = np.array([xyxy], dtype=np.float32)
-            box.conf = np.array([conf], dtype=np.float32)
-            box.cls = np.array([cls], dtype=np.float32)
-            return box
-
-        def predict(*args, **kwargs):
-            result = MagicMock()
-            boxes = [_box([100, 100, 160, 250], 0.9, 0), _box([600, 300, 630, 330], 0.9, 32)]
-            result.boxes = MagicMock()
-            result.boxes.__iter__ = MagicMock(return_value=iter(boxes))
-            result.boxes.__len__ = MagicMock(return_value=2)
-            return [result]
-
-        mock_model = MagicMock()
-        mock_model.predict.side_effect = predict
-        mock_model.names = {0: "person", 32: "sports ball"}
-
-        with patch("ultralytics.YOLO", return_value=mock_model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo(lambda _: boxes)):
             result = Phase1Pipeline(config=sample_config).run(video_path)
 
         assert result.success is True
@@ -310,22 +236,13 @@ class TestPersistentInferenceFailure:
 
     @staticmethod
     def _run(sample_config, tmp_path, fail_every: int):
-        calls = 0
-
-        def predict(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            if fail_every and calls % fail_every == 0:
+        def see(number: int) -> None:
+            if (number + 1) % fail_every == 0:
                 raise RuntimeError("CUDA error: out of memory")
-            result = MagicMock()
-            result.boxes = None
-            return [result]
 
-        model = MagicMock()
-        model.predict.side_effect = predict
-        model.names = {0: "person", 32: "sports ball"}
-        with patch("ultralytics.YOLO", return_value=model):
-            return Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
+        one_by_one = sample_config.model_copy(update={"detection_batch_size": 1})  # so that the numbers are of frames
+        with patch("ultralytics.YOLO", return_value=fake_yolo(see)):
+            return Phase1Pipeline(config=one_by_one).run(_make_video_file(tmp_path))
 
     def test_every_frame_failing_fails_the_analysis_naming_the_error(self, sample_config, tmp_path) -> None:
         result = self._run(sample_config, tmp_path, fail_every=1)
@@ -352,15 +269,10 @@ class TestTruncatedVideoRegression:
 
         from tests.unit.test_video_reader_truncation import make_avi
 
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        model = MagicMock()
-        model.predict.return_value = [mock_result]
-        model.names = {0: "person", 32: "sports ball"}
         (tmp_path / "videos").mkdir()
         video = make_avi(tmp_path / "videos" / "game.avi", keep=keep)
         cfg = sample_config.model_copy(update={"target_fps": 25.0})
-        with patch("ultralytics.YOLO", return_value=model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo()):
             result = Phase1Pipeline(config=cfg).run(video)
         assert result.success is True, result.errors
         return result, json.loads(result.timeline_path.read_text(encoding="utf-8"))
@@ -381,12 +293,7 @@ class TestQualityWarningRegression:
     looked fine. The pipeline now reports it in ``errors`` (a warning: success stays True)."""
 
     def test_video_with_no_detections_warns_about_quality(self, sample_config, tmp_path) -> None:
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        model = MagicMock()
-        model.predict.return_value = [mock_result]
-        model.names = {0: "person", 32: "sports ball"}
-        with patch("ultralytics.YOLO", return_value=model):
+        with patch("ultralytics.YOLO", return_value=fake_yolo()):
             result = Phase1Pipeline(config=sample_config).run(_make_video_file(tmp_path))
         assert result.success is True
         assert any("calidad" in e.lower() for e in result.errors), result.errors
@@ -394,15 +301,11 @@ class TestQualityWarningRegression:
 
 class TestDetectorInputSizeFromConfig:
     def test_imgsz_comes_from_phase1_config_and_frames_are_original(self, sample_config, tmp_path) -> None:
-        mock_result = MagicMock()
-        mock_result.boxes = None
-        model = MagicMock()
-        model.predict.return_value = [mock_result]
-        model.names = {0: "person", 32: "sports ball"}
+        model = fake_yolo()
         cfg = sample_config.model_copy(update={"detector_imgsz": 960})
         with patch("ultralytics.YOLO", return_value=model):
             result = Phase1Pipeline(config=cfg).run(_make_video_file(tmp_path))
         assert result.success is True
         args, kwargs = model.predict.call_args
         assert kwargs["imgsz"] == 960
-        assert args[0].shape == (720, 1280, 3)  # the video's own size, not a resize
+        assert args[0][0].shape == (720, 1280, 3)  # the video's own size, not a resize

@@ -32,6 +32,7 @@ from playreveal.pipeline.steps import AnalysisStep
 from playreveal.pipeline.timeline import timeline_of
 from playreveal.tracking.models import TrackFrame
 from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
+from playreveal.utils.iteration import in_batches
 
 logger = logging.getLogger(__name__)
 
@@ -142,12 +143,13 @@ class Phase1Pipeline:
             matching_threshold=cfg.tracker_matching_threshold,
             track_activation_threshold=cfg.track_activation_threshold, frame_rate=fps,
         ))
-        for frame in reader.frames():
-            batch = detector.detect(preprocessor.process(frame))
-            seen.append(tracker.update(batch).with_ball(batch.ball()))
-            if total_frames > 0:
-                _cb(10.0 + 70.0 * frame.index / total_frames, AnalysisStep.DETECTING)
-            yield frame
+        for frames in in_batches(reader.frames(), cfg.detection_batch_size):
+            found = detector.detect_batch([preprocessor.process(frame) for frame in frames])
+            for frame, batch in zip(frames, found, strict=True):
+                seen.append(tracker.update(batch).with_ball(batch.ball()))
+                if total_frames > 0:
+                    _cb(10.0 + 70.0 * frame.index / total_frames, AnalysisStep.DETECTING)
+                yield frame
 
     def _finish(
         self, timeline: GameTimeline, calibration: dict[str, object], exporter: TrackExporter, _cb: ProgressCallback,

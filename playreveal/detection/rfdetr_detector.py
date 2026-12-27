@@ -6,7 +6,8 @@ own classes. ``rfdetr`` is imported lazily.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -60,14 +61,21 @@ class RfDetrPlayerDetector(Detector):
 
         return getattr(rfdetr, f"RFDETR{self.size.capitalize()}")(device=self._device, pretrain_weights=str(self._weights))
 
-    def _find(self, frame: ProcessedFrame) -> Iterator[Found]:
+    def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
         import cv2
 
         self.load()
         # OpenCV frames are BGR, RF-DETR expects RGB. Not with numpy: copying a reversed axis takes it 5 ms a frame (#60).
-        rgb = cv2.cvtColor(frame.source_frame.bgr, cv2.COLOR_BGR2RGB)
-        seen = self._model.predict(rgb, threshold=self._confidence_threshold, include_source_image=False)
-        for corners, confidence, number in zip(
-            seen.xyxy.tolist(), seen.confidence.tolist(), seen.class_id.tolist(), strict=True
-        ):
-            yield corners, _COCO_CLASSES.get(int(number)), float(confidence)
+        pictures = [cv2.cvtColor(frame.source_frame.bgr, cv2.COLOR_BGR2RGB) for frame in frames]
+        with _half_precision(self._device):
+            found = self._model.predict(pictures, threshold=self._confidence_threshold, include_source_image=False)
+        return [[(corners, _COCO_CLASSES.get(int(number)), float(confidence)) for corners, confidence, number in zip(
+            seen.xyxy.tolist(), seen.confidence.tolist(), seen.class_id.tolist(), strict=True)] for seen in found]
+
+
+def _half_precision(device: str) -> AbstractContextManager[Any]:
+    """On an NVIDIA GPU, float16 where PyTorch knows that it does no harm: it is faster and the boxes move 0.03 px. With
+    the whole model in float16 they move ten times more (#60)."""
+    import torch
+
+    return torch.autocast("cuda", dtype=torch.float16) if device.startswith("cuda") else nullcontext()

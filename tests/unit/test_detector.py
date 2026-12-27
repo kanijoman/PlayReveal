@@ -69,7 +69,7 @@ class TestPlayerDetector:
             def __init__(self, *args, **kwargs):  # type: ignore[override]
                 super().__init__(*args, **kwargs)
                 call_log.append("constructed")
-                self.predict.return_value = []
+                self.predict.side_effect = lambda pictures, **_: [MagicMock(boxes=None) for _ in pictures]
 
         with patch("ultralytics.YOLO", TrackingMock):
             detector = PlayerDetector(

@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import islice
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -24,6 +23,7 @@ from playreveal.court.matching import FrameFeatures
 from playreveal.court.models import CourtPoint
 from playreveal.court.propagation import is_shot_cut
 from playreveal.tracking.models import TrackSnapshot
+from playreveal.utils.iteration import in_batches
 
 _THREADS, _AHEAD = 8, 16  # frames whose features are extracted at once: they do not depend on each other
 
@@ -119,7 +119,7 @@ def _features_ahead(
     camera: MatchCamera, samples: Iterator[tuple[int, np.ndarray]]
 ) -> Iterator[tuple[int, FrameFeatures]]:
     with ThreadPoolExecutor(_THREADS) as pool:
-        while batch := list(islice(samples, _AHEAD)):
+        for batch in in_batches(samples, _AHEAD):
             features = pool.map(camera.see, [grey for _, grey in batch])
             yield from zip([number for number, _ in batch], features, strict=True)
 

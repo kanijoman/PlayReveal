@@ -1,0 +1,34 @@
+# Un partido completo de una vez (28/12/2026)
+
+## Contexto
+Un partido de FEB TV dura entre dos horas y dos horas y media de grabación. Hasta ahora no se podía analizar entero: 141 minutos pedían 15-18 GB de memoria y unas dos horas, y si algo fallaba había que empezar de cero (#17).
+
+- **Datos**: Coruña-Valencia (141 min, 1080p, 212.049 fotogramas) y los tres clips del banco con repeticiones. Base: `cc19aea`.
+- **Equipo**: RTX 5070 Laptop de 8 GB, 20 procesadores lógicos y 32 GB de memoria.
+
+## Detección por lotes y en media precisión (#60)
+La detección era el 63 % del tiempo de análisis. Medido en 384 fotogramas del minuto 30, con RF-DETR Small:
+
+| Cómo detecta | ms por fotograma | Detecciones que pierde y añade (de 5.265) | Lo que se mueve una caja (mediana) |
+|---|---|---|---|
+| De uno en uno, precisión completa (antes) | 14,7 | — | — |
+| De ocho en ocho | 8,2 | ninguna | 0 |
+| De ocho en ocho, el modelo entero en float16 | 5,3 | 13-16 y 12-17 | 0,26 px |
+| **De ocho en ocho, `autocast` a float16 (elegida)** | **5,7** | **7 y 10** | **0,03 px** |
+| De dieciséis en dieciséis, `autocast` | 5,7 | las mismas | 0,03 px |
+| De ocho en ocho, float16 y grafo compilado | 4,8 | como el modelo entero en float16 | 0,26 px |
+
+Las que cambian estaban en el umbral (0,45-0,49 de confianza). El grafo compilado gana menos de 1 ms, por debajo de lo que cuesta decodificar, y mueve las cajas diez veces más: no se exporta a ONNX ni a TensorRT.
+
+**El análisis entero, antes y después:**
+
+| | domusa-caceres-1 | claret-tgn-1 | adareva-sevilla-1 |
+|---|---|---|---|
+| Fotogramas por segundo, con la búsqueda de la pista | 18,9 → 29,7 | 18,3 → 31,2 | 19,5 → 31,7 |
+| Posiciones que siguen estando, a menos de 10 cm | 99,98 % | 99,60 % | 99,73 % |
+| Lo que se mueven (mediana) | 0,4 mm | 0,4 mm | 0,4 mm |
+| Metros recorridos | 143 → 143 | 1.040 → 1.035 | 625 → 626 |
+
+La nota del seguimiento de `domusa-caceres-1`, el único con personas anotadas, no cambia (HOTA 0,471, MOTA 0,703, balón 0,274/0,982).
+
+Si un lote falla, sus fotogramas se repiten uno a uno: solo queda vacío el que falla de verdad.

@@ -6,7 +6,7 @@ What each class of a model is comes from its own names (`class_names.class_map`)
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -71,17 +71,19 @@ class PlayerDetector(Detector):
         logger.info("Classes of %s: %s", path.name, classes)
         return _Yolo(model, classes)
 
-    def _find(self, frame: ProcessedFrame) -> Iterator[Found]:
+    def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
         self.load()
         assert self._everything is not None  # load() raises instead of leaving it unset
-        yield from self._seen_by(self._everything, frame)
+        found = self._seen_by(self._everything, frames)
         if self._ball is not None:
-            yield from (one for one in self._seen_by(self._ball, frame) if one[1] is DetectionClass.BALL)
+            for seen, balls in zip(found, self._seen_by(self._ball, frames), strict=True):
+                seen += [one for one in balls if one[1] is DetectionClass.BALL]
+        return found
 
-    def _seen_by(self, yolo: _Yolo, frame: ProcessedFrame) -> Iterator[Found]:
-        # The original frame: the model's own letterbox resizes it keeping the aspect ratio and the
+    def _seen_by(self, yolo: _Yolo, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
+        # The original frames: the model's own letterbox resizes them keeping the aspect ratio and the
         # boxes come back in original pixels (a resize to 1280x720 first squashed non-16:9 video).
         results = yolo.model.predict(
-            frame.source_frame.bgr, conf=self._confidence_threshold, imgsz=self._imgsz, verbose=False)
-        for box in (box for result in results for box in result.boxes or ()):
-            yield box.xyxy[0].tolist(), yolo.classes.get(int(box.cls[0])), float(box.conf[0])
+            [frame.source_frame.bgr for frame in frames], conf=self._confidence_threshold, imgsz=self._imgsz, verbose=False)
+        return [[(box.xyxy[0].tolist(), yolo.classes.get(int(box.cls[0])), float(box.conf[0])) for box in result.boxes or ()]
+                for result in results]

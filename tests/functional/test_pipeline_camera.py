@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import weakref
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 import cv2
@@ -13,8 +13,8 @@ import pytest
 
 from playreveal.camera.video import keyframe_numbers
 from playreveal.config import CameraConfig, Phase1Config
-from playreveal.detection.failures import FailureTally
-from playreveal.detection.models import Detection, DetectionBatch, DetectionClass
+from playreveal.detection.detector import Detector, Found
+from playreveal.detection.models import DetectionClass
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import CalibrationSource
@@ -44,21 +44,19 @@ def _people(frame: int) -> list[tuple[float, float]]:
     return [(x + speed * (frame - shot.start) / _FPS, 6.0), (14.0, 10.5), (13.0, 19.0)]
 
 
-class SeesEveryone:
+class SeesEveryone(Detector):
     """The detector: a box for each person in the picture."""
-
-    def __init__(self) -> None:
-        self.failures = FailureTally()
 
     def load(self) -> None: ...
 
-    def detect(self, processed: ProcessedFrame) -> DetectionBatch:
-        frame = processed.source_frame
-        boxes = [box_at(_LOOKS.take([frame.index]), x, y, _SIZE) for x, y in _people(frame.index)]
-        return DetectionBatch(frame_idx=frame.index, timestamp_ms=frame.timestamp_ms, detections=[
-            Detection(bbox=box, detection_class=DetectionClass.PLAYER, confidence=0.9, frame_idx=frame.index,
-                      timestamp_ms=frame.timestamp_ms)
-            for box in boxes if box.x_min > 0 and box.x_max < _SIZE[0] and box.y_max < _SIZE[1]])
+    def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
+        return [self._everyone(frame.source_frame.index) for frame in frames]
+
+    @staticmethod
+    def _everyone(number: int) -> list[Found]:
+        boxes = [box_at(_LOOKS.take([number]), x, y, _SIZE) for x, y in _people(number)]
+        return [((box.x_min, box.y_min, box.x_max, box.y_max), DetectionClass.PLAYER, 0.9) for box in boxes
+                if box.x_min > 0 and box.x_max < _SIZE[0] and box.y_max < _SIZE[1]]
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +78,7 @@ def analyse(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, weights_file: Path)
         labels, seen = line_labels(_LOOKS.take(keyframes)), [lines_seen and i not in _ADS for i in keyframes]
         model = FakeLines([image * ok for image, ok in zip(labels, seen, strict=True)])
         monkeypatch.setattr("playreveal.pipeline.match_court.CourtLineModel", lambda *_: model)
-        monkeypatch.setattr("playreveal.pipeline.phase1.build_detector", lambda _: SeesEveryone())
+        monkeypatch.setattr("playreveal.pipeline.phase1.build_detector", lambda _: SeesEveryone(0.45))
         cfg = Phase1Config(model_path=weights_file, output_dir=tmp_path, camera=_CFG, min_track_frames=1, min_players_per_frame=1)
         return Phase1Pipeline(cfg).run(video, **kwargs)  # type: ignore[arg-type]
 
