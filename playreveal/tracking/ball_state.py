@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from playreveal.config import BallContactConfig
 from playreveal.detection.models import DetectionClass
@@ -24,6 +24,20 @@ _IN_FLIGHT: dict[str, object] = {
     "velocity_ms": None, "acceleration_ms2": 0.0, "heading_deg": None, "is_stationary": None,
 }
 _OF_THE_HOLDER = ("court_pos", "is_in_court", "velocity_ms", "acceleration_ms2", "heading_deg", "is_stationary")
+
+
+def players_by_frame(records: Iterable[EnrichedTrackRecord]) -> dict[int, list[EnrichedTrackRecord]]:
+    """The records of the players of each frame; one without any is left out."""
+    players: dict[int, list[EnrichedTrackRecord]] = defaultdict(list)
+    for r in records:
+        if r.detection_class == DetectionClass.PLAYER:
+            players[r.frame_idx].append(r)
+    return players
+
+
+def in_the_hands_of(holder: EnrichedTrackRecord, ball: EnrichedTrackRecord) -> EnrichedTrackRecord:
+    """*ball* exactly where its holder stands, moving like them."""
+    return ball.model_copy(update={name: getattr(holder, name) for name in _OF_THE_HOLDER})
 
 
 def _holder(ball: EnrichedTrackRecord, players: Sequence[EnrichedTrackRecord], margin_frac: float) -> int | None:
@@ -74,10 +88,7 @@ def resolve_ball_contact(
 ) -> list[EnrichedTrackRecord]:
     """Records with the ball placed at its holder, moving like them, or flagged `ball_in_flight` (input order kept)."""
     cfg = config or BallContactConfig()
-    players: dict[int, list[EnrichedTrackRecord]] = defaultdict(list)
-    for r in records:
-        if r.detection_class == DetectionClass.PLAYER:
-            players[r.frame_idx].append(r)
+    players = players_by_frame(records)
     ball_idx = sorted((i for i, r in enumerate(records) if r.detection_class == DetectionClass.BALL),
                       key=lambda i: records[i].frame_idx)
     holders: list[EnrichedTrackRecord | None] = []
@@ -90,6 +101,6 @@ def resolve_ball_contact(
     flags = _held_flags(candidates, min_frames, gap_frames)
     out = list(records)
     for i, holder, held in zip(ball_idx, holders, flags, strict=True):
-        his = {name: getattr(holder, name) for name in _OF_THE_HOLDER} if held and holder is not None else _IN_FLIGHT
-        out[i] = records[i].model_copy(update=his)
+        out[i] = (in_the_hands_of(holder, records[i]) if held and holder is not None
+                  else records[i].model_copy(update=_IN_FLIGHT))
     return out
