@@ -66,6 +66,37 @@ class Replay(BaseModel):
         return range(self.first_frame_idx, self.last_frame_idx + 1)
 
 
+class TrackSummary(BaseModel):
+    """Someone, or the ball, for as long as they are followed under the same number."""
+
+    model_config = {"frozen": True}
+
+    track_id: int
+    detection_class: DetectionClass
+    first_timestamp_ms: float
+    frame_count: int
+    avg_velocity_ms: float | None  # of the speeds measured (m/s); None if none was, never 0
+
+
+class ProximityStretch(BaseModel):
+    """Two people close to each other for a while."""
+
+    model_config = {"frozen": True}
+
+    track_id_a: int
+    track_id_b: int
+    start_ms: float
+    end_ms: float
+    min_distance_m: float
+
+
+class TimelineSummary(BaseModel):
+    """What is listed of a timeline, in order of time and without its replays (#118)."""
+
+    tracks: list[TrackSummary]
+    proximity: list[ProximityStretch]
+
+
 class GameTimeline(BaseModel):
     """Top-level output artifact of Phase 1."""
 

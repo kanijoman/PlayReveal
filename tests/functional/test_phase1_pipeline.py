@@ -111,7 +111,8 @@ class TestOutputFolder:
     def test_the_results_go_where_they_are_asked_for(self, sample_config, tmp_path, yolo_mock) -> None:
         result = Phase1Pipeline(sample_config).run(_make_video_file(tmp_path), output_dir=tmp_path / "game-7")
         assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
-        assert (tmp_path / "game-7" / "tracks.csv").exists()
+        written = {file.name for file in (tmp_path / "game-7").iterdir()}
+        assert written == {"timeline.json", "tracks.csv", "summary.json"}  # the last one, what the web lists of it (#118)
 
 
 class TestPipelineEffectiveFpsRegression:

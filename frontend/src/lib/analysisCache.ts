@@ -5,6 +5,6 @@ import type { QueryClient } from '@tanstack/react-query';
  * it. If its status stayed as DONE, the page of the new analysis would go straight to the old report.
  */
 export function forgetAnalysis(client: QueryClient, gameId: string): void {
-  for (const key of ['analysis-status', 'quality-report', 'timeline']) client.removeQueries({ queryKey: [key, gameId] });
+  for (const key of ['analysis-status', 'quality-report', 'tracks', 'proximity']) client.removeQueries({ queryKey: [key, gameId] });
   client.invalidateQueries({ queryKey: ['games', gameId] });
 }

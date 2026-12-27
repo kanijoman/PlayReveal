@@ -25,6 +25,7 @@ from playreveal.export.track_exporter import TrackExporter
 from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
+from playreveal.metrics.summary import summarise
 from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
 from playreveal.pipeline.timeline import timeline_of
@@ -155,6 +156,7 @@ class Phase1Pipeline:
         _cb(88.0, AnalysisStep.EXPORTING)
         timeline_path = exporter.export_json(timeline)
         exporter.export_csv(timeline)
+        exporter.export_summary(summarise(timeline, self._config.proximity_max_gap_s))
 
         _cb(95.0, AnalysisStep.QUALITY)
         report = VideoQualityAnalyzer().analyze(timeline, self._config).model_copy(update=calibration)

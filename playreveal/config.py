@@ -165,6 +165,9 @@ class Phase1Config(BaseModel):
     # --- Signal derivation ---
     motion: MotionConfig = Field(default_factory=MotionConfig)
     proximity_max_distance_m: float = Field(4.0, gt=0.0)
+    # Two people around that distance are in and out of it all the time: apart for no longer than this, they are listed
+    # once. A minute of play has 2,600 stretches without it, 1,000 with it and 850 with twice as long.
+    proximity_max_gap_s: float = Field(0.5, gt=0.0)
 
     # --- Tracking quality ---
     min_track_frames: int = Field(10, gt=0)

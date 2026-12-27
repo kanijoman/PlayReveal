@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from playreveal.db.models import GameStatus, TeamLabel, TeamScope
+from playreveal.detection.models import DetectionClass
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -138,6 +139,36 @@ class AnalysisStatusResponse(BaseModel):
     progress_pct: float
     current_step: str
     errors: list[str]
+
+
+class TrackSummaryResponse(BaseModel):
+    track_id: int
+    detection_class: DetectionClass
+    first_timestamp_ms: float
+    frame_count: int
+    avg_velocity_ms: float | None  # m/s; null when no speed was measured, never 0
+
+    model_config = {"from_attributes": True}
+
+
+class TrackPageResponse(BaseModel):
+    total: int  # of the whole list
+    items: list[TrackSummaryResponse]
+
+
+class ProximityStretchResponse(BaseModel):
+    track_id_a: int
+    track_id_b: int
+    start_ms: float
+    end_ms: float
+    min_distance_m: float
+
+    model_config = {"from_attributes": True}
+
+
+class ProximityPageResponse(BaseModel):
+    total: int  # of the whole list
+    items: list[ProximityStretchResponse]
 
 
 class ExtractionStatusResponse(BaseModel):
