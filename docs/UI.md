@@ -25,7 +25,7 @@
 - `frontend/src/api/games.ts`: funciones de la API usadas con TanStack Query v5; el progreso (análisis, extracción) se consulta con `refetchInterval` en las páginas que lo muestran.
 - Lo que descarta un análisis terminado pasa por `withConsent` (`lib/analysisConsent.ts`): vuelve a leer la partida (el análisis pudo terminar con la página abierta), pregunta si hay algo que perder y dice al servidor lo que el usuario aceptó (`discard_analysis`; sin él responde 409).
 - Un análisis descartado (colores o pista de nuevo) o repetido se olvida entero (`lib/analysisCache.ts`): si su estado quedara en caché como `DONE`, la página del nuevo saltaría al informe viejo.
-- Una lista que crece con el vídeo se pide y se pinta por páginas (`lib/pages.ts`, `PagedTable`): un minuto de partido tiene unos 1.000 tramos de proximidad. La web no descarga la línea temporal.
+- Una lista que crece con el vídeo se pide y se pinta por páginas (`lib/pages.ts`, `PagedTable`): un minuto de partido tiene cientos de tramos de proximidad. La web no descarga la línea temporal.
 - `frontend/src/api/types.ts`: interfaces espejo de `playreveal/api/schemas.py`; sin `any`.
 
 ## i18n

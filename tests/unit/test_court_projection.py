@@ -112,6 +112,14 @@ class TestProximityUsesProjectedPositions:
         assert [(p.track_id_a, p.track_id_b, p.frame_idx, p.timestamp_ms, p.distance_m) for p in pairs] == [
             (1, 2, 3, 120.0, pytest.approx(1.0))]
 
+    def test_two_are_the_same_pair_whichever_is_seen_first_regression(self) -> None:
+        """Symptom (#210): the order in a frame changes from one to the next, so the report had (3, 7) and (7, 3) as two
+        pairs, and half of its rows were pieces of the same moments."""
+        positions = {3: CourtPoint(x_m=5.0, y_m=5.0), 7: CourtPoint(x_m=6.0, y_m=5.0)}
+        for order in ((3, 7), (7, 3)):
+            [pair] = proximity_pairs(self._frame(*order), positions, max_distance_m=4.0)
+            assert (pair.track_id_a, pair.track_id_b) == (3, 7)
+
     def test_tentative_tracks_make_no_pairs(self) -> None:
         positions = {1: CourtPoint(x_m=5.0, y_m=5.0), 2: CourtPoint(x_m=5.5, y_m=5.0)}
         frame = self._frame(1, 2, state=TrackState.TENTATIVE)
