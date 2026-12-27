@@ -28,7 +28,7 @@
 - `frontend/src/api/types.ts`: interfaces espejo de `playreveal/api/schemas.py`; sin `any`.
 
 ## i18n
-- `frontend/src/i18n/translations.ts` con secciones `es` y `en`; el tipo sale de `es` y `en` debe tener **exactamente las mismas claves en el mismo orden**. `useLang()` / `useT()` en `frontend/src/i18n/index.tsx`.
+- Un fichero por idioma, `frontend/src/i18n/es.ts` y `en.ts`, que `translations.ts` reúne; el tipo sale de `es` y `en` debe tener **exactamente las mismas claves en el mismo orden**. `useLang()` / `useT()` en `frontend/src/i18n/index.tsx`.
 - Todo texto visible con `useT()`; ninguna cadena literal en JSX ni en `alt`/`title`/`placeholder`. Clave nueva en ambos idiomas en el mismo commit. Lo hacen cumplir `src/i18n/__tests__` (mismas claves y orden en es y en, etiqueta es/en de cada punto de pista, sin texto literal en JSX).
 - El servidor manda claves, no texto: `analysis_current_step` (`AnalysisStep`) se traduce con `analysisStepLabel`, y los enums (`TEAM_A`, `PLAYER`, estados) con `lib/enumLabels.ts`. Las fechas se formatean con el idioma de la web.
 - Claves en camelCase descriptivas (`extractColors`, `reExtractColors`). Nunca mostrar un enum crudo (`TEAM_A`): mapear a una etiqueta traducida.
