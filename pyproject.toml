@@ -15,7 +15,8 @@ dependencies = [
   "opencv-python>=4.10",
   "pydantic>=2.7",
   "numpy>=1.26",
-  "pandas>=2.0",
+  # who is seen in a video and where, in columns, and its Parquet files (#17)
+  "polars>=2.2,<3",
   "fastapi>=0.111",
   "uvicorn[standard]>=0.30",
   "sqlalchemy>=2.0",
@@ -47,7 +48,6 @@ dev = [
   "radon>=6.0",
   "pre-commit>=3.7",
   "types-aiofiles>=23.2",
-  "pandas-stubs>=2.0",
 ]
 # Bench annotation with a local CVAT server (scripts/cvat_bench.py upload/download)
 annotation = [

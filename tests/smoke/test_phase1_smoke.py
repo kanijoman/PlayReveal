@@ -6,15 +6,16 @@ domusa-caceres-1 (data/bench, outside git).
 
 from __future__ import annotations
 
-import json
-
 import numpy as np
+import polars as pl
 import pytest
 
 from playreveal.config import Phase1Config
+from playreveal.export.track_exporter import read_timeline
 from playreveal.metrics.quality import CalibrationSource
 from playreveal.pipeline.phase1 import Phase1Pipeline, Phase1Result
 from playreveal.pipeline.weights import missing_weights
+from playreveal.tables import IS_PLAYER
 
 _CFG = Phase1Config(target_fps=5.0)  # 21 s of video: a hundred frames
 _VIDEO = _CFG.bench_dir / "clips" / "domusa-caceres-1.mp4"
@@ -39,10 +40,8 @@ def test_the_court_is_found_and_most_of_those_who_play_are_on_it(result: Phase1R
     assert report is not None and report.calibration_source is CalibrationSource.AUTOMATIC
     assert (report.court_frames_ratio or 0.0) > 0.95
 
-    people: dict[int, int] = {}  # by frame; those with nobody on the court are not in it
-    for record in json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]:
-        if record["detection_class"] == "PLAYER" and record["is_in_court"]:
-            people[record["frame_idx"]] = people.get(record["frame_idx"], 0) + 1
+    # Of each frame, but those with nobody on the court.
+    people = read_timeline(result.timeline_path).records.filter(IS_PLAYER, pl.col("is_in_court")).group_by("frame_idx").len()["len"]
     # Ten players and two referees, that the detector takes for players; so few frames a second lose the tracker some.
-    counts = [*people.values(), *[0] * (report.total_frames - len(people))]
+    counts = [*people, *[0] * (report.total_frames - len(people))]
     assert 7 <= np.median(counts) <= 14

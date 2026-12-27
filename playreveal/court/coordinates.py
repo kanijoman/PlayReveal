@@ -1,64 +1,58 @@
-"""Where on the court is what is seen in a video: frame by frame, or with one homography for all of it."""
+"""Where on the court is what is seen in a video, whose camera moves or stays still."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Protocol
 
-from playreveal.court.models import CourtPoint, HomographyMatrix
-from playreveal.detection.models import BoundingBox
-from playreveal.tracking.models import TrackSnapshot
+import numpy as np
 
+from playreveal.court.models import HomographyMatrix
 
-class FrameCourt(Protocol):
-    """The court as one frame sees it."""
-
-    def tracks_to_court(self, snapshots: Sequence[TrackSnapshot]) -> dict[int, CourtPoint]:
-        """Where each one stands, by track id; those with no place on the floor are left out."""
-        ...
+# From n pixels (n x 2), each of its own frame (n numbers), to where on the court they are (n x 2, m): NaN if nowhere.
+Placing = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 
-@dataclass(frozen=True)
+def _nowhere(frames: np.ndarray, _pixels: np.ndarray) -> np.ndarray:
+    return np.full((len(frames), 2), np.nan)
+
+
+@dataclass(frozen=True, eq=False)
 class VideoCourt:
-    """The court in every frame of a video where it is known."""
+    """The court in the frames of a video where it is known; by default, in none."""
 
-    frames: Mapping[int, FrameCourt]  # by frame number, in order
+    frames: np.ndarray = field(default_factory=lambda: np.empty(0, int))  # their numbers, in order
+    place: Placing = _nowhere  # of what is seen in them
     cuts: frozenset[int] = frozenset()  # first frame of every shot after the first
+
+    def places(self, frames: np.ndarray, pixels: np.ndarray) -> np.ndarray:
+        """Where on the court (n x 2, m) is what touches the floor at each of those *pixels*, each of its own frame.
+
+        NaN in the frames where the court is not known, and for what is not on the floor.
+        """
+        found, known = _nowhere(frames, pixels), np.isin(frames, self.frames)
+        found[known] = self.place(frames[known], pixels[known])
+        return found
 
     @cached_property
     def stretches(self) -> list[range]:
         """The frames in a row of the same shot that see the court: between two of these runs nobody can be followed."""
-        runs: list[range] = []
-        for number in self.frames:
-            if runs and number == runs[-1].stop and number not in self.cuts:
-                runs[-1] = range(runs[-1].start, number + 1)
-            else:
-                runs.append(range(number, number + 1))
-        return runs
+        begins = np.isin(self.frames, list(self.cuts)) | (np.diff(self.frames, prepend=self.frames[:1]) > 1)
+        runs = np.split(self.frames, np.flatnonzero(begins[1:]) + 1)
+        return [range(int(run[0]), int(run[-1]) + 1) for run in runs if len(run)]
+
+    def stretch_of(self, frames: np.ndarray) -> np.ndarray:
+        """Which of the stretches each of those *frames* is of, by its place among them; -1 if it does not see the court."""
+        which = np.searchsorted([run.start for run in self.stretches], frames, side="right") - 1
+        return np.where(np.isin(frames, self.frames), which, -1)
 
     def without(self, runs: Iterable[range]) -> VideoCourt:
         """The same, as if the court were not known in the frames of those *runs*."""
-        left_out = {number for run in runs for number in run}
-        return replace(self, frames={number: court for number, court in self.frames.items() if number not in left_out})
+        left_out = np.isin(self.frames, [number for run in runs for number in run])
+        return replace(self, frames=self.frames[~left_out])
 
 
-class CourtCoordinateTransformer:
-    """Applies a HomographyMatrix to convert pixel positions to court metres."""
-
-    def __init__(self, homography: HomographyMatrix) -> None:
-        self._homography = homography
-
-    def bbox_to_court(self, bbox: BoundingBox) -> CourtPoint:
-        """Court position of a box: its foot point (bottom centre, the ground contact), unrounded."""
-        return self._homography.apply(bbox.foot_point())
-
-    def track_to_court(self, snapshot: TrackSnapshot) -> CourtPoint:
-        """Transform a TrackSnapshot using its foot_point (ground contact)."""
-        return self.bbox_to_court(snapshot.bbox)
-
-    def tracks_to_court(self, snapshots: Sequence[TrackSnapshot]) -> dict[int, CourtPoint]:
-        """Project every snapshot of a frame in one vectorised call, keyed by track id."""
-        courts = self._homography.apply_batch([s.bbox.foot_point() for s in snapshots])
-        return {s.track_id: c for s, c in zip(snapshots, courts, strict=True)}
+def still_court(homography: HomographyMatrix, frames: int, cuts: frozenset[int] = frozenset()) -> VideoCourt:
+    """The court in all the *frames* of a video whose camera does not move."""
+    return VideoCourt(np.arange(frames), lambda _, pixels: homography.apply(pixels), cuts)

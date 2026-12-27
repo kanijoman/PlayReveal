@@ -21,7 +21,7 @@ from playreveal.config import Phase1Config, get_config  # noqa: E402
 from playreveal.evaluation.bench import CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.pipeline_adapter import timeline_to_prediction  # noqa: E402
 from playreveal.evaluation.predictions import RunStats, save_prediction  # noqa: E402
-from playreveal.export.models import GameTimeline  # noqa: E402
+from playreveal.export.track_exporter import read_timeline  # noqa: E402
 from playreveal.pipeline.phase1 import Phase1Pipeline  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
@@ -65,7 +65,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     wall_s = time.perf_counter() - start
     if not result.success or result.timeline_path is None:
         return "; ".join(result.errors) or "pipeline failed"
-    timeline = GameTimeline.model_validate_json(result.timeline_path.read_text(encoding="utf-8"))
+    timeline = read_timeline(result.timeline_path)
     vram_mb = None
     if track_vram:
         import torch
@@ -73,7 +73,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
         vram_mb = torch.cuda.max_memory_allocated() / 2**20
     run = RunStats(wall_s=wall_s, processed_fps=timeline.total_frames / wall_s, vram_peak_mb=vram_mb)
     save_prediction(timeline_to_prediction(timeline, clip=clip, run=run), args.out / clip.id)
-    print(f"{clip.id}: {len(timeline.records)} registros, {run.processed_fps:.1f} fps")
+    print(f"{clip.id}: {timeline.records.height} registros, {run.processed_fps:.1f} fps")
     return None
 
 

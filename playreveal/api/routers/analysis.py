@@ -174,15 +174,13 @@ def get_analysis_status(
     )
 
 
-def _summary(
-    game_id: str, session: Session = Depends(db_session), cfg: Phase1Config = Depends(config)
-) -> TimelineSummary:
+def _summary(game_id: str, session: Session = Depends(db_session)) -> TimelineSummary:
     """What the report lists of the analysis of a game."""
     game = _get_game_or_404(game_id, session)
     if game.timeline_path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not yet available")
     try:
-        return summary_of(Path(game.timeline_path), cfg.proximity_max_gap_s)
+        return summary_of(Path(game.timeline_path))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report file not found on disk") from exc
     except ValueError as exc:  # cut short, or written by a version whose timeline was another

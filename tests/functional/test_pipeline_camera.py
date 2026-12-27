@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import weakref
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -15,13 +14,14 @@ from playreveal.camera.video import keyframe_numbers
 from playreveal.config import CameraConfig, Phase1Config
 from playreveal.detection.detector import Detector, Found
 from playreveal.detection.models import DetectionClass
+from playreveal.export.models import GameTimeline, Replay
+from playreveal.export.track_exporter import read_timeline
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import CalibrationSource
 from playreveal.pipeline.phase1 import Phase1Pipeline, Phase1Result
 from playreveal.pipeline.steps import AnalysisStep
-from playreveal.signals.enrichment import enrich_video
-from playreveal.tracking.models import TrackFrame
+from tests.tables import rows
 from tests.unit.camera_scene import box_at, line_labels, panning_camera, pictures_of
 from tests.unit.test_camera_video import FakeLines
 
@@ -85,13 +85,13 @@ def analyse(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, weights_file: Path)
     return run
 
 
-def _timeline(result: Phase1Result) -> dict:
+def _timeline(result: Phase1Result) -> GameTimeline:
     assert result.success and result.timeline_path is not None, result.errors
-    return dict(json.loads(result.timeline_path.read_text(encoding="utf-8")))
+    return read_timeline(result.timeline_path)
 
 
-def _records(result: Phase1Result) -> list[dict]:
-    return list(_timeline(result)["records"])
+def _records(result: Phase1Result) -> list[SimpleNamespace]:
+    return rows(_timeline(result).records)
 
 
 class TestAnalysisWithAMovingCamera:
@@ -103,15 +103,14 @@ class TestAnalysisWithAMovingCamera:
         records = _records(result)
         assert result.errors == []
 
-        placed = {i: [r for r in records if r["frame_idx"] == i and r["court_pos"]] for i in range(200)}
-        assert not any(placed[i] for i in _ADS) and any(r["frame_idx"] in _ADS for r in records)
-        off = [min(np.hypot(r["court_pos"]["x_m"] - x, r["court_pos"]["y_m"] - y) for x, y in _people(i)[:2])
-               for i in (*_PLAY, *_BACK) for r in placed[i]]
+        placed = {i: [r.place for r in records if r.frame_idx == i and r.place] for i in range(200)}
+        assert not any(placed[i] for i in _ADS) and any(r.frame_idx in _ADS for r in records)
+        off = [min(np.hypot(x_m - x, y_m - y) for x, y in _people(i)[:2]) for i in (*_PLAY, *_BACK) for x_m, y_m in placed[i]]
         assert len(off) > 200 and np.mean(off) < 0.1 and max(off) < 0.25  # and nobody of beyond the sideline
 
-        running = [r["velocity_ms"] for r in records if r["court_pos"] and abs(r["court_pos"]["y_m"] - 6) < 1 and r["velocity_ms"]]
+        running = [r.velocity_ms for r in records if r.place and abs(r.place[1] - 6) < 1 and r.velocity_ms]
         assert np.median(running) == pytest.approx(5.0, rel=0.1)
-        assert max(r["velocity_ms"] or 0.0 for r in records) < 9.0  # nobody sprints from one shot to the next
+        assert max(r.velocity_ms or 0.0 for r in records) < 9.0  # nobody sprints from one shot to the next
 
         report = result.quality_report
         assert report is not None and report.calibration_source is CalibrationSource.AUTOMATIC
@@ -129,11 +128,10 @@ class TestAnalysisWithAMovingCamera:
         in two whole matches 10 and 14 minutes of them were counted twice."""
         result = analyse(video)
         timeline, instants = _timeline(result), [frame.timestamp_ms for frame in VideoReader(video).frames()]
-        assert timeline["replays"] == [{"first_frame_idx": 160, "last_frame_idx": 199,
-                                        "start_ms": instants[160], "end_ms": instants[199]}]
-        seen = [r for r in timeline["records"] if r["frame_idx"] in _REPLAY]
-        assert len(seen) > 40 and not any(r["court_pos"] or r["velocity_ms"] for r in seen)
-        assert not any(p["frame_idx"] in _REPLAY for p in timeline["proximity_records"])
+        assert timeline.replays == [Replay(first_frame_idx=160, last_frame_idx=199, start_ms=instants[160], end_ms=instants[199])]
+        seen = [r for r in rows(timeline.records) if r.frame_idx in _REPLAY]
+        assert len(seen) > 40 and all(r.in_replay and r.place is r.velocity_ms is None for r in seen)
+        assert not any(number in _REPLAY for number in timeline.proximity["frame_idx"])
         report = result.quality_report
         assert report is not None and (report.replay_count, report.replay_seconds) == (1, pytest.approx(1.6))
         assert report.total_frames == 200 and report.live_frames == 160
@@ -143,37 +141,16 @@ class TestAnalysisWithAMovingCamera:
     ) -> None:
         result = analyse(video, lines_seen=False)
         records = _records(result)
-        assert len(records) > 250 and not any(r["court_pos"] for r in records)
+        assert len(records) > 250 and not any(r.place for r in records)
         assert any("línea" in e for e in result.errors) and any("posiciones" in e for e in result.errors)
         report = result.quality_report
         assert report is not None and report.calibration_source is None and report.court_frames_ratio == 0.0
-
-    def test_what_was_seen_is_let_go_as_it_becomes_records(
-        self, video: Path, analyse: Callable[..., Phase1Result], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Those of a whole match take gigabytes: the two are not held at the same time."""
-        seen: list[weakref.ref[TrackFrame]] = []
-        left: list[TrackFrame] = []
-
-        def noted(frames: Iterable[TrackFrame]) -> Iterable[TrackFrame]:
-            for frame in frames:
-                seen.append(weakref.ref(frame))
-                yield frame
-
-        def enriched(frames: Iterable[TrackFrame], *rest: object, **settings: object) -> object:
-            found = enrich_video(noted(frames), *rest, **settings)  # type: ignore[arg-type]
-            left.extend(filter(None, (ref() for ref in seen)))
-            return found
-
-        monkeypatch.setattr("playreveal.pipeline.timeline.enrich_video", enriched)
-        analyse(video, lines_seen=False)
-        assert len(seen) == 200 and left == []
 
     def test_the_court_marked_by_hand_is_used_when_the_automatic_one_is_not_found(
         self, video: Path, analyse: Callable[..., Phase1Result]
     ) -> None:
         result = analyse(video, lines_seen=False, homography_matrix=np.diag([0.02, 0.02, 1.0]))
-        assert all((r["court_pos"] is None) == (r["frame_idx"] in _REPLAY) for r in _records(result))
+        assert all((r.place is None) == (r.frame_idx in _REPLAY) for r in _records(result))
         report = result.quality_report
         assert report is not None and report.calibration_source is CalibrationSource.MANUAL
         assert report.court_frames_ratio == 1.0 and any("no se mueva" in e for e in result.errors)

@@ -12,95 +12,67 @@ that merely crosses a defender's box in the image does not qualify.
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from collections.abc import Iterable, Sequence
 
-from playreveal.config import BallContactConfig
-from playreveal.detection.models import DetectionClass
-from playreveal.export.models import EnrichedTrackRecord
+import polars as pl
 
-_IN_FLIGHT: dict[str, object] = {
-    "ball_in_flight": True, "court_pos": None, "is_in_court": True,
-    "velocity_ms": None, "acceleration_ms2": 0.0, "heading_deg": None, "is_stationary": None,
-}
-_OF_THE_HOLDER = ("court_pos", "is_in_court", "velocity_ms", "acceleration_ms2", "heading_deg", "is_stationary")
+from playreveal.config import BallContactConfig, seconds_to_frames
+from playreveal.tables import BOX, IS_BALL, IS_PLAYER, as_table
+
+_HIS = "_of_player"  # what the columns of a player end in, next to those of the ball
+_OF_THE_HOLDER = ("court_x_m", "court_y_m", "is_in_court", "velocity_ms", "acceleration_ms2", "heading_deg", "is_stationary")
 
 
-def players_by_frame(records: Iterable[EnrichedTrackRecord]) -> dict[int, list[EnrichedTrackRecord]]:
-    """The records of the players of each frame; one without any is left out."""
-    players: dict[int, list[EnrichedTrackRecord]] = defaultdict(list)
-    for r in records:
-        if r.detection_class == DetectionClass.PLAYER:
-            players[r.frame_idx].append(r)
-    return players
+def resolve_ball_contact(records: pl.DataFrame, *, fps: float, config: BallContactConfig) -> pl.DataFrame:
+    """The *records* (`tables.DRAFT`) with the ball where its `holder` is, moving like them, or `ball_in_flight`.
 
-
-def in_the_hands_of(holder: EnrichedTrackRecord, ball: EnrichedTrackRecord) -> EnrichedTrackRecord:
-    """*ball* exactly where its holder stands, moving like them."""
-    return ball.model_copy(update={name: getattr(holder, name) for name in _OF_THE_HOLDER})
-
-
-def _holder(ball: EnrichedTrackRecord, players: Sequence[EnrichedTrackRecord], margin_frac: float) -> int | None:
-    """Index in *players* of the player whose widened box contains the ball centre (nearest centre)."""
-    cx, cy = ball.bbox.center
-    best: tuple[float, int] | None = None
-    for i, p in enumerate(players):
-        m = margin_frac * p.bbox.height
-        if p.bbox.x_min - m <= cx <= p.bbox.x_max + m and p.bbox.y_min - m <= cy <= p.bbox.y_max + m:
-            px, py = p.bbox.center
-            dist = math.hypot(cx - px, cy - py)
-            if best is None or dist < best[0]:
-                best = (dist, i)
-    return None if best is None else best[1]
-
-
-def _held_flags(candidates: list[tuple[int, int | None]], min_frames: int, gap_frames: int) -> list[bool]:
-    """Per ball record (in frame order): is it part of a long enough run on one player?
-
-    *candidates* is (frame, holder track id or None). A run continues while the holder is the
-    same and the frames are at most *gap_frames* apart.
+    In the same order. Only where the court is seen, and each stretch on its own: nobody has the ball from one shot to the
+    next (#20).
     """
-    flags = [False] * len(candidates)
-    start = 0
-    for i in range(1, len(candidates) + 1):
-        broken = (i == len(candidates) or candidates[i][1] != candidates[start][1]
-                  or candidates[i][0] - candidates[i - 1][0] > gap_frames)
-        if broken:
-            holder = candidates[start][1]
-            if holder is not None and candidates[i - 1][0] - candidates[start][0] + 1 >= min_frames:
-                flags[start:i] = [True] * (i - start)
-            start = i
-    return flags
+    numbered = records.with_row_index("row")
+    balls = numbered.filter(IS_BALL, pl.col("stretch").is_not_null()).drop("holder").sort("frame_idx")
+    held = _long_enough(balls.join(_nearest_player(balls, records, config.margin_frac), on="row", how="left"), fps, config)
+    nowhere = held.with_columns(
+        pl.lit(None).alias(name) for name in _OF_THE_HOLDER
+    ).with_columns(is_in_court=pl.lit(True), acceleration_ms2=pl.lit(0.0), ball_in_flight=pl.col("holder").is_null())
+    resolved = with_the_holder(as_table(nowhere, numbered.schema), records)
+    others = numbered.join(balls, on="row", how="anti")
+    return pl.concat([others, resolved]).sort("row").drop("row")
 
 
-def _frames_at_least(seconds: float, fps: float) -> int:
-    """Whole frames that last at least *seconds* (float noise ignored: 0.3 s at 10 fps is 3)."""
-    return max(1, math.ceil(seconds * fps - 1e-9))
+def with_the_holder(balls: pl.DataFrame, records: pl.DataFrame) -> pl.DataFrame:
+    """The *balls* exactly where their `holder` stands, moving like them; as they are if they have none, or nobody knows
+    where that player is in that frame."""
+    theirs = records.filter(IS_PLAYER, pl.col("court_x_m").is_not_null()).select(
+        "frame_idx", holder="track_id", theirs=pl.struct(_OF_THE_HOLDER))
+    known = pl.col("theirs").is_not_null()
+    return balls.join(theirs, on=["frame_idx", "holder"], how="left", maintain_order="left").with_columns(
+        pl.when(known).then(pl.col("theirs").struct.field(name)).otherwise(pl.col(name)).alias(name) for name in _OF_THE_HOLDER
+    ).drop("theirs")
 
 
-def _frames_at_most(seconds: float, fps: float) -> int:
-    """Whole frames that last at most *seconds*."""
-    return max(1, math.floor(seconds * fps + 1e-9))
+def _nearest_player(balls: pl.DataFrame, records: pl.DataFrame, margin_frac: float) -> pl.DataFrame:
+    """The `holder` that each row of the *balls* would have: the player whose widened box has it inside, the one whose
+    middle is the nearest if there are several. Only the rows with one."""
+    players = records.filter(IS_PLAYER).select("frame_idx", "track_id", pl.col(BOX).name.suffix(_HIS))
+    margin = margin_frac * (pl.col(f"y_max{_HIS}") - pl.col(f"y_min{_HIS}"))
+    inside = [_middle(axis).is_between(pl.col(f"{axis}_min{_HIS}") - margin, pl.col(f"{axis}_max{_HIS}") + margin) for axis in "xy"]
+    distance = pl.sum_horizontal((_middle(axis) - _middle(axis, _HIS)) ** 2 for axis in "xy")
+    near = balls.select("row", "frame_idx", *BOX).join(players, on="frame_idx", maintain_order="left_right").filter(*inside)
+    return near.sort("row", distance, maintain_order=True).unique("row", keep="first").select("row", holder="track_id")
 
 
-def resolve_ball_contact(
-    records: Sequence[EnrichedTrackRecord], *, fps: float, config: BallContactConfig | None = None,
-) -> list[EnrichedTrackRecord]:
-    """Records with the ball placed at its holder, moving like them, or flagged `ball_in_flight` (input order kept)."""
-    cfg = config or BallContactConfig()
-    players = players_by_frame(records)
-    ball_idx = sorted((i for i, r in enumerate(records) if r.detection_class == DetectionClass.BALL),
-                      key=lambda i: records[i].frame_idx)
-    holders: list[EnrichedTrackRecord | None] = []
-    for i in ball_idx:
-        frame_players = players.get(records[i].frame_idx, [])
-        k = _holder(records[i], frame_players, cfg.margin_frac)
-        holders.append(None if k is None else frame_players[k])
-    min_frames, gap_frames = _frames_at_least(cfg.min_contact_s, fps), _frames_at_most(cfg.gap_s, fps)
-    candidates = [(records[i].frame_idx, h.track_id if h else None) for i, h in zip(ball_idx, holders, strict=True)]
-    flags = _held_flags(candidates, min_frames, gap_frames)
-    out = list(records)
-    for i, holder, held in zip(ball_idx, holders, flags, strict=True):
-        out[i] = (in_the_hands_of(holder, records[i]) if held and holder is not None
-                  else records[i].model_copy(update=_IN_FLIGHT))
-    return out
+def _middle(axis: str, of: str = "") -> pl.Expr:
+    return (pl.col(f"{axis}_min{of}") + pl.col(f"{axis}_max{of}")) / 2
+
+
+def _long_enough(balls: pl.DataFrame, fps: float, cfg: BallContactConfig) -> pl.DataFrame:
+    """The *balls*, in the order of their frames, without the holders who do not have it for long enough.
+
+    It goes on while the holder is the same and it is not unseen for too long.
+    """
+    at_least = max(1, math.ceil(cfg.min_contact_s * fps - 1e-9))  # whole frames (float noise ignored: 0.3 s at 10 fps is 3)
+    goes_on = (pl.col("holder").eq_missing(pl.col("holder").shift()) & (pl.col("stretch") == pl.col("stretch").shift())
+               & (pl.col("frame_idx").diff() <= seconds_to_frames(cfg.gap_s, fps))).fill_null(False)
+    lasts = pl.col("frame_idx").max() - pl.col("frame_idx").min() + 1
+    return balls.with_columns(run=(~goes_on).cum_sum()).with_columns(
+        holder=pl.when(lasts.over("run") >= at_least).then(pl.col("holder"))).drop("run")

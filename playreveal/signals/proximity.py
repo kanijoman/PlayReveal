@@ -2,26 +2,28 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
-from itertools import combinations
+import numpy as np
+import polars as pl
 
-from playreveal.court.models import CourtPoint
-from playreveal.export.models import ProximityRecord
-from playreveal.tracking.models import TrackFrame
+from playreveal.tables import IS_PLAYER, PROXIMITY, as_table
+from playreveal.tracking.models import TrackState
 
 
-def proximity_pairs(
-    frame: TrackFrame, positions: Mapping[int, CourtPoint], max_distance_m: float
-) -> list[ProximityRecord]:
-    """The pairs of confirmed players of a frame at no more than *max_distance_m* from each other, the smaller number first.
+def close_pairs(records: pl.DataFrame, max_distance_m: float) -> pl.DataFrame:
+    """The confirmed players at no more than *max_distance_m* from each other in each frame (`tables.PROXIMITY`).
 
-    *positions* are the places on the court of those in the frame who have one, by track.
+    The smaller number goes first: seen in either order, they are the same pair (#210).
     """
-    placed = [(s.track_id, positions[s.track_id])
-              for s in sorted(frame.confirmed_players(), key=lambda s: s.track_id) if s.track_id in positions]
-    apart = ((a, b, math.hypot(here.x_m - there.x_m, here.y_m - there.y_m))
-             for (a, here), (b, there) in combinations(placed, 2))
-    return [ProximityRecord(track_id_a=a, track_id_b=b, frame_idx=frame.frame_idx, timestamp_ms=frame.timestamp_ms,
-                            distance_m=distance)
-            for a, b, distance in apart if distance <= max_distance_m]
+    placed = records.filter(
+        IS_PLAYER, pl.col("track_state") == TrackState.CONFIRMED, pl.col("court_x_m").is_not_null()).sort("frame_idx", "track_id")
+    frames, places = placed["frame_idx"].to_numpy(), placed.select("court_x_m", "court_y_m").to_numpy()
+    pairs, apart = [np.empty((0, 2), int)], 1
+    while len(first := np.flatnonzero(frames[apart:] == frames[:-apart])):  # each one with the one so many rows below
+        pairs.append(np.column_stack([first, first + apart]))
+        apart += 1
+    one, other = np.concatenate(pairs).T
+    distance = np.hypot(*(places[one] - places[other]).T)
+    near = distance <= max_distance_m
+    found = placed[one[near]].with_columns(
+        track_id_a=pl.col("track_id"), track_id_b=placed["track_id"][other[near]], distance_m=pl.Series(distance[near]))
+    return as_table(found, PROXIMITY).sort("frame_idx", "track_id_a", "track_id_b")

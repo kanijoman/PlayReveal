@@ -32,3 +32,14 @@ Las que cambian estaban en el umbral (0,45-0,49 de confianza). El grafo compilad
 La nota del seguimiento de `domusa-caceres-1`, el único con personas anotadas, no cambia (HOTA 0,471, MOTA 0,703, balón 0,274/0,982).
 
 Si un lote falla, sus fotogramas se repiten uno a uno: solo queda vacío el que falla de verdad.
+
+## Los registros, en tablas (#17)
+Lo que se sabe de cada persona en cada fotograma era un objeto de Python por registro, y la línea temporal, un JSON con todos. Ahora son tablas (polars), escritas en Parquet. **Los registros son los mismos**: en los tres clips del banco coinciden los 52.611, y ninguna medida cambia en más de una millonésima.
+
+Con los registros de un clip repetidos hasta el tamaño de un partido (3,25 millones; 2,7 millones de pares), todo lo que se hace con ellos después de seguir a cada persona:
+
+| | Antes (estimado de 6 minutos medidos) | Ahora (medido) |
+|---|---|---|
+| Medir el movimiento, limpiar, pares y resumen | — | 5 s |
+| Escribir la línea temporal | JSON de unos 2 GB | 0,1 s y 30 MB |
+| Memoria del proceso, máximo | 15-18 GB | 3,4 GB, sin los modelos |

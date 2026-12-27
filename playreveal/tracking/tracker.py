@@ -1,18 +1,16 @@
-"""Multi-object tracker wrapping ByteTrack via the supervision library.
-
-Single responsibility: maintain track identities across frames.
-Delegates all tracking math to supervision.ByteTracker.
-"""
+"""Who is who from frame to frame: ByteTrack, from the supervision library, on what was detected in a whole video."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+import polars as pl
 import supervision as sv
 
-from playreveal.detection.models import BoundingBox, DetectionBatch, DetectionClass
-from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
+from playreveal.tables import BOX, IS_BALL, TRACKS, as_table
+from playreveal.tracking.models import BALL_TRACK_ID, TrackState
 
 
 @dataclass(frozen=True)
@@ -25,7 +23,7 @@ class TrackerConfig:
     matching_threshold: float = 0.8
     # Minimum confidence for a detection to open a new track.
     track_activation_threshold: float = 0.45
-    # fps of the stream fed to update(); ByteTrack scales lost_track_buffer by it.
+    # fps of the frames processed; ByteTrack scales lost_track_buffer by it.
     frame_rate: float = 25.0
 
 
@@ -33,97 +31,56 @@ class TrackerConfig:
 _BYTETRACK_NEW_TRACK_MARGIN = 0.1
 
 
-class MultiObjectTracker:
-    """Wraps supervision.ByteTracker and produces TrackFrame objects."""
+def follow_everyone(
+    detections: pl.DataFrame, instants: np.ndarray, config: TrackerConfig,
+    progress_cb: Callable[[int, int], None] | None = None,
+) -> pl.DataFrame:
+    """The *detections* of a video with the number of whoever each one is (`tables.TRACKS`), in the order of its frames.
 
-    def __init__(self, config: TrackerConfig = TrackerConfig()) -> None:
-        self._config = config
-        self._tracker = self._new_byte_track()
-        # Maps track_id → DetectionClass — preserved across frames for consistency.
-        self._class_registry: dict[int, DetectionClass] = {}
-        self._hits: dict[int, int] = {}
+    *instants* are those of all the frames (ms), because those in which nobody is seen go by too. The ball is not
+    followed, a single thing, tiny and seen for moments: it is the best one of each frame. *progress_cb* is given the frames
+    done and how many there are.
+    """
+    people = _followed(detections.filter(~IS_BALL), len(instants), config, progress_cb)
+    balls = detections.filter(IS_BALL).sort("confidence", descending=True, maintain_order=True)
+    ball = balls.unique("frame_idx", keep="first", maintain_order=True).with_columns(
+        track_id=pl.lit(BALL_TRACK_ID), track_state=pl.lit(TrackState.CONFIRMED.value))
+    everyone = pl.concat([as_table(seen.with_columns(timestamp_ms=pl.Series(instants[seen["frame_idx"].to_numpy()])), TRACKS)
+                          for seen in (people, ball)])
+    return everyone.sort("frame_idx", maintain_order=True)
 
-    def reset(self) -> None:
-        """Reset tracker state. Call at the start of each new video."""
-        self._tracker = self._new_byte_track()
-        self._class_registry.clear()
-        self._hits.clear()
 
-    def _new_byte_track(self) -> sv.ByteTrack:
-        return sv.ByteTrack(
-            # Compensate the library's +0.1 so the configured value is the one that opens a track.
-            track_activation_threshold=max(
-                0.0, self._config.track_activation_threshold - _BYTETRACK_NEW_TRACK_MARGIN
-            ),
-            lost_track_buffer=self._config.max_age,
-            minimum_matching_threshold=self._config.matching_threshold,
-            frame_rate=self._config.frame_rate,
-        )
+def _followed(
+    people: pl.DataFrame, frames: int, config: TrackerConfig, progress_cb: Callable[[int, int], None] | None
+) -> pl.DataFrame:
+    """Those of the *people* that ByteTrack follows, each with the number of their track and its state."""
+    tracker = _byte_track(config)
+    boxes, confidence = people.select(BOX).to_numpy(), people["confidence"].to_numpy()
+    first = np.searchsorted(people["frame_idx"].to_numpy(), np.arange(frames + 1))
+    rows, numbers = [np.empty(0, int)], [np.empty(0, int)]  # of those followed in each frame
+    for frame in range(frames):
+        here = np.arange(first[frame], first[frame + 1])
+        found = tracker.update_with_detections(sv.Detections(boxes[here], confidence=confidence[here], data={"row": here}))
+        if len(found):
+            rows.append(np.asarray(found.data["row"], int))
+            numbers.append(np.asarray(found.tracker_id, int))
+        if progress_cb is not None:
+            progress_cb(frame + 1, frames)
+    followed = people[np.concatenate(rows)].with_columns(track_id=pl.Series(np.concatenate(numbers)))
+    times_seen = pl.int_range(1, pl.len() + 1).over("track_id")
+    return followed.with_columns(
+        # Nobody goes from player to referee: they are what they were the first time.
+        detection_class=pl.col("detection_class").first().over("track_id"),
+        track_state=pl.when(times_seen < config.min_hits).then(pl.lit(TrackState.TENTATIVE.value))
+        .otherwise(pl.lit(TrackState.CONFIRMED.value)),
+    )
 
-    def update(self, batch: DetectionBatch) -> TrackFrame:
-        """Feed a detection batch and get back a TrackFrame."""
-        sv_detections = self._to_sv_detections(batch)
-        tracked = self._tracker.update_with_detections(sv_detections)
-        snapshots = self._to_snapshots(tracked, batch)
-        return TrackFrame(
-            frame_idx=batch.frame_idx,
-            timestamp_ms=batch.timestamp_ms,
-            snapshots=snapshots,
-        )
 
-    def _to_sv_detections(self, batch: DetectionBatch) -> sv.Detections:
-        # The ball is not a tracked object (one instance, tiny, short hits): the pipeline
-        # injects the best ball detection per frame itself, so it never enters ByteTrack.
-        detections = [d for d in batch.detections if d.detection_class != DetectionClass.BALL]
-        if not detections:
-            return sv.Detections.empty()
-        xyxy = np.array(
-            [[d.bbox.x_min, d.bbox.y_min, d.bbox.x_max, d.bbox.y_max] for d in detections],
-            dtype=np.float32,
-        )
-        confidence = np.array([d.confidence for d in detections], dtype=np.float32)
-        class_id = np.array(
-            [list(DetectionClass).index(d.detection_class) for d in detections],
-            dtype=int,
-        )
-        return sv.Detections(xyxy=xyxy, confidence=confidence, class_id=class_id)
-
-    def _to_snapshots(self, tracked: sv.Detections, batch: DetectionBatch) -> list[TrackSnapshot]:
-        if tracked.tracker_id is None or len(tracked) == 0:
-            return []
-        snapshots: list[TrackSnapshot] = []
-        for i, track_id in enumerate(tracked.tracker_id):
-            tid = int(track_id)
-            self._hits[tid] = self._hits.get(tid, 0) + 1
-            cls = self._resolve_class(tracked, i, tid)
-            state = self._resolve_state(tid)
-            x1, y1, x2, y2 = tracked.xyxy[i]
-            conf = float(tracked.confidence[i]) if tracked.confidence is not None else 0.5
-            snapshots.append(
-                TrackSnapshot(
-                    track_id=tid,
-                    detection_class=cls,
-                    state=state,
-                    bbox=BoundingBox(
-                        x_min=float(x1), y_min=float(y1), x_max=float(x2), y_max=float(y2)
-                    ),
-                    confidence=conf,
-                    frame_idx=batch.frame_idx,
-                    timestamp_ms=batch.timestamp_ms,
-                )
-            )
-        return snapshots
-
-    def _resolve_class(self, tracked: sv.Detections, idx: int, track_id: int) -> DetectionClass:
-        if track_id not in self._class_registry:
-            class_id = int(tracked.class_id[idx]) if tracked.class_id is not None else 0
-            classes = list(DetectionClass)
-            cls = classes[class_id] if class_id < len(classes) else DetectionClass.PLAYER
-            self._class_registry[track_id] = cls
-        return self._class_registry[track_id]
-
-    def _resolve_state(self, track_id: int) -> TrackState:
-        hits = self._hits.get(track_id, 0)
-        if hits < self._config.min_hits:
-            return TrackState.TENTATIVE
-        return TrackState.CONFIRMED
+def _byte_track(config: TrackerConfig) -> sv.ByteTrack:
+    return sv.ByteTrack(
+        # Compensate the library's +0.1 so the configured value is the one that opens a track.
+        track_activation_threshold=max(0.0, config.track_activation_threshold - _BYTETRACK_NEW_TRACK_MARGIN),
+        lost_track_buffer=config.max_age,
+        minimum_matching_threshold=config.matching_threshold,
+        frame_rate=config.frame_rate,
+    )

@@ -11,9 +11,10 @@ from playreveal.camera.calibration import CourtNotFoundError, MatchCamera
 from playreveal.camera.path import follow
 from playreveal.camera.video import calibrate_video
 from playreveal.config import Phase1Config
-from playreveal.court.coordinates import FrameCourt, VideoCourt
+from playreveal.court.coordinates import VideoCourt, still_court
 from playreveal.court.court_models import CourtLineModel
 from playreveal.court.matching import grey_picture
+from playreveal.court.models import HomographyMatrix
 from playreveal.court.propagation import shot_starts
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.metrics.quality import CalibrationSource
@@ -24,7 +25,7 @@ class MatchCourt:
     """What is known of the court before going through the video: one of the two, or nothing."""
 
     camera: MatchCamera | None = None  # found in the video
-    by_hand: FrameCourt | None = None  # from points of one frame: the same for all of them
+    by_hand: HomographyMatrix | None = None  # from points of one frame: the same for all of them
 
     @property
     def source(self) -> CalibrationSource | None:
@@ -45,7 +46,7 @@ class MatchCourt:
             court = path.court((video.metadata.width, video.metadata.height))
         else:
             cuts = frozenset(shot_starts(grays, cfg.court_tracking))  # and with them, every frame has gone by
-            court = VideoCourt({} if self.by_hand is None else dict.fromkeys(range(log.frames), self.by_hand), cuts)
+            court = VideoCourt(cuts=cuts) if self.by_hand is None else still_court(self.by_hand, log.frames, cuts)
         replays = find_replays(log, court.cuts, cfg.replays, cfg.court_tracking)
         return court.without(replays), replays
 
@@ -60,7 +61,7 @@ class MatchCourt:
 
 
 def find_match_court(
-    video: VideoReader, cfg: Phase1Config, by_hand: FrameCourt | None, errors: list[str],
+    video: VideoReader, cfg: Phase1Config, by_hand: HomographyMatrix | None, errors: list[str],
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> MatchCourt:
     """The camera of the match, found in its video; if it is not, the court marked *by_hand*, if any.

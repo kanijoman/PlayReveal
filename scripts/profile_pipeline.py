@@ -50,31 +50,26 @@ Measure = Callable[[list[BenchClip], argparse.Namespace], ProfileRun]
 
 def _targets() -> list[Target]:
     """The stages of Phase1Pipeline, as (class or module, function, stage name)."""
-    from playreveal.camera.path import SeenCourt
-    from playreveal.court.coordinates import CourtCoordinateTransformer
+    from playreveal.court.coordinates import VideoCourt
     from playreveal.detection.detector import Detector
     from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
     from playreveal.detection.yolo_detector import PlayerDetector
     from playreveal.export.track_exporter import TrackExporter
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoReader
-    from playreveal.pipeline import match_court
-    from playreveal.signals import enrichment
-    from playreveal.tracking.tracker import MultiObjectTracker
+    from playreveal.pipeline import match_court, phase1, timeline
 
     return [
         Target(VideoReader, "frames", "decodificación", generator=True),
         Target(FramePreprocessor, "process", "preprocesado"),
         *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
         Target(Detector, "detect_batch", "detección (modelo)"),
-        Target(MultiObjectTracker, "update", "seguimiento"),
+        Target(phase1, "follow_everyone", "seguimiento"),
         Target(match_court, "calibrate_video", CALIBRATION_STAGE),
         Target(match_court, "follow", "cámara (seguirla)"),
-        *(Target(court, "tracks_to_court", "pista (posiciones)") for court in (CourtCoordinateTransformer, SeenCourt)),
-        Target(enrichment, "proximity_pairs", "señales"),
-        Target(enrichment, "motion_of", "señales"),
-        Target(TrackExporter, "export_json", "exportación"),
-        Target(TrackExporter, "export_csv", "exportación"),
+        Target(VideoCourt, "places", "pista (posiciones)"),
+        *(Target(timeline, step, "señales") for step in ("enrich_video", "clean_records", "close_pairs")),
+        *(Target(TrackExporter, step, "exportación") for step in ("export_timeline", "export_csv", "export_summary")),
     ]
 
 

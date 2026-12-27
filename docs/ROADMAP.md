@@ -26,7 +26,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 ## Deuda técnica (>500 líneas o por encima de los umbrales; dividir al tocarlos)
 | Fichero | Líneas | Problema |
 |---|---|---|
-| `tests/unit/test_calibration_regression.py` | 2.199 | regresiones de toda la API en un fichero; partir por área |
+| `tests/unit/test_calibration_regression.py` | 1.706 | regresiones de toda la API en un fichero; partir por área |
 | `playreveal/config.py` | 397 | la configuración que no es de la pista, las repeticiones ni las señales; partir por área como `config_court.py` |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
@@ -35,7 +35,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 - **Tiempos muertos y descansos cuentan como juego** hasta leer el reloj (#31). Las repeticiones no (#19), salvo las de una jugada que no se vio en directo.
 - **Sin identidad de jugador**: no hay estadísticas por jugador hasta la fase 3.
 - **Balón en vuelo** sin posición (`ball_in_flight`); su trayectoria parabólica (#85) espera a la calibración por frame.
-- **No escala a la grabación completa de un partido** (#17): línea temporal en memoria y un JSON único. Estimado a partir de 6 minutos medidos, en un equipo de 32 GB con lo demás abierto: 40 min caben (7-8 GB de memoria y un JSON de 0,6 GB), los 141 de una grabación de FEB TV no (15-18 GB y 2 GB) ([informe](evaluaciones/2026-12-23_calibracion-en-el-analisis.md)).
+- **Un análisis interrumpido empieza de cero** (#17), y el de la grabación completa de un partido dura unos tres cuartos de hora.
 - **Emisión**: solo se observa a quien está en plano; las métricas físicas llevarán cobertura y no se extrapolarán sin marcarlo.
 - **Sin pesos propios** (el modelo de balón de abril no se conservó); sin verdad de referencia para medir calidad.
 - **Sin entrada por URL**; `.mkv`/`.ts` no se reproducen en el navegador (VIDEO-01).

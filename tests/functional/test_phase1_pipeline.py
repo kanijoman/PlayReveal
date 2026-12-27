@@ -8,7 +8,9 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+from playreveal.export.track_exporter import read_timeline
 from playreveal.pipeline.phase1 import Phase1Pipeline
+from playreveal.tables import IS_BALL
 from tests.conftest import fake_box, fake_yolo
 
 pytestmark = pytest.mark.functional
@@ -99,7 +101,8 @@ class TestOutputFolder:
         result = Phase1Pipeline(sample_config).run(_make_video_file(tmp_path), output_dir=tmp_path / "game-7")
         assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
         written = {file.name for file in (tmp_path / "game-7").iterdir()}
-        assert written == {"timeline.json", "tracks.csv", "summary.json"}  # the last one, what the web lists of it (#118)
+        assert written == {"timeline.json", "records.parquet", "proximity.parquet",  # the timeline and its tables
+                           "tracks.csv", "summary.json"}  # the last one, what the web lists of it (#118)
 
 
 class TestPipelineEffectiveFpsRegression:
@@ -132,14 +135,10 @@ class TestPipelineEffectiveFpsRegression:
         assert result.success is True, result.errors
         assert byte_track.call_args.kwargs["frame_rate"] == 12.5
         assert enrich.call_args.kwargs["fps"] == 12.5
+        assert enrich.call_args.args[1].stretches == [range(25)]  # frames of the resampled video
         assert clean.call_args.kwargs["fps"] == 12.5
-        assert clean.call_args.kwargs["stretches"] == [range(25)]  # frames of the resampled video
-
-        import json
-
-        timeline = json.loads(result.timeline_path.read_text(encoding="utf-8"))
-        assert timeline["fps"] == 12.5
-        assert timeline["total_frames"] == 25
+        timeline = read_timeline(result.timeline_path)
+        assert (timeline.fps, timeline.total_frames) == (12.5, 25)
 
 
 class TestPipelineMissingWeightsRegression:
@@ -168,12 +167,11 @@ class TestBallDetectionBypassesTracker:
     """Regression: BALL detections were dropped by ByteTrack (min_hits threshold).
 
     Bug: PlayerDetector emits BALL detections that pass confidence threshold, but
-    MultiObjectTracker requires min_hits=3 consecutive frames to activate a track.
-    Since the ball appears in isolated frames, its track is never activated and
+    the tracker needs min_hits=3 consecutive frames to activate a track.
+    Since the ball appears in isolated frames, its track was never activated and
     ball_visibility_ratio was always 0%.
 
-    Fix: Phase1Pipeline directly injects ball detections from each DetectionBatch
-    into the records list without routing them through the tracker.
+    Fix: the best ball of each frame goes straight to the records, without ByteTrack.
     """
 
     def test_ball_detections_reach_timeline_records(self, sample_config, tmp_path) -> None:
@@ -190,15 +188,7 @@ class TestBallDetectionBypassesTracker:
         assert result.success is True
         assert result.quality_report is not None
 
-        # The ball must appear in at least one timeline record
-        import json
-
-        timeline_data = json.loads(result.timeline_path.read_text(encoding="utf-8"))
-        ball_records = [r for r in timeline_data["records"] if r["detection_class"] == "BALL"]
-        assert len(ball_records) >= 1, (
-            "Expected ≥1 BALL record in timeline but found 0. "
-            "Ball detections are being dropped (likely by tracker min_hits threshold)."
-        )
+        assert read_timeline(result.timeline_path).records.filter(IS_BALL)["frame_idx"].to_list() == [0]
 
 
 class TestSingleBallRecordPerFrame:
@@ -210,8 +200,6 @@ class TestSingleBallRecordPerFrame:
     """
 
     def test_steady_ball_gives_exactly_one_record_per_frame(self, sample_config, tmp_path) -> None:
-        import json
-
         video_path = _make_video_file(tmp_path)
         boxes = [fake_box([100, 100, 160, 250]), fake_box([600, 300, 630, 330], _BALL)]
 
@@ -219,12 +207,8 @@ class TestSingleBallRecordPerFrame:
             result = Phase1Pipeline(config=sample_config).run(video_path)
 
         assert result.success is True
-        records = json.loads(result.timeline_path.read_text(encoding="utf-8"))["records"]
-        ball = [r for r in records if r["detection_class"] == "BALL"]
-        frames = [r["frame_idx"] for r in ball]
-        assert len(ball) >= 2
-        assert len(frames) == len(set(frames)), "more than one BALL record in a frame"
-        assert {r["track_id"] for r in ball} == {-1}
+        balls = read_timeline(result.timeline_path).records.filter(IS_BALL)
+        assert balls["frame_idx"].to_list() == list(range(10)) and set(balls["track_id"]) == {-1}
 
 
 class TestPersistentInferenceFailure:
@@ -265,8 +249,6 @@ class TestTruncatedVideoRegression:
     """
 
     def _run(self, sample_config, tmp_path, keep: float):
-        import json
-
         from tests.unit.test_video_reader_truncation import make_avi
 
         (tmp_path / "videos").mkdir()
@@ -275,16 +257,16 @@ class TestTruncatedVideoRegression:
         with patch("ultralytics.YOLO", return_value=fake_yolo()):
             result = Phase1Pipeline(config=cfg).run(video)
         assert result.success is True, result.errors
-        return result, json.loads(result.timeline_path.read_text(encoding="utf-8"))
+        return result, read_timeline(result.timeline_path)
 
     def test_cut_video_is_reported_and_counts_what_was_processed(self, sample_config, tmp_path) -> None:
         result, timeline = self._run(sample_config, tmp_path, keep=0.6)
-        assert 0 < timeline["total_frames"] < 100
+        assert 0 < timeline.total_frames < 100
         assert any("truncad" in e.lower() or "incomplet" in e.lower() for e in result.errors), result.errors
 
     def test_complete_video_has_no_shortfall_warning(self, sample_config, tmp_path) -> None:
         result, timeline = self._run(sample_config, tmp_path, keep=1.0)
-        assert timeline["total_frames"] == 100
+        assert timeline.total_frames == 100
         assert not any("truncad" in e.lower() or "incomplet" in e.lower() for e in result.errors)
 
 

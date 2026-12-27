@@ -20,7 +20,6 @@ from playreveal.detection.models import (
     DetectionClass,
 )
 from playreveal.ingestion.video_reader import VideoFrame
-from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -90,45 +89,6 @@ def sample_detections() -> list[Detection]:
 def sample_detection_batch(sample_detections: list[Detection]) -> DetectionBatch:
     return DetectionBatch(
         detections=sample_detections,
-        frame_idx=0,
-        timestamp_ms=0.0,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Tracking fixtures
-# ---------------------------------------------------------------------------
-
-
-def _make_snapshot(
-    track_id: int,
-    x: float = 100.0,
-    y: float = 200.0,
-    detection_class: DetectionClass = DetectionClass.PLAYER,
-    state: TrackState = TrackState.CONFIRMED,
-    frame_idx: int = 0,
-    timestamp_ms: float = 0.0,
-    confidence: float = 0.85,
-) -> TrackSnapshot:
-    return TrackSnapshot(
-        track_id=track_id,
-        bbox=_make_bbox(x=int(x), y=int(y)),
-        detection_class=detection_class,
-        state=state,
-        frame_idx=frame_idx,
-        timestamp_ms=timestamp_ms,
-        confidence=confidence,
-    )
-
-
-@pytest.fixture()
-def sample_track_frame() -> TrackFrame:
-    snapshots = [
-        _make_snapshot(track_id=i, x=100.0 + i * 150.0)
-        for i in range(5)
-    ]
-    return TrackFrame(
-        snapshots=snapshots,
         frame_idx=0,
         timestamp_ms=0.0,
     )

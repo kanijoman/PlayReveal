@@ -107,6 +107,13 @@ class TestToFloor:
             seen = front & (px >= 0).all(axis=1) & (px <= SIZE).all(axis=1)
             assert seen.sum() > 200 and np.abs(to_floor(views.take([i]), px[seen]) - court[seen]).max() < 1e-3
 
+    def test_each_pixel_may_be_seen_by_a_view_of_its_own(self) -> None:
+        """Those of a match, at once: everyone in every frame."""
+        views, there = panning_camera(9, lens=0.02), np.array([[14.0, 7.5], [10.0, 3.0]])
+        pixels, _ = project(views, np.column_stack([there, np.zeros(2)]))
+        rows = np.repeat(np.arange(9), 2)
+        assert to_floor(views.take(rows), pixels.reshape(-1, 2)) == pytest.approx(np.tile(there, (9, 1)), abs=1e-3)
+
     def test_at_the_horizon_and_above_it_there_is_no_floor(self) -> None:
         """A homography mirrors what is above onto the floor behind the camera."""
         level = np.array([[[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]]])

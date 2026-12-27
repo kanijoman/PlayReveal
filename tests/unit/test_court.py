@@ -1,17 +1,18 @@
-"""Unit tests for CourtHomographyEstimator and CourtCoordinateTransformer."""
+"""The homography of a court marked by hand (playreveal/court/homography.py), and what is inside the court."""
 
 from __future__ import annotations
 
 import numpy as np
+import polars as pl
 import pytest
 
-from playreveal.court.coordinates import CourtCoordinateTransformer
 from playreveal.court.homography import (
     CourtHomographyEstimator,
     InsufficientControlPointsError,
     has_well_spread_quad,
 )
 from playreveal.court.models import ControlPoint, CourtPoint, HomographyMatrix
+from playreveal.tables import in_court
 
 pytestmark = pytest.mark.unit
 
@@ -42,10 +43,7 @@ class TestCourtHomographyEstimator:
 
         # Test a known point from our control set
         pt = reference_control_points[0]
-        court = h.apply((pt.pixel_x, pt.pixel_y))
-
-        assert court.x_m == pytest.approx(pt.court.x_m, abs=0.5)
-        assert court.y_m == pytest.approx(pt.court.y_m, abs=0.5)
+        assert h.apply(np.array([[pt.pixel_x, pt.pixel_y]]))[0] == pytest.approx([pt.court.x_m, pt.court.y_m], abs=0.5)
 
 
 class TestInsideTheCourt:
@@ -53,11 +51,13 @@ class TestInsideTheCourt:
         (0.0, 0.0, 0.0, True), (28.0, 15.0, 0.0, True), (14.0, 7.5, 0.0, True),  # the lines are part of the court
         (-0.01, 7.0, 0.0, False), (28.01, 7.0, 0.0, False), (14.0, -0.01, 0.0, False), (14.0, 15.01, 0.0, False),
         (-2.0, 17.0, 2.0, True), (30.1, 7.0, 2.0, False),  # two metres around it
+        (None, None, 2.0, None),  # nobody knows
     ])
-    def test_a_point_is_inside_up_to_the_lines_or_a_margin_around_them(
-        self, x: float, y: float, margin: float, inside: bool
+    def test_a_place_is_inside_up_to_the_lines_or_a_margin_around_them(
+        self, x: float | None, y: float | None, margin: float, inside: bool | None
     ) -> None:
-        assert CourtPoint(x_m=x, y_m=y).is_in_court(margin) is inside
+        place = pl.DataFrame({"court_x_m": [x], "court_y_m": [y]}, schema=dict.fromkeys(("court_x_m", "court_y_m"), pl.Float32))
+        assert place.select(in_court(margin)).item() is inside
 
 
 class TestWellSpread:
@@ -75,20 +75,3 @@ class TestHomographyMatrixSerialization:
         d = reference_homography.to_dict()
         restored = HomographyMatrix.from_dict(d)
         np.testing.assert_allclose(restored.matrix, reference_homography.matrix, rtol=1e-5)
-
-    def test_apply_batch_consistent_with_apply(self, reference_homography) -> None:
-        pts = [(100, 200), (500, 300)]
-        single = [reference_homography.apply(p) for p in pts]
-        batch = reference_homography.apply_batch(pts)
-        for s, b in zip(single, batch):
-            assert s.x_m == pytest.approx(b.x_m, abs=1e-4)
-            assert s.y_m == pytest.approx(b.y_m, abs=1e-4)
-
-
-class TestCourtCoordinateTransformer:
-    def test_transforms_track_snapshot(self, sample_track_frame, reference_homography) -> None:
-        transformer = CourtCoordinateTransformer(homography=reference_homography)
-        snapshot = sample_track_frame.snapshots[0]
-        court = transformer.track_to_court(snapshot)
-        assert isinstance(court.x_m, float)
-        assert isinstance(court.y_m, float)

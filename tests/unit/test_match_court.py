@@ -12,7 +12,7 @@ import pytest
 import playreveal.config as config
 from playreveal.camera.calibration import CourtNotFoundError
 from playreveal.config import Phase1Config
-from playreveal.court.coordinates import CourtCoordinateTransformer
+from playreveal.court.coordinates import still_court
 from playreveal.court.models import HomographyMatrix
 from playreveal.ingestion.video_reader import VideoFrame
 from playreveal.metrics.quality import CalibrationSource
@@ -22,7 +22,7 @@ from tests.unit.broadcast_scene import again, on_air, play
 
 pytestmark = pytest.mark.unit
 
-_BY_HAND = CourtCoordinateTransformer(HomographyMatrix(matrix=np.diag([0.1, 0.1, 1.0])))
+_BY_HAND = HomographyMatrix(matrix=np.diag([0.1, 0.1, 1.0]))
 _VIDEO = SimpleNamespace(effective_fps=25.0, metadata=SimpleNamespace(width=1280, height=720))
 _CAMERA = SimpleNamespace(score=0.59)
 
@@ -69,7 +69,7 @@ class TestFindMatchCourt:
 
     @pytest.mark.parametrize(("by_hand", "warnings"), [(_BY_HAND, 0), (None, 1)])
     def test_it_is_not_looked_for_when_that_is_switched_off(
-        self, monkeypatch: pytest.MonkeyPatch, by_hand: CourtCoordinateTransformer | None, warnings: int
+        self, monkeypatch: pytest.MonkeyPatch, by_hand: HomographyMatrix | None, warnings: int
     ) -> None:
         _calibrating(monkeypatch, AssertionError("it was looked for"))
         errors: list[str] = []
@@ -99,11 +99,11 @@ class TestWatch:
 
     @pytest.mark.parametrize(("by_hand", "known"), [(_BY_HAND, [0, 1, 2]), (None, [])])
     def test_without_a_camera_every_frame_goes_by_and_has_the_court_marked_by_hand_if_any(
-        self, by_hand: CourtCoordinateTransformer | None, known: list[int]
+        self, by_hand: HomographyMatrix | None, known: list[int]
     ) -> None:
         gone: list[int] = []
         court, replays = MatchCourt(by_hand=by_hand).watch(self._frames(3, gone)(), _VIDEO, Phase1Config())
-        assert gone == [0, 1, 2] and list(court.frames) == known and court.cuts == frozenset() and replays == []
+        assert gone == [0, 1, 2] and court.frames.tolist() == known and court.cuts == frozenset() and replays == []
 
     def test_a_replay_has_no_court_wherever_it_comes_from(self) -> None:
         """It counted as live play (#19): whoever ran in it had run twice as far."""
@@ -123,7 +123,7 @@ class TestWatch:
     def test_the_report_says_where_the_court_comes_from_and_how_much_it_covers(
         self, found: MatchCourt, expected: tuple[object, ...]
     ) -> None:
-        known = match_court.VideoCourt(dict.fromkeys(range(3 if found.source else 0), _BY_HAND))
+        known = still_court(_BY_HAND, 3 if found.source else 0)
         said = found.verdict(known, 4)
         assert (said["calibration_source"], said["calibration_validated"], said["calibration_score"],
                 said["court_frames_ratio"]) == expected

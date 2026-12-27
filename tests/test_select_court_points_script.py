@@ -11,6 +11,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from playreveal.court.homography import CourtHomographyEstimator
@@ -60,9 +61,8 @@ class TestTheWrittenFileIsReadableByTheEstimator:
 
         for cp, lm_id in zip(estimator.control_points, script.REFERENCE_IDS, strict=True):
             assert (cp.court.x_m, cp.court.y_m) == (_LANDMARKS[lm_id].x_m, _LANDMARKS[lm_id].y_m)
-            projected = estimated.apply((cp.pixel_x, cp.pixel_y))
-            assert abs(projected.x_m - cp.court.x_m) < 0.05
-            assert abs(projected.y_m - cp.court.y_m) < 0.05
+            [projected] = estimated.apply(np.array([[cp.pixel_x, cp.pixel_y]]))
+            assert projected == pytest.approx([cp.court.x_m, cp.court.y_m], abs=0.05)
 
 
 class TestTheOperatorKnowsWhatToClick:
