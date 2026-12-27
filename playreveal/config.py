@@ -213,10 +213,13 @@ class EvaluationConfig(BaseModel):
     budget_game_minutes: float = Field(40.0, gt=0.0)
     python_share_alert: float = Field(0.25, gt=0.0, le=1.0)
     # Frozen video (a stuck stream, a pause: #126): the picture stops changing and would be scored as
-    # live play. A pixel changed when its gray level moves by more than the delta (compression noise
-    # stays below it); a pair of frames is the same picture when fewer than this share of pixels changed.
-    frozen_pixel_delta: int = Field(25, ge=0, le=255)
-    frozen_max_changed_fraction: float = Field(0.001, gt=0.0, le=1.0)
+    # live play. A pixel changed when its gray level moves by more than the delta; a pair of frames is the
+    # same picture when fewer than this share of pixels changed. The delta is low enough to see the grain of
+    # the camera, which is all that a still one shows of an empty court in a timeout (#182). At 5 levels the
+    # freezes of the bench and of two whole matches are found from a share of 0.00003, and the stillest moment
+    # that is not one would be from 0.0009; at 25 levels both change nothing.
+    frozen_pixel_delta: int = Field(5, ge=0, le=255)
+    frozen_max_changed_fraction: float = Field(0.0003, gt=0.0, le=1.0)
     frozen_min_frames: int = Field(5, ge=2)  # shorter stills are ordinary pauses, not worth marking
     # Court drawn over a frame while its points are annotated (#183): a point every this many metres
     # keeps the arcs round at 1440p (~2000 points for the whole court).
