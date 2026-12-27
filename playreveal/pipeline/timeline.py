@@ -26,7 +26,7 @@ def timeline_of(
     """
     fps, instants = video.effective_fps, [frame.timestamp_ms for frame in seen]
     records, proximity = enrich_video((seen.popleft() for _ in range(len(seen))), court, fps=fps, cfg=cfg)
-    records = clean_records(records, fps=fps, cfg=cfg, stretches=court.stretches)
+    records = clean_records(records, fps=fps, cfg=cfg, stretches=court.stretches, replays=replays)
     return GameTimeline(
         video_path=str(video_path),
         processed_at=datetime.now(UTC),

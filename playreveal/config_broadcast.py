@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+import math
+
+from pydantic import BaseModel, Field, PositiveInt, model_validator
 
 
 class ReplayConfig(BaseModel):
@@ -42,4 +44,10 @@ class ReplayConfig(BaseModel):
     # holes of up to so many small pixels, across and down, are filled (without it, four nearly still shots were lost).
     graphics_every_s: float = Field(1.0, gt=0.0)
     graphics_views: int = Field(120, ge=2)
-    graphics_gap: tuple[int, int] = (9, 3)
+    graphics_gap: tuple[PositiveInt, PositiveInt] = (9, 3)
+
+    @model_validator(mode="after")
+    def _from_slower_to_faster(self) -> ReplayConfig:
+        if not 0 < self.speeds[0] <= self.speeds[1] < math.inf:
+            raise ValueError(f"speeds {self.speeds} do not go from a slower to a faster one")
+        return self

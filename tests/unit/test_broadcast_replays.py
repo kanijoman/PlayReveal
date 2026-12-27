@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from playreveal.broadcast.pictures import PictureLog
 from playreveal.broadcast.replays import find_replays
@@ -93,6 +94,16 @@ class TestLivePlayIsNotAReplay:
     @pytest.mark.parametrize("video", [[], play(1)[:1], play(1)], ids=["no frames", "one frame", "one shot"])
     def test_without_an_earlier_shot_there_is_nothing_to_see_again(self, video: Shot) -> None:
         assert _found(video) == []
+
+
+@pytest.mark.parametrize("wrong", [
+    {"speeds": (1.8, 0.3)}, {"speeds": (0.0, 1.8)}, {"speeds": (0.3, float("inf"))},
+    {"graphics_gap": (-1, 3)}, {"graphics_gap": (9, 0)},
+])
+def test_thresholds_that_make_no_sense_are_refused(wrong: dict[str, tuple[float, float]]) -> None:
+    """Before the video goes by: with some, no replay would be found and nobody would know; others fail at the end of it."""
+    with pytest.raises(ValidationError):
+        ReplayConfig(**wrong)
 
 
 def test_the_pictures_go_on_as_they_came_and_only_a_few_of_all_the_video_are_kept_whole() -> None:

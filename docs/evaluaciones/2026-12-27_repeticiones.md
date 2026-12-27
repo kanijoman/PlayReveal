@@ -45,10 +45,12 @@ Con un prototipo se vio además que sin quitar los rótulos muchas repeticiones 
 
 | | domusa-caceres-1 | claret-tgn-1 | adareva-sevilla-1 |
 |---|---|---|---|
-| Registros en directo que quedan igual | 4.884 de 4.889 | 18.986 de 18.986 | 18.847 de 18.847 |
+| Registros en directo que quedan igual | 4.883 de 4.889 | 18.985 de 18.986 | 18.843 de 18.847 |
 | Metros en directo | 143 → 143 | 1.040 → 1.040 | 625 → 625 |
 | Metros en repeticiones | 48 → 0 | 215 → 0 | 119 → 0 |
 | Pares de proximidad en repeticiones | 2.436 → 0 | 3.643 → 0 | 5.153 → 0 |
+
+Los 11 registros que faltan son de cuatro tracks que en directo salen de 1 a 5 fotogramas. Con menos de 10 no se conservan, y antes se salvaban porque su número seguía en la repetición.
 
 La nota del seguimiento no cambia (`domusa-caceres-1`, el único con personas anotadas: HOTA 0,471 y MOTA 0,703 antes y después).
 
