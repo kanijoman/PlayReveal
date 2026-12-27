@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from playreveal.identification.hsv import cluster_hsv, hsv_features
+from playreveal.identification.hsv import cluster_hsv
 from playreveal.identification.models import (
     JerseyColor,
     PlayerColorSample,
@@ -67,13 +67,6 @@ class TeamClusterer:
             assignments=labels.tolist(),
             inertia=inertia,
         )
-
-    def predict_team(self, color: JerseyColor, result: TeamClusterResult) -> int:
-        """Return the cluster index of the nearest centroid (hue-aware distance, see hsv.py)."""
-        vec = hsv_features(np.array([color.as_array()]))
-        centers = hsv_features(np.array([c.as_array() for c in result.cluster_centers]))
-        distances = np.linalg.norm(centers - vec, axis=1)
-        return int(np.argmin(distances))
 
     @staticmethod
     def suggest_label(color: JerseyColor) -> tuple[TeamLabel, float]:

@@ -45,10 +45,6 @@ class CourtCoordinateTransformer:
     def __init__(self, homography: HomographyMatrix) -> None:
         self._homography = homography
 
-    def pixel_to_court(self, px: float, py: float) -> CourtPoint:
-        """Transform a single pixel coordinate pair."""
-        return self._homography.apply((px, py))
-
     def bbox_to_court(self, bbox: BoundingBox) -> CourtPoint:
         """Court position of a box: its foot point (bottom centre, the ground contact), unrounded."""
         return self._homography.apply(bbox.foot_point())

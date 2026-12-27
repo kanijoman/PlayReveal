@@ -86,13 +86,6 @@ class TestHomographyMatrixSerialization:
 
 
 class TestCourtCoordinateTransformer:
-    def test_transforms_pixel_to_court(self, reference_homography) -> None:
-        transformer = CourtCoordinateTransformer(homography=reference_homography)
-        court = transformer.pixel_to_court(100, 100)
-        # corner point should be near (0, 0)
-        assert court.x_m == pytest.approx(0.0, abs=1.0)
-        assert court.y_m == pytest.approx(0.0, abs=1.0)
-
     def test_transforms_track_snapshot(self, sample_track_frame, reference_homography) -> None:
         transformer = CourtCoordinateTransformer(homography=reference_homography)
         snapshot = sample_track_frame.snapshots[0]

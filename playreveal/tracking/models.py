@@ -43,12 +43,6 @@ class TrackFrame(BaseModel):
     def players(self) -> list[TrackSnapshot]:
         return [s for s in self.snapshots if s.detection_class == DetectionClass.PLAYER]
 
-    def ball(self) -> TrackSnapshot | None:
-        balls = [s for s in self.snapshots if s.detection_class == DetectionClass.BALL]
-        if not balls:
-            return None
-        return max(balls, key=lambda s: s.confidence)
-
     def confirmed_players(self) -> list[TrackSnapshot]:
         return [s for s in self.players() if s.state == TrackState.CONFIRMED]
 

@@ -109,9 +109,7 @@ def step2_roboflow_detection(sample_bgr: np.ndarray) -> object:
 
     try:
         batch = detector._run_inference(processed)
-        n_players = len(batch.players())
-        n_refs = len(batch.referees())
-        print(f"  Detections: {len(batch.detections)}  players={n_players}  referees={n_refs}")
+        print(f"  Detections: {len(batch.detections)}  players={len(batch.players())} (referees included)")
         for d in batch.detections[:10]:
             print(
                 f"    {d.detection_class.value}  conf={d.confidence:.2f}"
@@ -144,7 +142,7 @@ def step3_hsv_extraction(sample_bgr: np.ndarray, batch: object) -> None:
     vframe = VideoFrame(index=0, timestamp_ms=0.0, bgr=sample_bgr)
     extractor = JerseyColorExtractor()
 
-    players = batch.players() + batch.referees()  # type: ignore[union-attr]
+    players = batch.players()  # type: ignore[attr-defined]
     samples = extractor.extract_batch(vframe, players)
     print(f"  {len(players)} detections → {len(samples)} colour samples")
     for s in samples:

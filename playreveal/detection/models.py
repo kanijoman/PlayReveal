@@ -84,6 +84,3 @@ class DetectionBatch(BaseModel):
         if not balls:
             return None
         return max(balls, key=lambda d: d.confidence)
-
-    def referees(self) -> list[Detection]:
-        return [d for d in self.detections if d.detection_class == DetectionClass.REFEREE]
