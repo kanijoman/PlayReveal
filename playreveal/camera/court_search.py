@@ -18,8 +18,8 @@ from playreveal.camera.adjust import Equations, adjust, free_unknowns, least_squ
 from playreveal.camera.keyframe_map import KeyframeMap, turned_through
 from playreveal.camera.line_evidence import LineMaps, template_points
 from playreveal.camera.model import (
+    CAMERA_UNKNOWNS,
     PIXEL_MIDDLE,
-    SHARED_UNKNOWNS,
     VIEW_UNKNOWNS,
     CameraViews,
     spread_views,
@@ -92,7 +92,7 @@ def _in_all_views(camera: CameraViews, views: CameraViews, row: int) -> CameraVi
     """The camera of one view carried to all of them through the map."""
     posed = [turned_through(m, camera.rotations[0], camera.focals[0]) for m in _from_view(views, row)]
     rotations, focals = (np.array(part) for part in zip(*posed, strict=True))
-    return CameraViews(rotations, focals, camera.position, camera.lens, views.size)
+    return CameraViews(rotations, focals, camera.position, camera.lens, views.size, camera.court)
 
 
 def _seen_from(
@@ -201,7 +201,7 @@ class _Fitting:
     def look(self, camera: CameraViews, cap: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Distance (n x p) of the template to its lines in each view, *cap* where it is not seen; if it is; and
         how the distance follows the point in the pixels (homogeneous, n x p x 3) of the camera's own view."""
-        points, classes = template_points()
+        points, classes = template_points(camera.court)
         rays = (points - camera.position) @ camera.rotations[0].T * np.array([camera.focals[0], camera.focals[0], 1.0])
         seen = np.einsum("nij,pj->npi", self.from_view, rays)
         in_front = seen[..., 2] > _MIN_DEPTH
@@ -248,12 +248,12 @@ class _CourtInAllViews:
     def equations(self, views: CameraViews) -> Equations:
         distance, _, by_pixel = self.fitting.look(views, self.cap)
         off, focal = distance / self._scale, np.array([views.focals[0], views.focals[0], 1.0])
-        rays = (template_points()[0] - views.position) @ views.rotations[0].T
+        rays = (template_points(views.court)[0] - views.position) @ views.rotations[0].T
         by_ray = by_pixel * focal / self._scale
         slope = np.concatenate([
             np.cross(rays, by_ray), (by_ray[..., :2] * rays[..., :2]).sum(axis=-1, keepdims=True),
             -by_ray @ views.rotations[0], np.zeros((*off.shape, 1)),
         ], axis=-1)
         weight = self._weight() / np.sqrt(1 + off**2)
-        unknowns = np.arange(VIEW_UNKNOWNS + SHARED_UNKNOWNS)[None]
+        unknowns = np.arange(VIEW_UNKNOWNS + CAMERA_UNKNOWNS)[None]
         return least_squares(unknowns, slope.reshape(1, off.size, -1), off.reshape(1, -1), weight.reshape(1, -1))

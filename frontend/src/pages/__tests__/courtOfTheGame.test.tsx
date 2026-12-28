@@ -70,6 +70,16 @@ describe('the report', () => {
     expect(html).not.toContain(MARK_COURT);
   });
 
+  it.each([[27.29, 14.62, '27.3 × 14.6 m'], [28, 15, '28 × 15 m']])('says what a court of %s × %s measures (#191)', (length, width, text) => {
+    const html = report({ calibration_source: 'automatic', court_frames_ratio: 1, court_length_m: length, court_width_m: width });
+    expect(html).toContain(`${t.courtSize}: ${text}`);
+  });
+
+  it('says nothing of the size of a court that was not measured', () => {
+    expect(report({ calibration_source: 'automatic', court_frames_ratio: 1 })).not.toContain(`${t.courtSize}:`);
+    expect(report({ calibration_source: 'manual', court_length_m: 28, court_width_m: 15 })).not.toContain(`${t.courtSize}:`);
+  });
+
   it('shows the warnings of an analysis that ended well regression', () => {
     // Symptom: they were stored, but only a failed analysis showed its errors.
     const html = report({ calibration_source: 'manual' }, ['Vídeo incompleto o truncado: faltan 40 fotogramas']);

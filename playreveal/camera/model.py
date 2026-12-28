@@ -16,10 +16,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 
 VIEW_UNKNOWNS = 4  # a small turn (3) and the logarithm of the focal
-SHARED_UNKNOWNS = 4  # the position (3) and the lens
+CAMERA_UNKNOWNS = 4  # shared by every view: the position (3) and the lens
+SHARED_UNKNOWNS = CAMERA_UNKNOWNS + 2  # and, after them, the length and the width of the court
+POSITION = slice(VIEW_UNKNOWNS, VIEW_UNKNOWNS + 3)  # of the unknowns of a view and the camera (`by_unknowns`)
 PIXEL_MIDDLE = 0.5
 _MAX_LOG_ZOOM = 0.3  # of one step of the solver: a focal must not run away before the rest catches up
 _MIN_DEPTH_M = 0.1
@@ -34,13 +36,14 @@ _MIN_FLOOR_POINTS = 12
 
 @dataclass(frozen=True)
 class CameraViews:
-    """The same camera in n frames."""
+    """The same camera in n frames, and the court it sees."""
 
     rotations: np.ndarray  # n x 3 x 3, world to camera
     focals: np.ndarray  # n, px
     position: np.ndarray  # 3, m
     lens: float  # a pixel p from the centre is seen at p (1 + lens |p|² / width²)
     size: tuple[int, int]  # width and height of the picture, px
+    court: CourtSize = OFFICIAL_COURT
 
     def __len__(self) -> int:
         return len(self.focals)
@@ -48,18 +51,20 @@ class CameraViews:
     def take(self, index: Sequence[int] | np.ndarray) -> CameraViews:
         """Only those views, in that order."""
         rows = np.asarray(index, dtype=int)
-        return CameraViews(self.rotations[rows], self.focals[rows], self.position, self.lens, self.size)
+        return CameraViews(self.rotations[rows], self.focals[rows], self.position, self.lens, self.size, self.court)
 
     def moved(self, step: np.ndarray) -> CameraViews:
         """The camera after a step of the solver: `VIEW_UNKNOWNS` per view, then `SHARED_UNKNOWNS`."""
         turns = step[:-SHARED_UNKNOWNS].reshape(-1, VIEW_UNKNOWNS)
         zoom = np.exp(turns[:, 3].clip(-_MAX_LOG_ZOOM, _MAX_LOG_ZOOM))
+        x, y, z, lens, longer, wider = step[-SHARED_UNKNOWNS:].tolist()
         return CameraViews(
             Rotation.from_rotvec(turns[:, :3]).as_matrix() @ self.rotations,
             self.focals * zoom,
-            self.position + step[-SHARED_UNKNOWNS:-1],
-            self.lens + float(step[-1]),
+            self.position + (x, y, z),
+            self.lens + lens,
             self.size,
+            CourtSize(self.court.length_m + longer, self.court.width_m + wider),
         )
 
 
@@ -167,7 +172,7 @@ def image_to_court(views: CameraViews) -> np.ndarray:
     """
     import cv2  # noqa: PLC0415 (lazy)
 
-    floor = _floor_grid()
+    floor = _floor_grid(views.court)
     pixels, in_front = project(views, np.column_stack([floor, np.zeros(len(floor))]))
     inside = in_front & (pixels >= 0).all(axis=-1) & (pixels <= np.array(views.size)).all(axis=-1)
     matrices = _straight_homographies(views)
@@ -179,8 +184,8 @@ def image_to_court(views: CameraViews) -> np.ndarray:
     return matrices
 
 
-def _floor_grid() -> np.ndarray:
-    axes = [np.arange(-_FLOOR_MARGIN_M, end + _FLOOR_MARGIN_M + 1e-9, _FLOOR_GRID_M) for end in (COURT_LENGTH_M, COURT_WIDTH_M)]
+def _floor_grid(court: CourtSize) -> np.ndarray:
+    axes = [np.arange(-_FLOOR_MARGIN_M, end + _FLOOR_MARGIN_M + 1e-9, _FLOOR_GRID_M) for end in court]
     return np.stack(np.meshgrid(*axes), axis=-1).reshape(-1, 2)
 
 

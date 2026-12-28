@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from playreveal.camera.adjust import Equations, least_squares
 from playreveal.camera.model import (
-    SHARED_UNKNOWNS,
+    CAMERA_UNKNOWNS,
     VIEW_UNKNOWNS,
     CameraViews,
     bend,
@@ -92,7 +92,7 @@ class LinkEvidence:
         weight = links.weight / (self.scale_px**2 + (off**2).sum(axis=(1, 2)) / points) / points
         jacobian = _jacobian(links, views) * links.real[..., None, None]
         first, second = (v[:, None] * VIEW_UNKNOWNS + np.arange(VIEW_UNKNOWNS) for v in (links.first, links.second))
-        lens = np.full((len(points), 1), VIEW_UNKNOWNS * len(views) + SHARED_UNKNOWNS - 1)
+        lens = np.full((len(points), 1), VIEW_UNKNOWNS * len(views) + CAMERA_UNKNOWNS - 1)
         rows = off.shape[1] * 2
         return least_squares(np.concatenate([first, second, lens], axis=1), jacobian.reshape(len(points), rows, -1),
                              off.reshape(len(points), rows), np.repeat(weight[:, None], rows, axis=1))
@@ -137,7 +137,7 @@ def _jacobian(links: Links, views: CameraViews) -> np.ndarray:
 
 
 def _with_lens(views: CameraViews, lens: float) -> CameraViews:
-    return CameraViews(views.rotations, views.focals, views.position, lens, views.size)
+    return replace(views, lens=lens)
 
 
 def _cross(vectors: np.ndarray) -> np.ndarray:

@@ -68,6 +68,13 @@ export function calibrationUnverified(report: Record<string, unknown>): boolean 
 /** Where the positions of an analysis come from; `unknown` in a report from before it said so. */
 export type CourtSource = 'automatic' | 'manual' | 'none' | 'unknown';
 
+/** What the court found in the video measures (#191), as text; null if it was not measured: one marked by hand is taken for official. */
+export function courtSizeOfReport(report: Record<string, unknown>): string | null {
+  const { calibration_source: source, court_length_m: length, court_width_m: width } = report;
+  if (source !== 'automatic' || typeof length !== 'number' || typeof width !== 'number') return null;
+  return `${Number(length.toFixed(1))} × ${Number(width.toFixed(1))} m`;
+}
+
 /** What the quality report says of the court (#20): its source and the part of the frames in which it is known. */
 export function courtOfReport(report: Record<string, unknown>): { source: CourtSource; framesRatio: number | null } {
   const { calibration_source: source, court_frames_ratio: ratio } = report;

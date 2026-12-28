@@ -65,8 +65,8 @@ class TestLineShare:
     def test_it_tells_the_right_camera_from_one_turned_a_little(self) -> None:
         truth = panning_camera(8)
         maps = line_maps(line_labels(truth), SIZE, None)
-        step = np.zeros(4 * 8 + 4)
-        step[1:-4:4] = np.radians(2.0)
+        step = np.zeros(4 * 8 + 6)
+        step[1:-6:4] = np.radians(2.0)
         assert line_share(maps, truth, _CFG) > 0.97 and line_share(maps, truth.moved(step), _CFG) < 0.5
 
     def test_without_lines_nothing_is_explained(self) -> None:
@@ -78,12 +78,12 @@ class TestLineEvidence:
     @pytest.mark.parametrize("lens", [0.0, 0.1])
     def test_its_slope_is_the_measured_one(self, lens: float) -> None:
         truth = panning_camera(3, lens=lens)
-        step = np.random.default_rng(0).normal(0, 0.004, 16)
+        step = np.random.default_rng(0).normal(0, 0.004, 18)
         views, evidence = truth.moved(step), LineEvidence(line_maps(line_labels(truth), SIZE, None), 24.0, _CFG)
         equations, size = evidence.equations(views), 1e-4
-        slope = np.bincount(equations.unknowns.ravel(), equations.slope.ravel(), 16)
+        slope = np.bincount(equations.unknowns.ravel(), equations.slope.ravel(), 18)
         measured = np.array([(evidence.cost(views.moved(e)) - evidence.cost(views.moved(-e))) / (2 * size)
-                             for e in np.eye(16) * size])
+                             for e in np.eye(18) * size])
         assert np.corrcoef(2 * slope, measured)[0, 1] > 0.995  # the maps are pixels: not smooth to the last digit
         assert 2 * slope == pytest.approx(measured, abs=0.12 * np.abs(measured).max())
 
@@ -92,8 +92,8 @@ class TestLineEvidence:
         """Position, lens and focals: what the links alone leave open."""
         truth = panning_camera(16, lens=lens)
         maps, links = line_maps(line_labels(truth), SIZE, None), _all_links(truth)
-        step = np.zeros(4 * 16 + 4)
-        step[3:-4:4], step[-4:-1], step[-1] = 0.03, [0.3, -0.3, 0.2], -lens  # 3 % too long, 45 cm away, no lens
+        step = np.zeros(4 * 16 + 6)
+        step[3:-6:4], step[-6:-3], step[-3] = 0.03, [0.3, -0.3, 0.2], -lens  # 3 % too long, 45 cm away, no lens
         views, free = truth.moved(step), free_unknowns(16, position=True, lens=True)
         for cap in (24.0, 6.0, 4.0):
             views = adjust(views, [links, LineEvidence(maps, cap, _CFG)], free, _CFG)

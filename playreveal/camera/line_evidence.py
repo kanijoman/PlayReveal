@@ -13,12 +13,14 @@ from functools import lru_cache
 
 import numpy as np
 
-from playreveal.camera.adjust import Equations, least_squares, unknowns_of
-from playreveal.camera.model import PIXEL_MIDDLE, CameraViews, by_unknowns, project
+from playreveal.camera.adjust import Equations, court_unknowns, least_squares, unknowns_of
+from playreveal.camera.model import PIXEL_MIDDLE, POSITION, CameraViews, by_unknowns, project
 from playreveal.config import CameraConfig
-from playreveal.court.court_lines import LINE_CLASSES, line_template
+from playreveal.court.court_lines import LINE_CLASSES, line_polylines
+from playreveal.court.models import CourtSize
 
-_TEMPLATE_STEP_M = 0.2
+_TEMPLATE_STEP_M, _FINE_STEP_M = 0.2, 0.02
+_SIZE_STEP_M = 0.01
 _FARTHEST_PX = 31.0  # with the parts of a pixel below, what fits in a byte
 _PARTS = 8
 _THREADS = 8
@@ -78,16 +80,27 @@ def _class_distances(labels: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return maps
 
 
-@lru_cache(maxsize=1)
-def template_points() -> tuple[np.ndarray, np.ndarray]:
-    """The court lines as points on the floor (p x 3 m) and the class of each."""
-    points, _, classes = line_template(_TEMPLATE_STEP_M)
-    return np.column_stack([points, np.zeros(len(points))]), classes
+@lru_cache(maxsize=8)
+def template_points(court: CourtSize) -> tuple[np.ndarray, np.ndarray]:
+    """The lines of a *court* as points on the floor (p x 3 m) and the class of each: as many, whatever it measures."""
+    points, classes = [], []
+    for (cls, line), (_, official) in zip(line_polylines(_FINE_STEP_M, court), line_polylines(_TEMPLATE_STEP_M), strict=True):
+        along = np.linspace(0, len(line) - 1, len(official))
+        points.append(np.column_stack([np.interp(along, np.arange(len(line)), axis) for axis in line.T] + [np.zeros(len(along))]))
+        classes.append(np.full(len(along), cls))
+    return np.concatenate(points), np.concatenate(classes)
+
+
+def _by_size(court: CourtSize) -> np.ndarray:
+    """How the points of the template follow the length and the width of the court (2 x p x 3)."""
+    steps = np.eye(2) * _SIZE_STEP_M
+    return np.stack([template_points(CourtSize(*(court + d)))[0] - template_points(CourtSize(*(court - d)))[0] for d in steps]
+                    ) / (2 * _SIZE_STEP_M)
 
 
 def line_share(maps: LineMaps, views: CameraViews, cfg: CameraConfig) -> float:
     """Share of the court lines in view that the frames have where the camera says."""
-    points, classes = template_points()
+    points, classes = template_points(views.court)
     pixels, in_front = project(views, points)
     distance, seen, _ = maps.read(np.arange(len(views)), classes, pixels, cfg.line_hit_px)
     seen &= in_front
@@ -104,7 +117,7 @@ class LineEvidence:
 
     def _look(self, views: CameraViews) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Distance of each template point in each view, its weight, the slope, and the pixels."""
-        points, classes = template_points()
+        points, classes = template_points(views.court)
         pixels, in_front = project(views, points)
         distance, seen, slope = self.maps.read(np.arange(len(views)), classes, pixels, self.cap_px)
         seen &= in_front
@@ -117,6 +130,9 @@ class LineEvidence:
 
     def equations(self, views: CameraViews) -> Equations:
         distance, weight, slope, pixels = self._look(views)
-        jacobian = by_unknowns(views, template_points()[0], pixels, slope)
-        return least_squares(unknowns_of(np.arange(len(views)), len(views)), jacobian, distance,
+        by_camera = by_unknowns(views, template_points(views.court)[0], pixels, slope)
+        by_point = -by_camera[..., POSITION]  # a point that moves is seen as if the camera moved the other way
+        by_court = np.einsum("npi,spi->nps", by_point, _by_size(views.court))
+        unknowns = np.column_stack([unknowns_of(np.arange(len(views)), len(views)), np.tile(court_unknowns(len(views)), (len(views), 1))])
+        return least_squares(unknowns, np.concatenate([by_camera, by_court], axis=-1), distance,
                              weight / (self.cfg.line_scale_px**2 + distance**2))

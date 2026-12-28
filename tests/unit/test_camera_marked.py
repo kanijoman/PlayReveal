@@ -55,7 +55,7 @@ class TestMarkedPoints:
     def test_their_slope_is_the_measured_one(self, lens: float) -> None:
         truth = panning_camera(3, lens=lens)
         evidence = MarkedPoints(*pack_marks({0: _marks(truth, 0, 6), 2: _marks(truth, 2, 4)}), 2.0)
-        unknowns, size = 4 * 3 + 4, 1e-6
+        unknowns, size = 4 * 3 + 6, 1e-6
         views = truth.moved(np.random.default_rng(0).normal(0, 0.004, unknowns))
         equations = evidence.equations(views)
         slope = np.bincount(equations.unknowns.ravel(), equations.slope.ravel(), unknowns)

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from playreveal.camera.adjust import Evidence, UsualLens, adjust, free_unknowns
+from playreveal.camera.adjust import Evidence, UsualCourt, UsualLens, adjust, free_unknowns
 from playreveal.camera.court_search import find_court
 from playreveal.camera.keyframe_map import KeyframeMap, Motions, map_keyframes, turned_through
 from playreveal.camera.line_evidence import LineEvidence, LineMaps, line_maps, line_share
@@ -29,6 +29,7 @@ from playreveal.camera.model import (
 )
 from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.matching import FrameFeatures, FrameMotion, extract_features, match_frames
+from playreveal.court.models import OFFICIAL_COURT
 from playreveal.court.overlay import static_overlay_mask
 
 _THREADS = 8
@@ -91,7 +92,7 @@ class MatchCamera:
 
 def _with_view(views: CameraViews, rotation: np.ndarray, focal: float) -> CameraViews:
     return CameraViews(np.concatenate([views.rotations, rotation[None]]), np.append(views.focals, focal),
-                       views.position, views.lens, views.size)
+                       views.position, views.lens, views.size, views.court)
 
 
 def calibrate_match(
@@ -135,8 +136,7 @@ def calibrate_camera(
     camera = find_court(found, maps, [labels[i] for i in members], cfg)
     if camera is None:
         raise CourtNotFoundError("no se ve ninguna línea de la pista")
-    camera = _adjusted(camera, found.own(motions), maps, cfg)
-    score = line_share(maps, camera, cfg)
+    camera, score = _with_the_size_of_the_court(camera, found.own(motions), maps, cfg)
     if score < cfg.min_score:
         raise CourtNotFoundError(f"solo el {score:.0%} de las líneas de la pista queda en su sitio")
     check_place(camera, cfg)
@@ -162,11 +162,27 @@ def links_between(features: Sequence[FrameFeatures], track: CourtTrackingConfig)
         return {pair: motion for pair, motion in zip(pairs, found, strict=True) if motion is not None}
 
 
-def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig) -> CameraViews:
-    """Every unknown at once: rotations and focals, the position and the lens, to the links and the lines."""
-    links, free = pack_links(motions, camera.size, cfg), free_unknowns(len(camera), position=True, lens=True)
+def _with_the_size_of_the_court(
+    camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig
+) -> tuple[CameraViews, float]:
+    """The camera adjusted, and the share of the lines in their place. The court is the official one unless it measures
+    something else beyond doubt, and its lines agree better with that (#191)."""
+    official = _adjusted(camera, motions, maps, cfg)
+    measured = _adjusted(official, motions, maps, cfg, court=True)
+    score, better = (line_share(maps, views, cfg) for views in (official, measured))
+    apart = max(abs(own - usual) for own, usual in zip(measured.court, OFFICIAL_COURT, strict=True))
+    possible = all(low <= side <= high for side, (low, high) in zip(measured.court, cfg.court_sizes_m, strict=True))
+    sure = possible and apart > cfg.official_within_m and better > max(score, cfg.other_size_min_score)
+    return (measured, better) if sure else (official, score)
+
+
+def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig, *, court: bool = False) -> CameraViews:
+    """Every unknown at once: rotations and focals, the position and the lens, to the links and the lines; also the size
+    of the *court*, if asked."""
+    links, free = pack_links(motions, camera.size, cfg), free_unknowns(len(camera), position=True, lens=True, court=court)
     for scale, cap in cfg.adjust_stages_px:
-        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), UsualLens(cfg.usual_lens)]
+        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), UsualLens(cfg.usual_lens),
+                                    UsualCourt(cfg.usual_court_m)]
         camera = adjust(camera, evidence, free, cfg)
     return camera
 

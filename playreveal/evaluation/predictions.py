@@ -4,6 +4,7 @@ Same conventions as the annotations (1-based source frames, MOT boxes), so any
 candidate (current pipeline, A/B/C comparison) is scored by the same code:
   tracks.txt         MOT boxes; people may use any person class, balls class 3
   homographies.json  image→court 3×3 matrix per frame: {"<frame>": [[...], [...], [...]]}
+  court.json         [27.3, 14.6]: length and width (m) of the court of those matrices; 28 x 15 without it
   events.json        [{"frame": f, "kind": "shot"}]
   run.json           {"wall_s": 12.3, "processed_fps": 9.8, "vram_peak_mb": 2100.0}
 """
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
 
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     AnnotatedEvent,
@@ -27,6 +29,7 @@ from playreveal.evaluation.annotations import (
 from playreveal.utils.atomic import write_files_atomic
 
 _TRACKS_FILE = "tracks.txt"
+_PARTS = ("homographies", "court", "events", "run")  # a JSON of each
 
 
 class RunStats(BaseModel):
@@ -41,6 +44,7 @@ class ClipPrediction(BaseModel):
     clip_id: str
     boxes: list[AnnotatedBox] = []
     homographies: dict[int, list[list[float]]] = {}
+    court: CourtSize = OFFICIAL_COURT
     events: list[AnnotatedEvent] = []
     run: RunStats | None = None
 
@@ -75,9 +79,9 @@ def save_prediction(prediction: ClipPrediction, directory: Path) -> None:
     data = prediction.model_dump(mode="json")
     files = {directory / _TRACKS_FILE: mot_text(prediction.boxes)}
     files |= {directory / f"{name}.json": json.dumps(data[name]) + "\n"
-              for name in ("homographies", "events", "run") if data[name] is not None}
+              for name in _PARTS if data[name] is not None}
     write_files_atomic(files)
-    for name in ("homographies", "events", "run"):  # the directory describes this prediction, not an older one
+    for name in _PARTS:  # the directory describes this prediction, not an older one
         if data[name] is None:
             (directory / f"{name}.json").unlink(missing_ok=True)
 
@@ -88,7 +92,7 @@ def load_prediction(directory: Path, *, clip_id: str, n_frames: int | None = Non
     if not tracks_path.is_file():
         raise FileNotFoundError(errno.ENOENT, "prediction not found", str(tracks_path))
     fields: dict[str, object] = {"clip_id": clip_id, "boxes": read_mot(tracks_path)}
-    for name in ("homographies", "events", "run"):
+    for name in _PARTS:
         path = directory / f"{name}.json"
         if path.is_file():
             fields[name] = json.loads(path.read_text(encoding="utf-8"))

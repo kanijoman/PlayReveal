@@ -27,6 +27,7 @@ from playreveal.config import CourtTrackingConfig
 from playreveal.court.homography import has_well_spread_quad
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID
 from playreveal.court.matching import grey_picture
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.court.overlay import static_overlay_mask
 from playreveal.court.propagation import is_shot_cut, propagate
 from playreveal.evaluation.bench import BenchClip
@@ -43,6 +44,7 @@ class ClipCalibration:
     anchors: tuple[int, ...]  # frames calibrated by hand (the manual points the method needs)
     cuts: tuple[int, ...]  # first frame of every shot after the first
     uncovered: tuple[int, ...]  # annotated frames with neither an anchor nor a trusted chain
+    court: CourtSize = OFFICIAL_COURT
 
 
 def grey_frames(
@@ -170,7 +172,7 @@ def predict_clip_auto(
     to_analysis = np.diag([*(np.array(path.views.size) / frame_size), 1.0])
     homographies = dict(zip((path.frames + 1).tolist(), image_to_court(path.views) @ to_analysis, strict=True))
     uncovered = tuple(sorted(f for f in annotated if f not in homographies))
-    return ClipCalibration(homographies, (), tuple(cut + 1 for cut in path.cuts), uncovered)
+    return ClipCalibration(homographies, (), tuple(cut + 1 for cut in path.cuts), uncovered, path.views.court)
 
 
 @dataclass(frozen=True)
@@ -186,7 +188,7 @@ def frame_errors(keypoints: Keypoints, result: ClipCalibration) -> list[FrameErr
     rows = []
     for frame in sorted(f for f in keypoints if f not in result.anchors):
         matrix = result.homographies.get(frame)
-        scores = reprojection_scores({frame: keypoints[frame]}, {frame: matrix}) if matrix is not None else None
+        scores = reprojection_scores({frame: keypoints[frame]}, {frame: matrix}, result.court) if matrix is not None else None
         distance = min((abs(frame - a) for a in result.anchors), default=None)
         rows.append(FrameError(frame, len(keypoints[frame]), distance, scores.mean_m if scores else None))
     return rows

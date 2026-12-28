@@ -8,7 +8,7 @@ from functools import cached_property
 
 import numpy as np
 
-from playreveal.court.models import HomographyMatrix
+from playreveal.court.models import OFFICIAL_COURT, CourtSize, HomographyMatrix
 
 # From n pixels (n x 2), each of its own frame (n numbers), to where on the court they are (n x 2, m): NaN if nowhere.
 Placing = Callable[[np.ndarray, np.ndarray], np.ndarray]
@@ -25,6 +25,7 @@ class VideoCourt:
     frames: np.ndarray = field(default_factory=lambda: np.empty(0, int))  # their numbers, in order
     place: Placing = _nowhere  # of what is seen in them
     cuts: frozenset[int] = frozenset()  # first frame of every shot after the first
+    size: CourtSize = OFFICIAL_COURT
 
     def places(self, frames: np.ndarray, pixels: np.ndarray) -> np.ndarray:
         """Where on the court (n x 2, m) is what touches the floor at each of those *pixels*, each of its own frame.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import polars as pl
 
 from playreveal.config import Phase1Config
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.tracking.ball_interpolation import interpolate_ball
 from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.play_filter import filter_in_play
@@ -16,11 +17,13 @@ def filter_short_tracks(records: pl.DataFrame, min_track_frames: int) -> pl.Data
     return records.filter(pl.len().over("track_id", "in_replay") >= min_track_frames)
 
 
-def clean_records(records: pl.DataFrame, *, fps: float, cfg: Phase1Config) -> pl.DataFrame:
+def clean_records(
+    records: pl.DataFrame, *, fps: float, cfg: Phase1Config, court: CourtSize = OFFICIAL_COURT
+) -> pl.DataFrame:
     """The *records* (`tables.DRAFT`) with the gaps of the ball filled and without short tracks nor people out of play, in
     the order of their frames."""
     resolved = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact)
-    kept = filter_short_tracks(interpolate_ball(resolved, fps=fps, cfg=cfg), cfg.min_track_frames)
+    kept = filter_short_tracks(interpolate_ball(resolved, fps=fps, cfg=cfg, court=court), cfg.min_track_frames)
     if cfg.drop_out_of_play:
-        kept = filter_in_play(kept, fps=fps, config=cfg.play_filter)
+        kept = filter_in_play(kept, fps=fps, config=cfg.play_filter, court=court)
     return kept.sort("frame_idx", maintain_order=True)

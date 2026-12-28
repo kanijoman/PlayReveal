@@ -8,6 +8,7 @@ from __future__ import annotations
 import polars as pl
 
 from playreveal.config import Phase1Config, seconds_to_frames
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.tables import BOX, IS_BALL, as_table, in_court
 from playreveal.tracking.ball_state import with_the_holder
 
@@ -15,7 +16,9 @@ _GUESS_CONFIDENCE = 0.5
 _ALONG = (*BOX, "court_x_m", "court_y_m")  # what goes straight from one end to the other
 
 
-def interpolate_ball(records: pl.DataFrame, *, fps: float, cfg: Phase1Config) -> pl.DataFrame:
+def interpolate_ball(
+    records: pl.DataFrame, *, fps: float, cfg: Phase1Config, court: CourtSize = OFFICIAL_COURT
+) -> pl.DataFrame:
     """The *records* (`tables.DRAFT`, once it is known who has the ball) and, after them, the guesses.
 
     There is one for every frame between two detections in a row of the same stretch, if:
@@ -43,7 +46,7 @@ def interpolate_ball(records: pl.DataFrame, *, fps: float, cfg: Phase1Config) ->
         confidence=pl.lit(_GUESS_CONFIDENCE),
         ball_in_flight=pl.lit(False),
         interpolated=pl.lit(True),
-    ).with_columns(is_in_court=in_court())
+    ).with_columns(is_in_court=in_court(court=court))
     return pl.concat([records, with_the_holder(as_table(guesses, records.schema), records)])
 
 

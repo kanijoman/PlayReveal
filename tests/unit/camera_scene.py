@@ -12,6 +12,7 @@ import numpy as np
 from playreveal.camera.model import CameraViews, image_to_court, project
 from playreveal.court.court_lines import Projector, line_polylines
 from playreveal.court.matching import FrameFeatures
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.detection.models import BoundingBox
 
 SIZE = (640, 360)  # px, the analysis size
@@ -28,11 +29,13 @@ def look_at(position: tuple[float, float, float], target: tuple[float, float, fl
     return np.stack([right, np.cross(forward, right), forward])
 
 
-def panning_camera(count: int, *, position: tuple[float, float, float] = POSITION, lens: float = 0.0) -> CameraViews:
+def panning_camera(
+    count: int, *, position: tuple[float, float, float] = POSITION, lens: float = 0.0, court: CourtSize = OFFICIAL_COURT
+) -> CameraViews:
     """A camera that follows the play from one basket to the other and back while it zooms in and out."""
     phase = np.linspace(0.0, 2 * np.pi, count)
     rotations = np.stack([look_at(position, (14 - 9.5 * np.cos(p), 6.5 + np.sin(3 * p), 0.5)) for p in phase])
-    return CameraViews(rotations, 640 * (1.05 + 0.25 * np.sin(2 * phase + 0.4)), np.array(position), lens, SIZE)
+    return CameraViews(rotations, 640 * (1.05 + 0.25 * np.sin(2 * phase + 0.4)), np.array(position), lens, SIZE, court)
 
 
 def box_at(view: CameraViews, x_m: float, y_m: float, frame_size: tuple[int, int]) -> BoundingBox:
@@ -126,15 +129,17 @@ def line_labels(
             pixels, front = project(views.take([view]), painted)
             return pixels[0] * zoom - 0.5, front[0]
 
-        labels.append(_draw_line_classes(np.zeros((round(views.size[1] * zoom), width), np.uint8), to_pixels, thickness))
+        labels.append(_draw_line_classes(np.zeros((round(views.size[1] * zoom), width), np.uint8), to_pixels, thickness, views.court))
     return labels
 
 
-def _draw_line_classes(labels: np.ndarray, project: Projector, thickness: int, step: float = 0.02) -> np.ndarray:
+def _draw_line_classes(
+    labels: np.ndarray, project: Projector, thickness: int, court: CourtSize, step: float = 0.02
+) -> np.ndarray:
     """Draw every marking into a class-id image (in place, returned). Lines behind the camera or
     far outside the image are cut, so a wide-angle projection does not draw wrapped-around strokes."""
     h, w = labels.shape[:2]
-    for cls, line in line_polylines(step):
+    for cls, line in line_polylines(step, court):
         px, front = project(line)
         ok = front & (np.abs(px[:, 0] - w / 2) < 1.5 * w) & (np.abs(px[:, 1] - h / 2) < 1.5 * h)
         runs = np.split(np.arange(len(line)), np.flatnonzero(np.diff(ok.astype(int))) + 1)

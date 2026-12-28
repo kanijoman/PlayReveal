@@ -41,7 +41,7 @@ class CameraPath:
         def place(frames: np.ndarray, pixels: np.ndarray) -> np.ndarray:
             return to_floor(self.views.take(np.searchsorted(self.frames, frames)), pixels * zoom)
 
-        return VideoCourt(self.frames, place, frozenset(self.cuts))
+        return VideoCourt(self.frames, place, frozenset(self.cuts), self.views.court)
 
 
 def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> CameraPath:
@@ -118,10 +118,10 @@ def _between(run: Mapping[int, CameraViews]) -> tuple[np.ndarray, CameraViews]:
     turns = (Rotation.from_matrix(views.rotations) * middle.inv()).as_rotvec()
     smooth = PchipInterpolator(at, np.column_stack([turns, np.log(views.focals)]))(frames)
     rotations = (Rotation.from_rotvec(smooth[:, :3]) * middle).as_matrix()
-    return frames, CameraViews(rotations, np.exp(smooth[:, 3]), views.position, views.lens, views.size)
+    return frames, CameraViews(rotations, np.exp(smooth[:, 3]), views.position, views.lens, views.size, views.court)
 
 
 def _joined(views: Sequence[CameraViews]) -> CameraViews:
     first = views[0]
     return CameraViews(np.concatenate([v.rotations for v in views]), np.concatenate([v.focals for v in views]),
-                       first.position, first.lens, first.size)
+                       first.position, first.lens, first.size, first.court)

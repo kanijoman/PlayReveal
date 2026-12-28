@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from pydantic import BaseModel
@@ -22,13 +23,24 @@ THREE_POINT_CORNER_M = 0.90  # corner lines, from the sidelines
 CENTRE_CIRCLE_RADIUS_M = 1.80  # the free-throw circles have the same radius
 
 
+class CourtSize(NamedTuple):
+    """What a court measures. Not every hall has room for the official one (#191): a smaller court keeps the measures of
+    its ends (key, hoop, three-point line), and the halfway line in the middle."""
+
+    length_m: float = COURT_LENGTH_M
+    width_m: float = COURT_WIDTH_M
+
+
+OFFICIAL_COURT = CourtSize()
+
+
 class CourtPoint(BaseModel):
     """A position on the court expressed in metres."""
 
     model_config = {"frozen": True}
 
-    x_m: float  # 0 → 28 m (length axis)
-    y_m: float  # 0 → 15 m (width axis)
+    x_m: float  # 0 → 28 m (length axis), or what the court measures
+    y_m: float  # 0 → 15 m (width axis), too
 
 
 class ControlPoint(BaseModel):
