@@ -73,6 +73,13 @@ class TestCalibrateCamera:
         with pytest.raises(CourtNotFoundError):
             calibrate_camera(found, labels, SIZE, None, _CFG, _TRACK)
 
+    def test_a_camera_at_the_edge_of_the_floor_is_believed_regression(self) -> None:
+        """Behind the scorers' table, on a tripod and nothing else: the court was in its place, and thrown away (#213)."""
+        truth = panning_camera(17, position=(14.0, -7.3, 2.0))
+        camera = calibrate_camera(features_of(truth, _HALL), line_labels(truth), SIZE, None, _CFG, _TRACK)
+        assert camera.views.position == pytest.approx(truth.position, abs=0.15)
+        assert court_error_m(camera.views, truth.take(camera.members)) < 0.06
+
     def test_a_camera_that_stands_where_none_can_is_not_believed(self) -> None:
         truth = panning_camera(12)
         strict = _CFG.model_copy(update={"camera_ranges_m": ((3.0, 25.0), (-28.0, -12.0), (2.5, 14.0))})

@@ -129,12 +129,12 @@ class CameraConfig(BaseModel):
     min_line_points: int = Field(60, gt=0)
     line_hit_px: float = Field(1.33, gt=0.0)
     # Search of the court: random cameras tried, where they may stand (m: along the court, before the near
-    # sideline, height) and their focal (picture widths); the views whose lines score them, never of the share
+    # sideline, height: from a tripod on the floor up, #213) and their focal (picture widths); the views whose lines score them, never of the share
     # that sees the fewest (no class counts for more than `rich_class_pixels`); the line pixels taken of each
     # class in each (none below `min_class_pixels`, less weight below `full_class_pixels`, all three of the
     # line model), and the distance (m) beyond which a pixel is just wrong.
     search_cameras: int = Field(30_000, gt=0)
-    camera_ranges_m: tuple[tuple[float, float], ...] = ((3.0, 25.0), (-28.0, -1.5), (2.5, 14.0))
+    camera_ranges_m: tuple[tuple[float, float], ...] = ((3.0, 25.0), (-28.0, -1.5), (1.5, 14.0))
     camera_focals: tuple[float, float] = (0.55, 3.2)
     search_views: int = Field(6, gt=0)
     poorer_share: float = Field(0.4, ge=0.0, lt=1.0)
