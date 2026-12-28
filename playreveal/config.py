@@ -113,7 +113,7 @@ class Phase1Config(BaseModel):
     detection_batch_size: int = Field(8, gt=0)
 
     # What is known of so much video (s) is kept as soon as it has gone by, and it is the most that an analysis that is
-    # interrupted has to do again (#17): a minute and a half. Each one costs placing the camera in two more frames.
+    # interrupted has to do again (#17): about a minute. Each one costs placing the camera in two more frames.
     part_length_s: float = Field(300.0, gt=0.0)
 
     # Roboflow hosted inference (optional — set to use the API instead of local weights).

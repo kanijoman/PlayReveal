@@ -4,7 +4,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 ## Identidad
 Análisis de vídeo de baloncesto (fichero o URL) → estadísticas por jugador (también las que la oficial no da: distancia, velocidad, tiempo con balón), PBP automático y análisis táctico (sistemas ofensivos y defensivos). **Producto de la suite BasketLab en repo aparte**, integrado por contratos: entran plantilla, PBP y SHOTCHART de FEB/FBCYL desde BasketLab; sale un paquete de vídeo versionado.
 **Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · RF-DETR + ByteTrack (supervision) · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
-**Estado (27/12/2026):** analiza una emisión de principio a fin (detección, tracking, pista encontrada sola una vez por partido, repeticiones aparte, señales, informe de calidad), sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
+**Estado (28/12/2026):** analiza de una vez la grabación entera de un partido, 36 min para 141, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, repeticiones aparte, señales, informe de calidad); sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Mapa de documentación (leer cuando…)
 | Doc | Léelo cuando |

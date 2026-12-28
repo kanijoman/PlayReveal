@@ -56,3 +56,41 @@ El vídeo pasa en partes de cinco minutos, y cada una se guarda al terminar, igu
 | Otra vez, con todo hecho | 6,0 s |
 
 Seguir obliga a saltar dentro del vídeo, y no todos los ficheros saltan donde se les pide. Los dos partidos completos y cuatro clips aciertan siempre (24 saltos, ≤ 0,2 s cada uno); si uno falla se nota, porque los instantes de los 50 fotogramas anteriores tienen que ser los que ya se leyeron, y se cuenta desde el principio.
+
+## Leer, detectar y seguir la cámara a la vez (#61)
+Las tres cosas iban en fila: la tarjeta gráfica esperaba a que se leyera el vídeo y la CPU a que se detectara. Ahora cada una va en su hilo, y los fotogramas pasan de una a otra en orden. Dos trozos de 40 s del partido, en milisegundos por fotograma:
+
+| | Minuto 30 | Minuto 60 |
+|---|---|---|
+| En fila | 16,0 | 16,2 |
+| A la vez, con tres lotes esperando a la cámara | 10,4 | 10,2 |
+| **A la vez, con 32 lotes esperando a la cámara (elegida)** | **9,1** | **9,0** |
+
+Se ven las mismas personas y la misma cámara de las tres maneras. La cámara necesita una cola larga porque va a tirones: junta los fotogramas de tres segundos y los coloca de golpe. Esa cola solo lleva imágenes en gris pequeñas, y la memoria sube de 2,7 a 3,1 GB.
+
+El análisis entero de los tres clips, con el mismo código, da los mismos registros de las dos maneras:
+
+| Fotogramas por segundo, con la búsqueda de la pista | domusa-caceres-1 | claret-tgn-1 | adareva-sevilla-1 |
+|---|---|---|---|
+| En fila | 28,5 | 31,8 | 32,1 |
+| **A la vez** | **35,0** | **48,0** | **43,5** |
+
+Lo que falta ahora es CPU: en el partido trabajan 15 de sus 20 procesadores. El hilo más lento es el de la cámara (8 ms por fotograma; detectar son 7, y leer, 5), pero repartir su trabajo entre más hilos no gana nada. Lo siguiente es quitarle trabajo a la CPU decodificando en la tarjeta gráfica (#59).
+
+## El partido entero
+Coruña-Valencia, de una vez: **36 minutos de análisis para 141 de vídeo**, sin errores.
+
+| Paso | Tarda |
+|---|---|
+| Cargar el modelo | 5 s |
+| Buscar la pista | 1 min 41 s |
+| Leer, detectar y seguir la cámara | 30 min 12 s (8,5 ms por fotograma) |
+| Encontrar las repeticiones | 8 s |
+| Seguir a cada persona | 3 min 54 s |
+| Medir el movimiento, limpiar, pares, ficheros e informe | 6 s |
+
+- **Memoria**: 4 GB durante la pasada, sin crecer con la duración, y un máximo de 6 GB al medir el movimiento. En la GPU, 0,9 GB.
+- **Resultado**: 2,41 millones de registros y 2,46 millones de pares, en 96 MB (más 240 MB del CSV). La pista se conoce en el 99,9 % del directo, y las repeticiones son las 46 que se midieron por separado en `2026-12-27_repeticiones.md`, fotograma a fotograma.
+- **Seguir en lo hondo del fichero**: sin las dos últimas partes (minutos 135 a 141 de un fichero de 10,8 GB) ni el seguimiento, el siguiente análisis tarda 6 min 12 s y deja los mismos ficheros, byte a byte. En `timeline.json` cambia la hora en que se hizo.
+- **Lo que deja hecho para el siguiente** (`work/`) ocupa 0,4 GB.
+- **El informe en la web**: la primera página de sus listas tarda 0,25 s, y las demás, 3 ms.

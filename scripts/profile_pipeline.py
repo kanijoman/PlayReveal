@@ -2,7 +2,7 @@
 
     python scripts/profile_pipeline.py --model yolov8n.pt [--clips id ...] [--out report.md] [--sin-python]
 
-Measures, without touching the pipeline's code, wall time per stage (find the court, decode, preprocess,
+Measures, without touching the pipeline's code, wall time per stage (find the court, decode, grey pictures, preprocess,
 detect, track, follow the camera, positions, signals, export), GPU utilisation (nvidia-smi), peak VRAM and the share
 of time in Python code (a separate cProfile pass over the longest clip), and checks the
 result against the performance budget (EvaluationConfig). One untimed warm-up run of the
@@ -18,7 +18,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -61,16 +62,30 @@ def _targets() -> list[Target]:
 
     return [
         Target(VideoReader, "frames", "decodificación", generator=True),
+        Target(watching, "grey_picture", "imagen en gris"),
         Target(FramePreprocessor, "process", "preprocesado"),
         *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
         Target(Detector, "detect_batch", "detección (modelo)"),
         Target(phase1, "follow_everyone", "seguimiento"),
         Target(match_camera, "calibrate_video", CALIBRATION_STAGE),
         Target(watching, "follow", "cámara (seguirla)"),
+        Target(watching, "ahead", "espera a otra etapa", generator=True),
         Target(VideoCourt, "places", "pista (posiciones)"),
         *(Target(timeline, step, "señales") for step in ("enrich_video", "clean_records", "close_pairs")),
         *(Target(TrackExporter, step, "exportación") for step in ("export_timeline", "export_csv", "export_summary")),
     ]
+
+
+@contextmanager
+def _in_a_row() -> Iterator[None]:
+    """Reading, detecting and following the camera one after the other: cProfile only sees the thread where it is turned on."""
+    from playreveal.pipeline import watching
+
+    overlapped, watching.ahead = watching.ahead, lambda items, depth: items  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        watching.ahead = overlapped
 
 
 def _config(clip: BenchClip, args: argparse.Namespace) -> Phase1Config:
@@ -101,7 +116,6 @@ def _measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
     import torch
 
     cuda = args.device.startswith("cuda") and torch.cuda.is_available()
-    sync = torch.cuda.synchronize if cuda else None
     environment = {
         "Commit": _commit(), "GPU": torch.cuda.get_device_name(0) if cuda else "sin CUDA (CPU)",
         "PyTorch": f"{torch.__version__} (CUDA {torch.version.cuda})",
@@ -118,20 +132,17 @@ def _measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
         profiles: list[ClipProfile] = []
         with GpuSampler() as gpu:
             for clip in tqdm(clips, desc="perfilado", unit="clip"):
-                timer = StageTimer(sync=sync)
+                timer = StageTimer()
                 with instrument(timer, _targets()):
                     wall = _run_pipeline(clip, args, work)
-                profiles.append(ClipProfile(clip.id, clip.frames, clip.fps, wall, dict(timer.seconds)))
+                profiles.append(ClipProfile(clip.id, clip.frames, clip.fps, wall, dict(timer.seconds), timer.covered))
         python = None
         if not args.sin_python:
             longest = max(clips, key=lambda c: c.frames)
             print(f"cuota de Python (cProfile, {longest.id})…")
             profile = cProfile.Profile()
-            profile.enable()
-            try:
-                _run_pipeline(longest, args, work)
-            finally:
-                profile.disable()
+            with _in_a_row():
+                profile.runcall(_run_pipeline, longest, args, work)
             python = python_share(pstats.Stats(profile))
     return ProfileRun(
         clips=profiles, gpu_util=gpu.samples,

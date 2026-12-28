@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from functools import cache
 from pathlib import Path
@@ -138,6 +139,49 @@ class TestParts:
         _watched(tmp_path, _Video(_pictures()[:100], announced=120), part=80, progress_cb=lambda *at: told.append(at))
         assert told[0] == (0, 120) and told[-1] == (100, 120) and [at for at, _ in told] == sorted({at for at, _ in told})
         assert len(told) > 10
+
+
+class TestAtTheSameTime:
+    """#61: in a row, the GPU waits for the frames to be read and for the camera, and they wait for it."""
+
+    def test_the_next_frames_are_read_while_some_are_looked_at(self, tmp_path: Path) -> None:
+        class Video(_Video):
+            def frames(self, after: Sequence[float] = ()) -> Iterator[VideoFrame]:
+                for frame in super().frames(after):
+                    if frame.index == 8:  # the first of the second batch
+                        more.set()
+                    yield frame
+
+        class Detector(_Detector):
+            def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
+                waited.append(more.wait(5.0))
+                return super()._find(frames)
+
+        more, waited = threading.Event(), []
+        _watched(tmp_path, Video(_pictures()[:16]), Detector())
+        assert waited == [True, True]
+
+    def test_and_the_next_ones_are_looked_at_while_the_camera_is_followed(self, tmp_path: Path) -> None:
+        class Detector(_Detector):
+            def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
+                if frames[0].source_frame.index == 8:
+                    more.set()
+                return super()._find(frames)
+
+        more, waited = threading.Event(), []
+        _watched(tmp_path, _Video(_pictures()[:16]), Detector(), progress_cb=lambda done, _: waited.append(done == 0 or more.wait(5.0)))
+        assert waited == [True, True, True]
+
+    def test_nothing_goes_on_when_one_of_them_fails(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def broken(_camera: MatchCamera, grays: Iterator[np.ndarray], _fps: float) -> None:
+            next(grays)
+            raise ValueError("no camera")
+
+        monkeypatch.setattr("playreveal.pipeline.watching.follow", broken)
+        threads, video = threading.active_count(), _Video(_pictures())
+        with pytest.raises(ValueError, match="no camera") as failure:  # which keeps alive all that was going on
+            _watched(tmp_path, video, camera=_camera())
+        assert threading.active_count() == threads and video.read < 600 and failure.tb is not None
 
 
 class TestAnInterruptedPass:

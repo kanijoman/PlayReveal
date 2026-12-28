@@ -1,4 +1,4 @@
-"""The camera of a match, which is looked for in its video only once (#17): a match takes three minutes."""
+"""The camera of a match, which is looked for in its video only once (#17): in a whole one it takes almost two minutes."""
 
 from __future__ import annotations
 

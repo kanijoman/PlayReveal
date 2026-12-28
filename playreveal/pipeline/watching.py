@@ -7,6 +7,7 @@ one is kept as soon as it ends: an analysis that was interrupted goes on with th
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from itertools import count, islice
 from pathlib import Path
@@ -26,7 +27,11 @@ from playreveal.ingestion.preprocessor import FramePreprocessor
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
 from playreveal.pipeline.work import read_arrays, read_table, write_arrays, write_table
 from playreveal.tables import detections_of
-from playreveal.utils.iteration import in_batches
+from playreveal.utils.iteration import ahead, in_batches
+
+# Batches that may be waiting: of frames, which take 50 MB each in full HD, and of grey pictures, 2 MB. The camera is followed
+# by fits and starts.
+_FRAMES_AHEAD, _GRAYS_AHEAD = 3, 32
 
 
 class Part(NamedTuple):
@@ -84,28 +89,41 @@ class _Watcher:
     progress_cb: Callable[[int, int], None]
 
     def part(self, first: int, frames: Iterable[VideoFrame]) -> Part:
-        """What there is to know of those *frames*, the *first* of which has that number."""
+        """What there is to know of those *frames*, the *first* of which has that number.
+
+        They are read, looked at and used to follow the camera at the same time, each thing in a thread of its own (#61):
+        in a row, the GPU waits for the other two, and they for it.
+        """
         found, log = [detections_of([])], PictureLog(self.fps, self.cfg.replays, first=first, total=self.total)
         instants: list[float] = []
         ends: list[np.ndarray] = []
 
-        def grays() -> Iterator[np.ndarray]:
-            for batch, seen in self._detected(frames):
+        def as_they_come(batches: Iterable[tuple[list[float], list[np.ndarray], pl.DataFrame]]) -> Iterator[np.ndarray]:
+            for times, grays, seen in batches:
                 found.append(seen)
-                instants.extend(frame.timestamp_ms for frame in batch)
-                for frame in batch:
-                    grey = grey_picture(frame.bgr, self.cfg.court_tracking)
+                instants.extend(times)
+                for grey in grays:
                     ends[1:] = [grey]  # after the first, always the last
                     yield grey
                 self.progress_cb(first + len(instants), self.total)
 
-        cuts, placed, rotations, focals = self._followed(log.watch(grays()))
+        with closing(ahead(self._detected(ahead(self._read(frames), _FRAMES_AHEAD)), _GRAYS_AHEAD)) as batches:
+            cuts, placed, rotations, focals = self._followed(log.watch(as_they_come(batches)))
         return Part(pl.concat(found), np.array(instants), first + cuts, np.array(ends), first + placed, rotations, focals, **log.kept())
 
-    def _detected(self, frames: Iterable[VideoFrame]) -> Iterator[tuple[list[VideoFrame], pl.DataFrame]]:
-        preprocessor = FramePreprocessor(target_size=self.cfg.target_frame_size)
+    def _read(self, frames: Iterable[VideoFrame]) -> Iterator[tuple[list[VideoFrame], list[np.ndarray]]]:
+        """The frames in batches, and as the grey pictures that are all that the camera needs of them."""
         for batch in in_batches(frames, self.cfg.detection_batch_size):
-            yield batch, detections_of(self.detector.detect_batch([preprocessor.process(frame) for frame in batch]))
+            yield batch, [grey_picture(frame.bgr, self.cfg.court_tracking) for frame in batch]
+
+    def _detected(
+        self, batches: Iterable[tuple[list[VideoFrame], list[np.ndarray]]]
+    ) -> Iterator[tuple[list[float], list[np.ndarray], pl.DataFrame]]:
+        """The instants of each batch, its grey pictures and who is seen in it."""
+        preprocessor = FramePreprocessor(target_size=self.cfg.target_frame_size)
+        for batch, grays in batches:
+            seen = self.detector.detect_batch([preprocessor.process(frame) for frame in batch])
+            yield [frame.timestamp_ms for frame in batch], grays, detections_of(seen)
 
     def _followed(self, grays: Iterable[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """The cuts, and where the camera is known and its views there. All of them go by also without a camera."""

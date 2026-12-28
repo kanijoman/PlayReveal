@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -50,12 +51,6 @@ class TestStageTimer:
             wrapped(True)
         assert timer.seconds == {"detección": 4.0} and timer.calls == {"detección": 2}
 
-    def test_the_gpu_is_synchronised_around_a_timed_call_so_async_work_is_not_misattributed(self) -> None:
-        events: list[str] = []
-        timer = StageTimer(clock=_Clock(), sync=lambda: events.append("sync"))
-        timer.timed("detección", lambda: events.append("work"))()
-        assert events == ["sync", "work", "sync"]
-
     def test_a_generator_is_charged_only_for_the_time_it_takes_to_produce_each_item(self) -> None:
         clock = _Clock()
         timer = StageTimer(clock=clock)
@@ -94,6 +89,23 @@ class TestStageTimer:
         timer.timed("cámara", follow)()
         assert timer.seconds == {"decodificación": 3.0, "detección": 15.0, "cámara": 6.0}
         assert timer.calls == {"decodificación": 3, "detección": 3, "cámara": 1}
+        assert timer.covered == 24.0
+
+    def test_two_stages_that_go_on_at_the_same_time_take_what_each_one_takes(self) -> None:
+        """#61: they are not one inside the other. What the thread of the analysis has been in is only its own."""
+        clock = _Clock()
+        timer = StageTimer(clock=clock)
+
+        def detect() -> None:
+            clock.advance(5.0)
+
+        def follow() -> None:
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(timer.timed("detección", detect)).result()
+            clock.advance(2.0)
+
+        timer.timed("cámara", follow)()
+        assert timer.seconds == {"detección": 5.0, "cámara": 7.0} and timer.covered == 7.0
 
 
 class TestInstrument:
@@ -180,8 +192,8 @@ class TestGpuSampler:
 
 
 def _run(python: PythonShare | None, wall_s: float = 60.0, **more: float) -> ProfileRun:
-    clip = ClipProfile(clip_id="c1", frames=3000, fps=30.0, wall_s=wall_s,
-                       stages={"decodificación": 10.0, "detección": 35.0, "carga del modelo": 3.0, **more})
+    stages = {"decodificación": 10.0, "detección": 35.0, "carga del modelo": 3.0, **more}
+    clip = ClipProfile(clip_id="c1", frames=3000, fps=30.0, wall_s=wall_s, stages=stages, covered_s=wall_s - 12.0)
     return ProfileRun(clips=[clip], gpu_util=[40.0, 80.0], vram_peak_alloc_mb=900.0, vram_peak_reserved_mb=1200.0,
                       python=python, environment={"GPU": "RTX 5070"})
 
@@ -193,7 +205,8 @@ class TestProfileReport:
 
     def test_it_lists_every_stage_with_the_remainder_and_the_budget_verdict(self) -> None:
         report = self._report(None)
-        assert "decodificación" in report and "detección" in report and "resto" in report
+        assert "decodificación" in report and "detección" in report
+        assert "| resto (orquestador, registros, interpolación, otros) | 12,0 | 20,0 % | 4,00 |" in report
         # 3000 frames at 30 fps = 100 s of video in 57 s of steady state (60 s minus 3 s of model load)
         assert "**Cumple**" in report and "No cumple" not in report
         assert "1,75" in report and "22,8" in report

@@ -61,7 +61,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - **Repeticiones que cuentan como juego**: la de una jugada que no se vio en directo (en dos partidos, una: pasó durante otra repetición, y también le ocurre a un clip que empieza después de la jugada) y la que no enseña casi movimiento. Si se pasa del directo a la repetición con un fundido, sin corte, los dos son el mismo plano y van juntos a un lado o al otro; en las emisiones del banco siempre hay cortinilla. Analizando a 12,5 fps salen las mismas que a 25; a 6, 180 de 185, y a 4, 170.
 - **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire no tiene posición en cancha. Se marca `ball_in_flight` y no lleva posición ni velocidad; su trayectoria se estimará con la calibración por frame.
 - **Sin identidad**: no hay dorsales; las estadísticas por jugador no son posibles.
-- **Escala**: un partido entero son unos tres cuartos de hora de análisis. Si se interrumpe, sigue donde se quedó (#17).
+- **Escala**: la grabación entera de un partido (141 min) son 36 minutos de análisis y 6 GB de memoria (`docs/evaluaciones/2026-12-28_partido-completo.md`). Si se interrumpe, sigue donde se quedó (#17).
 - **Emisión**: aunque se resuelva todo lo anterior, solo se observa a quien está en plano; toda métrica física llevará su cobertura.
 
 ## Dirección: emisión FEB TV
@@ -136,8 +136,7 @@ Unos pesos afinados heredan la licencia del modelo base: un YOLO afinado sigue s
 Desarrollo en una RTX 5070 Laptop (Blackwell, sm_120, 8 GB): PyTorch ≥ 2.7 con CUDA ≥ 12.8 (instalación en [OPERATIONS.md](OPERATIONS.md)). Presupuesto orientativo: el pipeline completo debe caber en 8 GB a la vez o por etapas secuenciales (una etapa, un modelo en memoria).
 
 ## Rendimiento
-Lenguaje único Python (DECISIONS). **Lo que cuesta un fotograma de un partido entero a 1080p (28/12/2026)**: decodificarlo 4,2 ms, detectar 5,7 (en lotes de 8 y media precisión, #60; antes 14,7), la imagen en gris, los cortes y las miniaturas 1,1, seguir la cámara 4,8 y el seguimiento 1,4. El tiempo que queda por ganar, por orden de impacto esperado:
-- **Decodificación por GPU** (#59): NVDEC con los frames y el preprocesado en la GPU, en lugar de OpenCV en CPU.
-- **Etapas solapadas** (#61): colas acotadas entre decodificación, inferencia y postprocesado, con orden de frames garantizado.
+Lenguaje único Python (DECISIONS). **Lo que cuesta un fotograma de un partido entero a 1080p (28/12/2026)**: decodificarlo 4,2 ms, detectar 5,7 (en lotes de 8 y media precisión, #60; antes 14,7), la imagen en gris, los cortes y las miniaturas 1,1, seguir la cámara 4,8 y el seguimiento 1,4. **Leer, detectar y seguir la cámara van a la vez** (#61): cada cosa en su hilo, porque lo que pesa en las tres (decodificar, la red, OpenCV) suelta el GIL, con colas acotadas y los fotogramas en orden. La pasada cuesta así 9,0 ms por fotograma en vez de 16,1. El tiempo que queda por ganar, por orden de impacto esperado:
+- **Decodificación por GPU** (#59): NVDEC con los frames y el preprocesado en la GPU, en lugar de OpenCV en CPU. Con todo a la vez lo que falta es CPU: trabajan 15 de sus 20 procesadores. El hilo más lento es el de la cámara (8 ms por fotograma), y repartirlo en más no gana nada.
 - **Algoritmo**: solo planos de juego en directo; detección a menos fps con interpolación del tracker.
 - **Perfilado** (#62): tiempo por etapa, uso de GPU, memoria pico y parte del tiempo en código Python, sobre un partido de 40 min, con un objetivo fijado antes de medir (propuesto: menos que la duración del partido). Una pérdida grande atribuible a Python reabre la decisión de lenguaje.
