@@ -90,6 +90,8 @@ export interface AnalysisStatusResponse {
   status: GameStatus;
   progress_pct: number;
   current_step: string;
+  elapsed_s: number | null;  // of the analysis going on: null when there is none
+  remaining_s: number | null;  // an estimate: null until there is one
   errors: string[];
 }
 

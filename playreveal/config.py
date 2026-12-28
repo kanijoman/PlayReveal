@@ -112,6 +112,10 @@ class Phase1Config(BaseModel):
     # among eight; sixteen at once are no faster (docs/evaluaciones/2026-12-28_partido-completo.md, #60).
     detection_batch_size: int = Field(8, gt=0)
 
+    # What is known of so much video (s) is kept as soon as it has gone by, and it is the most that an analysis that is
+    # interrupted has to do again (#17): a minute and a half. Each one costs placing the camera in two more frames.
+    part_length_s: float = Field(300.0, gt=0.0)
+
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
     # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
     # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.

@@ -63,7 +63,7 @@ export const es = {
   confirmMarkCourt: 'Marcar la pista a mano descarta el análisis ya hecho y habrá que repetirlo. ¿Continuar?',
   pipelineFailed: 'El pipeline falló. Revisa los registros.',
   retryAnalysis: 'Reintentar análisis',
-  retrying: 'Reintentando…',
+  retryHint: 'Sigue donde se quedó: lo que ya estaba hecho no se repite.',
   confirmReextract: 'Volver a extraer los colores descarta el análisis ya hecho y habrá que repetirlo. ¿Continuar?',
   assignTeams: '→ Asignar equipos',
   startAnalysisBtn: '→ Iniciar análisis',

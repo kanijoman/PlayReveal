@@ -73,7 +73,6 @@ from playreveal.evaluation.annotations import (  # noqa: E402
     read_json_parts,
     save_annotation,
 )
-from playreveal.evaluation.atomic import write_text_atomic  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.calibration_bench import draft_keypoints, grey_frames, load_anchors  # noqa: E402
 from playreveal.evaluation.consistency import (  # noqa: E402
@@ -99,6 +98,7 @@ from playreveal.evaluation.cvat_template import landmark_of  # noqa: E402
 from playreveal.evaluation.errors import describe_error  # noqa: E402
 from playreveal.evaluation.links import Links, add_group, apply_links, join_tracks, parse_links  # noqa: E402
 from playreveal.evaluation.merge_hints import merge_suggestions  # noqa: E402
+from playreveal.utils.atomic import write_text_atomic  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling helpers, also when loaded by path
 from console_output import make_output_safe  # noqa: E402

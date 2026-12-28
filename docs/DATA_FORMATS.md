@@ -21,6 +21,7 @@ Formatos que produce y consume PlayReveal: la línea temporal actual, el modelo 
 - `proximity.parquet`: `frame_idx`, `timestamp_ms`, `track_id_a`, `track_id_b`, `distance_m` (pares a ≤ `proximity_max_distance_m`, con el número menor delante).
 - `tracks.csv`: las filas y columnas de `records.parquet` menos la caja, con tres decimales; lo que no se conoce es una celda vacía.
 - **Resumen** (`summary.json`, `TimelineSummary`, #118), sin las repeticiones: `tracks[]` (`track_id`, `detection_class`, `first_timestamp_ms`, `frame_count`, `avg_velocity_ms`: media de las velocidades medidas, `null` si no hay ninguna) y `proximity[]` (`track_id_a`, `track_id_b`, `start_ms`, `end_ms`, `min_distance_m`: una pareja cerca durante un rato, que sigue siendo el mismo aunque se separe hasta `proximity_max_gap_s`, 0,5 s). Es lo que pide la web, por páginas.
+- `work/`, a su lado, es lo que un análisis deja hecho para el siguiente (#17, ARCHITECTURE). **No es un contrato**: cambia con el código, y borrarlo solo obliga a hacerlo de nuevo.
 - **Límites**: sin identidad de jugador ni equipo por registro.
 
 ## Informe de calidad

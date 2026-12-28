@@ -102,7 +102,8 @@ class TestOutputFolder:
         assert result.timeline_path == tmp_path / "game-7" / "timeline.json"
         written = {file.name for file in (tmp_path / "game-7").iterdir()}
         assert written == {"timeline.json", "records.parquet", "proximity.parquet",  # the timeline and its tables
-                           "tracks.csv", "summary.json"}  # the last one, what the web lists of it (#118)
+                           "tracks.csv", "summary.json",  # the last one, what the web lists of it (#118)
+                           "work"}  # what is not to be done again (#17)
 
 
 class TestPipelineEffectiveFpsRegression:

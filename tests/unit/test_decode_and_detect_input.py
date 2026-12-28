@@ -44,7 +44,7 @@ class TestSkippedFramesAreNotDecoded:
         assert len(delivered) == 10
         assert cap.grab.call_count == 61  # 60 frames + the failing one that ends the stream
         assert cap.retrieve.call_count == 10
-        assert reader.frames_delivered == 10 and reader.missing_source_frames == 0
+        assert reader.missing(10) == 0
 
     def test_a_frame_that_cannot_be_decoded_ends_the_stream_and_counts_as_missing(self, tmp_path: Path) -> None:
         video = tmp_path / "v.mp4"
@@ -54,7 +54,7 @@ class TestSkippedFramesAreNotDecoded:
         with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=25.0)
             assert len(list(reader.frames())) == 4
-        assert reader.missing_source_frames == 6
+        assert reader.missing(4) == 6
 
 
 def _frame(width: int, height: int, scale: float = 1.0) -> ProcessedFrame:

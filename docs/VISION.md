@@ -61,7 +61,7 @@ Qué hace hoy cada etapa de visión, con sus umbrales, la dirección acordada pa
 - **Repeticiones que cuentan como juego**: la de una jugada que no se vio en directo (en dos partidos, una: pasó durante otra repetición, y también le ocurre a un clip que empieza después de la jugada) y la que no enseña casi movimiento. Si se pasa del directo a la repetición con un fundido, sin corte, los dos son el mismo plano y van juntos a un lado o al otro; en las emisiones del banco siempre hay cortinilla. Analizando a 12,5 fps salen las mismas que a 25; a 6, 180 de 185, y a 4, 170.
 - **Balón en vuelo**: la homografía del suelo solo vale para puntos sobre el suelo; un balón en el aire no tiene posición en cancha. Se marca `ball_in_flight` y no lleva posición ni velocidad; su trayectoria se estimará con la calibración por frame.
 - **Sin identidad**: no hay dorsales; las estadísticas por jugador no son posibles.
-- **Escala**: un partido entero son unos tres cuartos de hora de análisis, y si se interrumpe hay que empezar de cero.
+- **Escala**: un partido entero son unos tres cuartos de hora de análisis. Si se interrumpe, sigue donde se quedó (#17).
 - **Emisión**: aunque se resuelva todo lo anterior, solo se observa a quien está en plano; toda métrica física llevará su cobertura.
 
 ## Dirección: emisión FEB TV

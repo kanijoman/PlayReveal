@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 
 import numpy as np
 
@@ -62,16 +62,22 @@ def _looks(pixels: np.ndarray, visible: np.ndarray) -> np.ndarray:
 
 
 class PictureLog:
-    """What is kept of a video while it goes by: a small picture every so often, and a few whole ones."""
+    """What is kept of a video while it goes by: a small picture every so often, and a few whole ones.
 
-    def __init__(self, fps: float, cfg: ReplayConfig) -> None:
-        self.fps, self.frames = fps, 0  # those gone by
+    If it goes by in parts, each has a log of its own, that *first*, the number of its first frame, and *total*, those that
+    all the video should have, keep in step with the others; `add` puts them together in the log of the video (#17).
+    """
+
+    def __init__(self, fps: float, cfg: ReplayConfig, *, first: int = 0, total: int = 0) -> None:
+        self.fps, self.frames = fps, first  # the number of the next one
         self.step = max(1, round(cfg.picture_every_s * fps))  # frames from one small picture to the next
         self.own_step = max(1, round(cfg.own_change_s * fps / self.step))  # pictures to where its own change is measured
         self._cfg = cfg
         self._pixels = bytearray()
-        self._views: list[np.ndarray] = []
+        self._views: dict[int, np.ndarray] = {}  # by their number
         self._view_step = max(1, round(cfg.graphics_every_s * fps))
+        while total > cfg.graphics_views * self._view_step:
+            self._view_step *= 2
 
     def watch(self, grays: Iterable[np.ndarray]) -> Iterator[np.ndarray]:
         """The grey pictures of the video, given in order, as they come: each once it is noted down."""
@@ -81,22 +87,40 @@ class PictureLog:
             if self.frames % self.step == 0:
                 self._pixels += cv2.resize(grey, _SIZE, interpolation=cv2.INTER_AREA).tobytes()
             if self.frames % self._view_step == 0:
-                self._views.append(grey)
-                if len(self._views) > self._cfg.graphics_views:  # half of them, from now on twice as far apart
-                    self._views, self._view_step = self._views[::2], 2 * self._view_step
+                self._views[self.frames] = grey
+                self._spread()
             self.frames += 1
             yield grey
 
+    def kept(self) -> dict[str, np.ndarray]:
+        """All that `add` needs to know of the frames gone by."""
+        return {"small": self._small(), "views": np.array(list(self._views.values())), "view_numbers": np.array(list(self._views), int)}
+
+    def add(self, kept: Mapping[str, np.ndarray], frames: int) -> None:
+        """The next *frames* have gone by, of which another log has *kept* that."""
+        self._pixels += kept["small"].tobytes()
+        self._views.update(zip(kept["view_numbers"].tolist(), kept["views"], strict=True))
+        self._spread()
+        self.frames += frames
+
+    def _spread(self) -> None:
+        """Leave as many whole pictures as asked for at the most, all as far apart."""
+        while len(self._views) > self._cfg.graphics_views:
+            self._view_step *= 2
+            self._views = {number: view for number, view in self._views.items() if number % self._view_step == 0}
+
+    def _small(self) -> np.ndarray:
+        return np.frombuffer(self._pixels, np.uint8).reshape(-1, _SIZE[1], _SIZE[0])
+
     def small_pictures(self, track: CourtTrackingConfig) -> SmallPictures:
         """Those kept so far. *track* says how the burnt-in graphics are told from the hall."""
-        pixels = np.frombuffer(self._pixels, np.uint8).reshape(-1, _SIZE[1], _SIZE[0])
-        return SmallPictures(pixels, self._visible(track), self._cfg.changed_levels)
+        return SmallPictures(self._small(), self._visible(track), self._cfg.changed_levels)
 
     def _visible(self, track: CourtTrackingConfig) -> np.ndarray:
         """The small pixels that no graphic covers: all of them if nothing tells the graphics from the hall."""
         import cv2  # noqa: PLC0415 (lazy)
 
-        hidden = static_overlay_mask(self._views, track)
+        hidden = static_overlay_mask(list(self._views.values()), track)
         if hidden is None:
             return np.ones(_SIZE[::-1], bool)
         covered = cv2.resize(hidden.astype(np.float32), _SIZE, interpolation=cv2.INTER_AREA) >= _HIDDEN

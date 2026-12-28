@@ -66,6 +66,8 @@ class GameSession(Base):
     team_b_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     analysis_progress_pct: Mapped[float] = mapped_column(default=0.0, nullable=False)
     analysis_current_step: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    analysis_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    analysis_remaining_s: Mapped[float | None] = mapped_column(nullable=True)
     analysis_errors: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     extraction_progress_pct: Mapped[float] = mapped_column(default=0.0, nullable=False)
     extraction_status: Mapped[str] = mapped_column(String(20), default="IDLE", nullable=False)

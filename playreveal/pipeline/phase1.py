@@ -7,7 +7,7 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -17,33 +17,32 @@ from pydantic import BaseModel
 from playreveal.config import Phase1Config
 from playreveal.court.homography import CourtHomographyEstimator
 from playreveal.court.models import HomographyMatrix
-from playreveal.detection.detector import Detector
 from playreveal.detection.factory import build_detector
 from playreveal.detection.failures import FailureTally
 from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import TrackExporter
-from playreveal.ingestion.preprocessor import FramePreprocessor
-from playreveal.ingestion.video_reader import VideoFrame, VideoReader
+from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.metrics.summary import summarise
 from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
 from playreveal.pipeline.timeline import timeline_of
-from playreveal.tables import detections_of
-from playreveal.tracking.tracker import TrackerConfig, follow_everyone
-from playreveal.utils.iteration import in_batches
+from playreveal.pipeline.watching import Part, watch
+from playreveal.pipeline.work import read_table, work_folders, write_table
+from playreveal.tracking.tracker import follow_everyone, tracker_config
 
 logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[float, str], None]  # percentage and AnalysisStep
 
 
-def _note_video_shortfall(reader: VideoReader, max_ratio: float, errors: list[str]) -> None:
+def _note_video_shortfall(video: VideoReader, delivered: int, max_ratio: float, errors: list[str]) -> None:
     """Warn when the container delivered fewer frames than it announced (truncated or unreadable video)."""
-    if reader.missing_ratio > max_ratio:
+    missing, announced = video.missing(delivered), video.metadata.total_frames
+    if missing > max_ratio * announced:
         errors.append(
-            f"Vídeo incompleto o truncado: faltan {reader.missing_source_frames} fotogramas del contenedor "
-            f"({reader.missing_ratio:.0%}); la línea temporal cubre solo los {reader.frames_delivered} procesados"
+            f"Vídeo incompleto o truncado: faltan {missing} fotogramas del contenedor "
+            f"({missing / announced:.0%}); la línea temporal cubre solo los {delivered} procesados"
         )
 
 
@@ -64,13 +63,6 @@ def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str
         return False
     errors.append(failures.message())
     return failures.ratio > max_ratio
-
-
-def _tracker(cfg: Phase1Config, fps: float) -> TrackerConfig:
-    return TrackerConfig(
-        max_age=cfg.tracker_max_age, min_hits=cfg.tracker_min_hits, matching_threshold=cfg.tracker_matching_threshold,
-        track_activation_threshold=cfg.track_activation_threshold, frame_rate=fps,
-    )
 
 
 class Phase1Result(BaseModel):
@@ -94,15 +86,17 @@ class Phase1Pipeline:
         homography_matrix: np.ndarray | None = None,
         progress_cb: ProgressCallback | None = None,
         output_dir: Path | None = None,
+        resume: bool = True,
     ) -> Phase1Result:
         """Analyse a video. The results go to *output_dir*; by default, to a folder of its own named like the video.
 
-        *homography_matrix* is a calibration made by hand, for when the court is not found in the video.
+        *homography_matrix* is a calibration made by hand, for when the court is not found in the video. With *resume*
+        off, what another analysis of the video left done there is done again.
         """
         errors: list[str] = []
         try:
             return self._execute(
-                video_path, output_dir or self._config.game_dir(video_path.stem), homography_matrix,
+                video_path, output_dir or self._config.game_dir(video_path.stem), homography_matrix, resume,
                 progress_cb or (lambda _pct, _step: None), errors,
             )
         except Exception as exc:  # noqa: BLE001
@@ -111,48 +105,51 @@ class Phase1Pipeline:
             return Phase1Result(success=False, errors=errors)
 
     def _execute(
-        self, video_path: Path, output_dir: Path, homography_matrix: np.ndarray | None,
+        self, video_path: Path, output_dir: Path, homography_matrix: np.ndarray | None, resume: bool,
         _cb: ProgressCallback, errors: list[str],
     ) -> Phase1Result:
         cfg = self._config
         _cb(0.0, AnalysisStep.LOADING_VIDEO)
-        reader = VideoReader(video_path, target_fps=cfg.target_fps)
-        detector = build_detector(cfg)
+        video, detector = VideoReader(video_path, target_fps=cfg.target_fps), build_detector(cfg)
         detector.load()  # fail fast on missing weights, before reading any frame
+        work = work_folders(output_dir, video_path, cfg)
+        if not resume:
+            work.clear()
 
         _cb(2.0, AnalysisStep.CALIBRATING)
         found = find_match_court(
-            reader, cfg, self._court_by_hand(homography_matrix), errors,
+            video, cfg, self._court_by_hand(homography_matrix), errors, work.watching,
             progress_cb=lambda done, total: _cb(2.0 + 6.0 * done / total, AnalysisStep.CALIBRATING))
-        seen: list[pl.DataFrame] = [detections_of([])]
-        instants: list[float] = []
-        court, replays = found.watch(self._watch(reader, detector, seen, instants, _cb), reader, cfg)
-        _note_video_shortfall(reader, cfg.max_missing_frame_ratio, errors)
+        parts = watch(
+            video, detector, found.camera, cfg, work.watching,
+            progress_cb=lambda done, total: _cb(8.0 + 76.0 * min(done / total, 1.0) if total else 8.0, AnalysisStep.DETECTING))
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
+        instants = np.concatenate([part.instants for part in parts])
+        _note_video_shortfall(video, len(instants), cfg.max_missing_frame_ratio, errors)
 
-        # Frame indices count the resampled stream: every fps-dependent consumer must use the effective fps, never that of
-        # the source.
-        fps, moments = reader.effective_fps, np.array(instants)
-        tracks = follow_everyone(
-            pl.concat(seen), moments, _tracker(cfg, fps),
-            progress_cb=lambda done, total: _cb(84.0 + 10.0 * done / total, AnalysisStep.TRACKING))
+        court, replays = found.across(parts, video, cfg)
+        kept = None if detector.failures.failed else work.tracking / "tracks.parquet"  # nor are the parts where it failed
+        tracks = self._tracks(parts, instants, video.effective_fps, kept, _cb)
         _cb(94.0, AnalysisStep.SIGNALS)
-        timeline = timeline_of(video_path, fps, tracks, moments, court, replays, cfg)
-        return self._finish(timeline, found.verdict(court, timeline.live_frames), TrackExporter(output_dir=output_dir), _cb, errors)
+        timeline = timeline_of(video_path, video.effective_fps, tracks, instants, court, replays, cfg)
+        result = self._finish(timeline, found.verdict(court, timeline.live_frames), TrackExporter(output_dir=output_dir), _cb, errors)
+        work.tidy()
+        return result
 
-    def _watch(
-        self, reader: VideoReader, detector: Detector, seen: list[pl.DataFrame], instants: list[float], _cb: ProgressCallback
-    ) -> Iterator[VideoFrame]:
-        """The frames of the video, each once what there is in it has been found and added to *seen*, and its instant to
-        *instants*."""
-        preprocessor, total = FramePreprocessor(target_size=self._config.target_frame_size), reader.effective_total_frames
-        for frames in in_batches(reader.frames(), self._config.detection_batch_size):
-            seen.append(detections_of(detector.detect_batch([preprocessor.process(frame) for frame in frames])))
-            instants += [frame.timestamp_ms for frame in frames]
-            if total > 0:
-                _cb(8.0 + 76.0 * min(frames[-1].index / total, 1.0), AnalysisStep.DETECTING)
-            yield from frames
+    def _tracks(
+        self, parts: Sequence[Part], instants: np.ndarray, fps: float, file: Path | None, _cb: ProgressCallback
+    ) -> pl.DataFrame:
+        """Who is who in all the video (`tables.TRACKS`): what an earlier analysis left in that *file* or what is found now,
+        which is left there."""
+        tracks = None if file is None else read_table(file)
+        if tracks is None:
+            tracks = follow_everyone(
+                pl.concat([part.detections for part in parts]), instants, tracker_config(self._config, fps),
+                progress_cb=lambda done, total: _cb(84.0 + 10.0 * done / total, AnalysisStep.TRACKING))
+            if file is not None:
+                write_table(file, tracks)
+        return tracks
 
     def _finish(
         self, timeline: GameTimeline, calibration: dict[str, object], exporter: TrackExporter, _cb: ProgressCallback,

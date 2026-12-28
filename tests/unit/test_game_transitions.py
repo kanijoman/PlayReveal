@@ -240,13 +240,14 @@ class TestCalibration:
         """#20: only the analysis says that the court is not found in the video, so it is then when it is marked by
         hand. The old analysis goes, or its report would not match the calibration the web shows (#99)."""
         game_id = api.make_game(state, timeline_path="t.json", quality_report_path="q.json", analysis_progress_pct=100.0,
-                                analysis_current_step="done", analysis_errors=json.dumps(["no court"]))
+                                analysis_current_step="done", analysis_errors=json.dumps(["no court"]), analysis_remaining_s=0.0)
         api.add_clusters(game_id, ["TEAM_A", "TEAM_B", "REFEREE"])
         assert self._calibrate(api, game_id, **said).status_code == 200
         game = api.game(game_id)
         assert game.status == "READY" and game.control_point_set is not None
         assert game.timeline_path is None and game.quality_report_path is None
         assert (game.analysis_progress_pct, game.analysis_current_step, game.analysis_errors) == (0.0, "", "[]")
+        assert game.analysis_started_at is None and game.analysis_remaining_s is None
         assert [c.assigned_label.value for c in game.clusters] == ["TEAM_A", "TEAM_B", "REFEREE"]
 
     def test_the_calibration_of_a_finished_analysis_cannot_be_removed(self, api) -> None:

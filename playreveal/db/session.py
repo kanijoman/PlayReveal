@@ -23,7 +23,7 @@ SessionLocal: sessionmaker[Session] = sessionmaker(bind=engine, autocommit=False
 def init_db() -> None:
     """Create all tables if they do not yet exist. Called at app startup."""
     Base.metadata.create_all(bind=engine)
-    # Migrate existing databases that predate the extraction-progress columns.
+    # Migrate existing databases that predate some of the columns.
     with engine.connect() as conn:
         for stmt in (
             "ALTER TABLE game_sessions ADD COLUMN extraction_progress_pct REAL NOT NULL DEFAULT 0.0",
@@ -37,6 +37,8 @@ def init_db() -> None:
             "ALTER TABLE control_point_sets ADD COLUMN frame_height INTEGER",
             "ALTER TABLE calibration_profiles ADD COLUMN frame_width INTEGER",
             "ALTER TABLE calibration_profiles ADD COLUMN frame_height INTEGER",
+            "ALTER TABLE game_sessions ADD COLUMN analysis_started_at DATETIME",
+            "ALTER TABLE game_sessions ADD COLUMN analysis_remaining_s FLOAT",
         ):
             try:
                 conn.execute(text(stmt))

@@ -25,7 +25,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from playreveal.evaluation.atomic import write_text_atomic  # noqa: E402
+from playreveal.utils.atomic import write_text_atomic  # noqa: E402
 
 PEOPLE = "people"
 _HIDDEN = ".hidden.png"

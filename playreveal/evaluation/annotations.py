@@ -22,7 +22,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from playreveal.court.landmarks import LANDMARKS_BY_ID
-from playreveal.evaluation.atomic import write_files_atomic, write_text_atomic
+from playreveal.utils.atomic import write_files_atomic, write_text_atomic
 
 _TRACKS_FILE = "tracks.txt"
 CVAT_PARTS = ("tracks", "keypoints")  # JSON parts that come from CVAT (the boxes are tracks.txt)

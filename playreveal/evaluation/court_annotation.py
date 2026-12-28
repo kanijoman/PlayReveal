@@ -29,10 +29,10 @@ from playreveal.evaluation.annotations import (
     read_json_parts,
     save_annotation,
 )
-from playreveal.evaluation.atomic import write_bytes_atomic
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.court_check import NodeCheck, check_nodes
 from playreveal.evaluation.court_draft import MIN_PLACED_POINTS, fit_homography, project
+from playreveal.utils.atomic import write_bytes_atomic
 
 COURT_FRAMES_SUBDIR = "court-frames"  # <bench_dir>/court-frames/<clip>/<frame>.jpg
 _DRAW_MARGIN = 1.5  # image sizes around the centre: farther strokes come from near-horizon projections

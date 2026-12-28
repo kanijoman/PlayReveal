@@ -57,7 +57,7 @@ def _targets() -> list[Target]:
     from playreveal.export.track_exporter import TrackExporter
     from playreveal.ingestion.preprocessor import FramePreprocessor
     from playreveal.ingestion.video_reader import VideoReader
-    from playreveal.pipeline import match_court, phase1, timeline
+    from playreveal.pipeline import match_camera, phase1, timeline, watching
 
     return [
         Target(VideoReader, "frames", "decodificación", generator=True),
@@ -65,8 +65,8 @@ def _targets() -> list[Target]:
         *(Target(detector, "load", MODEL_LOAD_STAGE) for detector in (PlayerDetector, RfDetrPlayerDetector)),
         Target(Detector, "detect_batch", "detección (modelo)"),
         Target(phase1, "follow_everyone", "seguimiento"),
-        Target(match_court, "calibrate_video", CALIBRATION_STAGE),
-        Target(match_court, "follow", "cámara (seguirla)"),
+        Target(match_camera, "calibrate_video", CALIBRATION_STAGE),
+        Target(watching, "follow", "cámara (seguirla)"),
         Target(VideoCourt, "places", "pista (posiciones)"),
         *(Target(timeline, step, "señales") for step in ("enrich_video", "clean_records", "close_pairs")),
         *(Target(TrackExporter, step, "exportación") for step in ("export_timeline", "export_csv", "export_summary")),
@@ -82,7 +82,8 @@ def _run_pipeline(clip: BenchClip, args: argparse.Namespace, tmp: Path) -> float
     from playreveal.pipeline.phase1 import Phase1Pipeline
 
     start = time.perf_counter()
-    result = Phase1Pipeline(_config(clip, args)).run(args.bench_dir / CLIPS_SUBDIR / clip.file, output_dir=tmp / clip.id)
+    result = Phase1Pipeline(_config(clip, args)).run(
+        args.bench_dir / CLIPS_SUBDIR / clip.file, output_dir=tmp / clip.id, resume=False)
     if not result.success:
         raise SystemExit(f"FALLO {clip.id}: {'; '.join(result.errors) or 'pipeline failed'}")
     return time.perf_counter() - start

@@ -28,6 +28,7 @@ cd frontend; npm ci
 
 ## Pesos de modelos y datos
 - `*.pt`, `models/runs/`, `models/roboflow_dataset/`, `data/`, `outputs/` y `tests/fixtures/videos/` están ignorados por git.
+- `outputs/<partida>/work/` es lo que un análisis deja hecho para el siguiente (≈ 0,3 GB por partido, #17). Se puede borrar para ganar sitio, o para que se haga todo de nuevo.
 - **Al arrancar, la API dice en el log qué pesos faltan** y cómo obtenerlos (`missing_weights`, `playreveal/pipeline/weights.py`), y arranca igual: lo ya analizado se puede ver. Un análisis sin los del detector termina en `FAILED` y la extracción de colores en `ERROR`, con un `ModelLoadError` que nombra la ruta y la orden que los descarga (los modelos se cargan antes del primer frame); sin los de la pista sale sin posiciones y con aviso.
 - **Detector** (#158): RF-DETR Small con el checkpoint COCO. `scripts/fetch_rfdetr_weights.py` lo baja a `PLAYREVEAL_RFDETR_WEIGHTS_DIR` (la caché de RF-DETR, `~/.cache/roboflow/models`). Otro tamaño: `--size medium` y `PLAYREVEAL_RFDETR_SIZE=medium`.
 - **Modelo de líneas de la pista** (#188, `CourtModelsConfig`): `models/court_lines.pt` (U-Net ResNet34, 7 clases de línea; necesita `segmentation-models-pytorch`). Se carga solo de disco: sin él no hay calibración automática y la carga falla con la ruta que falta. La prueba `tests/smoke/test_court_models_smoke.py` lo usa si está. Se obtiene así en la RTX 5070 Laptop:

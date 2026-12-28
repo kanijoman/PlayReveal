@@ -1,8 +1,7 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { getGame, startAnalysis } from '../api/games';
-import { forgetAnalysis } from '../lib/analysisCache';
+import { useQuery } from '@tanstack/react-query';
+import { getGame } from '../api/games';
+import StartAnalysis from '../components/StartAnalysis';
 import { canRetryAnalysis, courtCanBeMarked, nextStep } from '../lib/gameFlow';
 import type { GameStatus } from '../api/types';
 import { useT } from '../i18n';
@@ -12,25 +11,12 @@ export default function GameDetail() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [retryError, setRetryError] = useState<string | null>(null);
 
   const { data: game, isLoading } = useQuery({
     queryKey: ['games', id],
     queryFn: () => getGame(id!),
     enabled: !!id,
     refetchInterval: (q) => q.state.data?.status === 'ANALYZING' ? 3000 : false,
-  });
-
-  const { mutate: retry, isPending: retrying } = useMutation({
-    mutationFn: () => startAnalysis(id!),
-    onSuccess: () => {
-      setRetryError(null);
-      forgetAnalysis(queryClient, id!);
-      queryClient.invalidateQueries({ queryKey: ['games'] });
-      navigate(`/games/${id}/analyze`);
-    },
-    onError: (err: Error) => setRetryError(err.message),
   });
 
   if (!id || isLoading) return <p className="p-6 text-gray-400">{t.loading}</p>;
@@ -88,14 +74,7 @@ export default function GameDetail() {
       {canRetryAnalysis(game.status) && (
         <div className="space-y-3">
           <p className="text-red-400">{t.pipelineFailed}</p>
-          <button
-            onClick={() => retry()}
-            disabled={retrying}
-            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
-          >
-            {retrying ? t.retrying : t.retryAnalysis}
-          </button>
-          {retryError && <p className="text-red-400 text-sm">{retryError}</p>}
+          <StartAnalysis gameId={id} again onStarted={() => navigate(`/games/${id}/analyze`)} />
         </div>
       )}
 

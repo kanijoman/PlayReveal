@@ -43,3 +43,16 @@ Con los registros de un clip repetidos hasta el tamaño de un partido (3,25 mill
 | Medir el movimiento, limpiar, pares y resumen | — | 5 s |
 | Escribir la línea temporal | JSON de unos 2 GB | 0,1 s y 30 MB |
 | Memoria del proceso, máximo | 15-18 GB | 3,4 GB, sin los modelos |
+
+## Seguir donde se quedó (#17)
+El vídeo pasa en partes de cinco minutos, y cada una se guarda al terminar, igual que la cámara y el seguimiento. El siguiente análisis del mismo vídeo sigue desde ahí.
+
+**Se obtiene lo mismo.** Los tres clips del banco dan los mismos registros por partes que de una vez. Y un análisis de `claret-tgn-1` (en partes de 8 s, para que tuviera varias) matado a mitad y lanzado otra vez deja sus cinco ficheros idénticos, byte a byte, a los de uno que nadie tocó:
+
+| | Tarda |
+|---|---|
+| De una vez | 68,5 s |
+| Matado a los 39 s, con tres partes de nueve hechas, y lanzado otra vez | 36,7 s más |
+| Otra vez, con todo hecho | 6,0 s |
+
+Seguir obliga a saltar dentro del vídeo, y no todos los ficheros saltan donde se les pide. Los dos partidos completos y cuatro clips aciertan siempre (24 saltos, ≤ 0,2 s cada uno); si uno falla se nota, porque los instantes de los 50 fotogramas anteriores tienen que ser los que ya se leyeron, y se cuenta desde el principio.

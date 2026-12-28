@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from playreveal.api.analysis_progress import AnalysisProgress
 from playreveal.api.dependencies import config, db_session
 from playreveal.api.schemas import (
     AnalysisStatusResponse,
@@ -50,21 +53,6 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
     from playreveal.db.session import SessionLocal
     from playreveal.pipeline.phase1 import Phase1Pipeline
 
-    # Throttle DB writes: only commit another step, or when pct changes by ≥ 5 points
-    last_committed: tuple[float, str] = (0.0, "")
-
-    def _progress_cb(pct: float, step: str) -> None:
-        nonlocal last_committed
-        if step == last_committed[1] and pct - last_committed[0] < 5.0:
-            return
-        last_committed = (pct, step)
-        with SessionLocal() as _s:
-            _g = _s.get(GameSession, game_id)
-            if _g is not None:
-                _g.analysis_progress_pct = pct
-                _g.analysis_current_step = step
-                _s.commit()
-
     with SessionLocal() as session:
         game = session.get(GameSession, game_id)
         if game is None:
@@ -86,7 +74,7 @@ def _run_pipeline_task(game_id: str, cfg: Phase1Config) -> None:
             result = pipeline.run(
                 Path(game.video_path),
                 homography_matrix=homography_matrix,
-                progress_cb=_progress_cb,
+                progress_cb=AnalysisProgress(game_id),
                 output_dir=cfg.game_dir(game_id),
             )
         except Exception as exc:  # noqa: BLE001 - a crash must not leave the game ANALYZING for ever
@@ -151,6 +139,7 @@ def start_analysis(
     claim(
         session, game_id, Action.START_ANALYSIS, GameStatus.ANALYZING,
         analysis_progress_pct=0.0, analysis_current_step=AnalysisStep.STARTING.value, analysis_errors="[]",
+        analysis_started_at=func.now(), analysis_remaining_s=None,
     )
     session.commit()
     background_tasks.add_task(_run_pipeline_task, game_id, cfg)
@@ -166,10 +155,13 @@ def get_analysis_status(
         errors: list[str] = json.loads(game.analysis_errors or "[]")
     except (json.JSONDecodeError, TypeError):
         errors = []
+    going, began = game.status == GameStatus.ANALYZING, game.analysis_started_at
     return AnalysisStatusResponse(
         status=game.status,
         progress_pct=game.analysis_progress_pct,
         current_step=game.analysis_current_step,
+        elapsed_s=(datetime.now(UTC) - began.replace(tzinfo=UTC)).total_seconds() if going and began else None,
+        remaining_s=game.analysis_remaining_s if going else None,
         errors=errors,
     )
 

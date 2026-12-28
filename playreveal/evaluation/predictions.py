@@ -24,7 +24,7 @@ from playreveal.evaluation.annotations import (
     mot_text,
     read_mot,
 )
-from playreveal.evaluation.atomic import write_files_atomic
+from playreveal.utils.atomic import write_files_atomic
 
 _TRACKS_FILE = "tracks.txt"
 

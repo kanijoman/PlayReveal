@@ -14,8 +14,8 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from playreveal.evaluation.annotations import load_annotation
-from playreveal.evaluation.atomic import write_text_atomic
 from playreveal.ingestion.video_reader import VideoReader
+from playreveal.utils.atomic import write_text_atomic
 
 SCHEMA_VERSION: Final = 1
 CLIPS_SUBDIR = "clips"

@@ -61,7 +61,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
             bar.update(pct - bar.n)
 
         result = Phase1Pipeline(cfg).run(args.bench_dir / CLIPS_SUBDIR / clip.file, progress_cb=_progress,
-                                         output_dir=args.out / "_pipeline" / clip.id)
+                                         output_dir=args.out / "_pipeline" / clip.id, resume=False)  # it is timed
     wall_s = time.perf_counter() - start
     if not result.success or result.timeline_path is None:
         return "; ".join(result.errors) or "pipeline failed"

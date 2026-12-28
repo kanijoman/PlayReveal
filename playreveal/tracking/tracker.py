@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 import supervision as sv
 
+from playreveal.config import Phase1Config
 from playreveal.tables import BOX, IS_BALL, TRACKS, as_table
 from playreveal.tracking.models import BALL_TRACK_ID, TrackState
 
@@ -25,6 +26,13 @@ class TrackerConfig:
     track_activation_threshold: float = 0.45
     # fps of the frames processed; ByteTrack scales lost_track_buffer by it.
     frame_rate: float = 25.0
+
+
+def tracker_config(cfg: Phase1Config, fps: float) -> TrackerConfig:
+    """What the settings ask for in a video that is processed at *fps*, which may not be those of its file."""
+    return TrackerConfig(
+        max_age=cfg.tracker_max_age, min_hits=cfg.tracker_min_hits, matching_threshold=cfg.tracker_matching_threshold,
+        track_activation_threshold=cfg.track_activation_threshold, frame_rate=fps)
 
 
 # ByteTrack opens tracks only from ``track_activation_threshold + 0.1`` (its det_thresh).

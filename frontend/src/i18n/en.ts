@@ -59,7 +59,7 @@ export const en: Translations = {
   confirmMarkCourt: 'Marking the court by hand discards the finished analysis and it will have to be repeated. Continue?',
   pipelineFailed: 'Pipeline failed. Review logs and retry.',
   retryAnalysis: 'Retry analysis',
-  retrying: 'Retrying…',
+  retryHint: 'It goes on from where it stopped: what was done is not done again.',
   confirmReextract: 'Extracting the colours again discards the finished analysis and it will have to be repeated. Continue?',
   assignTeams: '→ Assign Teams',
   startAnalysisBtn: '→ Start Analysis',
