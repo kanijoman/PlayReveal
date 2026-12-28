@@ -115,7 +115,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Repo aparte, producto de la suite BasketLab, integrado por contratos** (14/12/2026); fusión reevaluada cuando BasketLab consuma la salida.
 - **Emisión tipo FEB TV primero** (14/12/2026): calibración por frame, planos y repeticiones; cámara fija después.
 - **Una sola calibración por partido** (23/12/2026): la cámara gira y hace zoom, pero no se mueve; automática y solo con las líneas de la pista (#187).
-- **El modelo de líneas aprende de todos los pabellones y se juzga en los que no ha visto** (24/12/2026); uno nuevo solo se anota si su pista no se encuentra con encaje ≥ 0,7 (#188).
+- **El modelo de líneas se juzga en pabellones que no ha visto** (24/12/2026, #188); uno nuevo se anota y se le enseña solo si su pista no sale en su sitio, porque no mejora los demás (28/12/2026, #201).
 - **Una repetición se reconoce porque enseña lo que ya salió**, no por el marcador; queda en la línea temporal, sin posiciones (27/12/2026, #19).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).

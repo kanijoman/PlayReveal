@@ -6,6 +6,7 @@
 - **La pista se encuentra en su sitio en los 11 pabellones**, sin ayuda y sin enseñarles nada. Antes de este trabajo eran 10: uno se rechazaba con la pista bien puesta.
 - **Ningún clip entero se da por bueno estando mal puesto.** En `ibaizabal-mataro-1` sí había dos fallos escondidos: siete fotogramas clave fuera de sitio dentro de un clip bien puesto, y un trozo de 20 s aceptado con la pista a más de un metro. Los dos están corregidos (abajo).
 - **El encaje avisa peor que en el banco**: 5 de las 11 pistas, todas en su sitio, quedan por debajo de 0,7.
+- **Enseñárselos al modelo de líneas no compensa** (abajo): mejora el pabellón que aprende, no los demás. Se queda el modelo que había.
 
 | Clip | Encaje | Aro y tablero | Qué lo hace difícil |
 |---|---|---|---|
@@ -49,8 +50,22 @@ Contra los puntos que marcó el usuario (109 en 20 fotogramas), que la calibraci
 Comprobado con los 28 clips, enteros y por tercios, y los dos partidos completos: ninguna calibración pierde más de 0,005 de encaje, y el error de los ocho clips medidos contra sus puntos anotados cambia 3 mm como mucho.
 
 ## Lo que el encaje no puede decir
-Con 121 malos arranques forzados (la cámara movida hasta 5 m) en estos 11 pabellones, una pista mal puesta llega a un encaje de 0,42. Una bien puesta puede quedarse en 0,40 (`santacruz-bazu-1`). **No hay un mínimo que las separe**: subir `min_score` tiraría pistas buenas. Por debajo de 0,5 conviene mirar la pista dibujada. Una señal mejor serían los aros, que ya se ven en casi todos los fotogramas de las canastas.
+Con 121 malos arranques forzados (la cámara movida hasta 5 m) en estos 11 pabellones, una pista mal puesta llega a un encaje de 0,42. Una bien puesta puede quedarse en 0,40 (`santacruz-bazu-1`). **No hay un mínimo que las separe**: subir `min_score` tiraría pistas buenas. Por debajo de 0,5 conviene mirar la pista dibujada. Una señal mejor serían los aros, que ya se ven en casi todos los fotogramas de las canastas (#217).
+
+## Enseñárselos al modelo de líneas
+El modelo instalado siguió aprendiendo, ahora también de seis de los pabellones nuevos (4.000 pasos, 40 min, la receta de `docs/OPERATIONS.md`), y se midió en los otros cinco, que no ha visto. Del modelo instalado al nuevo, media de los pabellones:
+
+| Pabellones | Líneas que ve | Acierta | Encaje | Error contra los puntos anotados |
+|---|---|---|---|---|
+| Los cinco que no ha aprendido | 67 → 68 % | 73 → 75 % | 0,63 → 0,64 | el mismo en los tres anotados (3 mm de diferencia como mucho) |
+| Los seis que sí | 80 → 95 % | 84 → 94 % | 0,75 → 0,90 | `sama-ponent-1`, el mismo; `alcobendas-miralvalle-1`, 0,19 → 0,16 m (peor fotograma, 0,32 → 0,19) |
+
+- **A los que no ha visto no les ayuda.** Uno o dos puntos es también lo que cambia ese modelo entre los pasos 3.000 y 4.000 de su entrenamiento. El encaje sube en cuatro (0,05 como mucho) y baja en `calvia-vic-1` (0,59 → 0,56).
+- **Al que aprende le sube el encaje, pero su pista ya estaba en su sitio**: la cámara se mueve 7 cm como mucho. Es una medida a su favor, porque se mira el mismo clip del que ha aprendido.
+- **Tampoco hay fallos que arreglar**: con el modelo instalado, la pista se encuentra en los 33 trozos de 20 s de los 11 pabellones.
+
+Pabellones de cada grupo: aprendió de Alcobendas, Cáceres, Ibaizabal, Lucena, Navas y Sama; no vio Calvià, El Pilar, Las Rozas, Paterna ni Santa Cruz. Las imágenes de los 11 quedan en `data/court-lines/bench` (las de `caceres-doshermanas-1`, hechas con `--sure 0.69`): si hay que volver a entrenar por otro motivo, el modelo aprenderá también de ellos.
 
 ## Qué queda
-- Enseñar los pabellones nuevos al modelo de líneas (receta en `docs/OPERATIONS.md`).
+- Comprobar con los aros que la pista está en su sitio, que es lo que el encaje no dice (#217).
 - Marcar la pista a mano (#195) no hace falta para ninguno de los 24 pabellones vistos.
