@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -172,14 +172,21 @@ def _with_the_size_of_the_court(
     camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig
 ) -> tuple[CameraViews, float]:
     """The camera adjusted, and the share of the lines in their place. The court is the official one unless it measures
-    something else beyond doubt, and its lines agree better with that (#191)."""
+    something else beyond doubt, and its lines agree better with that (#191). If they do and it is no other size, the
+    free one got out of a wrong place where the official one was stuck: it is adjusted again from there (#215)."""
     official = _adjusted(camera, motions, maps, cfg)
     measured = _adjusted(official, motions, maps, cfg, court=True)
     score, better = (line_share(maps, views, cfg) for views in (official, measured))
     apart = max(abs(own - usual) for own, usual in zip(measured.court, OFFICIAL_COURT, strict=True))
     possible = all(low <= side <= high for side, (low, high) in zip(measured.court, cfg.court_sizes_m, strict=True))
     sure = possible and apart > cfg.official_within_m and better > max(score, cfg.other_size_min_score)
-    return (measured, better) if sure else (official, score)
+    if sure:
+        return measured, better
+    if better > score:
+        again = _adjusted(replace(measured, court=OFFICIAL_COURT), motions, maps, cfg)
+        if (rescued := line_share(maps, again, cfg)) > score:
+            return again, rescued
+    return official, score
 
 
 def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig, *, court: bool = False) -> CameraViews:

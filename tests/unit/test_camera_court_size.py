@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
+from playreveal.camera import calibration
 from playreveal.camera.calibration import MatchCamera, calibrate_camera
 from playreveal.camera.line_evidence import LineEvidence, line_maps
 from playreveal.camera.model import SHARED_UNKNOWNS, VIEW_UNKNOWNS, CameraViews
@@ -60,6 +63,20 @@ def test_with_one_end_in_view_the_court_is_the_official_one() -> None:
     left = np.stack([look_at(tuple(seen.position), (3.0 + 0.3 * i, 6.5, 0.5)) for i in range(12)])
     camera = _calibrated(CameraViews(left, seen.focals * 1.3, seen.position, 0.0, SIZE))
     assert camera.views.court == OFFICIAL_COURT
+
+
+def test_a_court_put_in_a_wrong_place_goes_to_the_better_one_that_the_free_size_finds_regression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The search left it metres away and the official fit stuck there. The free one got out, but measuring as an official
+    court it was thrown away, and the court in the wrong place taken for good (#215)."""
+    truth = panning_camera(9)
+    aside = replace(truth, position=truth.position + (4.0, -3.0, 0.0))
+    monkeypatch.setattr(calibration, "find_court", lambda found, *_: aside.take(found.members))
+    camera = calibrate_camera(features_of(truth, scenery(1)), line_labels(truth), SIZE, None,
+                              _CFG.model_copy(update={"min_score": 0.1}), CourtTrackingConfig())
+    assert camera.views.court == OFFICIAL_COURT
+    assert camera.score > 0.9 and court_error_m(camera.views, truth.take(camera.members)) < 0.06
 
 
 def test_the_views_of_a_camera_keep_the_size_of_its_court() -> None:
