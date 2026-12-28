@@ -1,6 +1,6 @@
 # La calibración en pabellones que no están en el banco (#201)
 
-28/12/2026, rama `feat/191-tamano-de-la-pista`. Datos: 11 clips de un minuto, de 11 pabellones que ni el banco ni el modelo de líneas instalado (`dd170f7e16fb67a5…`) habían visto. Ya están dados de alta en el banco, sin anotar.
+28/12/2026, rama `feat/191-tamano-de-la-pista`. Datos: 11 clips de un minuto, de 11 pabellones que ni el banco ni el modelo de líneas instalado (`dd170f7e16fb67a5…`) habían visto. Ya están dados de alta en el banco; la pista de los cinco de peor encaje, anotada después en cuatro fotogramas de cada uno.
 
 ## Resultado
 - **La pista se encuentra en su sitio en los 11 pabellones**, sin ayuda y sin enseñarles nada. Antes de este trabajo eran 10: uno se rechazaba con la pista bien puesta.
@@ -22,9 +22,24 @@
 | `santacruz-bazu-1` | 0,40 | encima | una pista de voleibol pintada sobre la de baloncesto |
 
 ## Cómo se sabe que están en su sitio
-Los clips no tienen puntos anotados. Se ha dibujado la pista sobre cuatro fotogramas de cada uno y, sobre los dos extremos, **el aro a 3,05 m de altura y el tablero**. La calibración solo mira líneas del suelo, así que las canastas son una comprobación independiente: con la pista movida un metro, el aro proyectado se iría un metro del real.
+En los cinco de peor encaje, por el error contra sus puntos anotados (abajo). Y en los 11, a la vista: se ha dibujado la pista sobre cuatro fotogramas de cada uno y, sobre los dos extremos, **el aro a 3,05 m de altura y el tablero**. La calibración solo mira líneas del suelo, así que las canastas son una comprobación independiente: con la pista movida un metro, el aro proyectado se iría un metro del real.
 
-Es una comprobación a la vista, no un error en metros («encima» es a menos de medio aro, unos 0,2 m): para eso hay que anotar. En `alcobendas-miralvalle-1`, los 0,4 m del aro derecho pueden ser de la pista (con el tamaño libre mide 27,6 × 14,9 m, por debajo de lo que se cree), de la canasta o de una cámara tan baja.
+«Encima» es a menos de medio aro, unos 0,2 m.
+
+## El error de los cinco de peor encaje
+Contra los puntos que marcó el usuario (109 en 20 fotogramas), que la calibración no ha usado:
+
+| Clip | Encaje | Error medio | Peor fotograma |
+|---|---|---|---|
+| `santacruz-bazu-1` | 0,40 | 0,08 m | 0,11 m |
+| `calvia-vic-1` | 0,59 | 0,10 m | 0,14 m |
+| `sama-ponent-1` | 0,69 | 0,12 m | 0,19 m |
+| `elpilar-burjassot-1` | 0,52 | 0,13 m | 0,21 m |
+| `alcobendas-miralvalle-1` | 0,53 | 0,18 m | 0,32 m |
+
+- **El encaje no ordena el error**: el más bajo es el de la pista mejor puesta. Lo que baja es la parte de las líneas que el modelo ve, no el acierto.
+- Uno de cada diez puntos se va a más de 0,25 m. El peor (0,73 m) es una esquina del fondo de `elpilar-burjassot-1`, suelto entre otros que cuadran.
+- `alcobendas-miralvalle-1` es el peor: con la cámara a 2,5 m, un píxel son muchos centímetros. En su lado derecho los puntos piden, como el aro, una pista algo más corta. Con el tamaño libre mediría 27,6 × 14,9 m, pero el error solo bajaría de 0,20 a 0,18 m (con la cámara exacta) y no llega a los 0,4 m que hacen falta para creerlo.
 
 ## Lo que ha salido
 1. **Una cámara a pie de pista se rechazaba** (#213). El límite era de 2,5 m de altura y la de Alcobendas está a unos 2,4 m, detrás de la mesa. Ahora es de 1,5 m, y ningún otro clip cambia por ello.
@@ -37,6 +52,5 @@ Comprobado con los 28 clips, enteros y por tercios, y los dos partidos completos
 Con 121 malos arranques forzados (la cámara movida hasta 5 m) en estos 11 pabellones, una pista mal puesta llega a un encaje de 0,42. Una bien puesta puede quedarse en 0,40 (`santacruz-bazu-1`). **No hay un mínimo que las separe**: subir `min_score` tiraría pistas buenas. Por debajo de 0,5 conviene mirar la pista dibujada. Una señal mejor serían los aros, que ya se ven en casi todos los fotogramas de las canastas.
 
 ## Qué queda
-- Anotar cuatro fotogramas de los cinco clips por debajo de 0,7 y medir su error en metros (#201).
-- Después, enseñar los pabellones nuevos al modelo de líneas (receta en `docs/OPERATIONS.md`).
+- Enseñar los pabellones nuevos al modelo de líneas (receta en `docs/OPERATIONS.md`).
 - Marcar la pista a mano (#195) no hace falta para ninguno de los 24 pabellones vistos.
