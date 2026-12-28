@@ -67,7 +67,7 @@ Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 ## GitHub
 - Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.
 - `main` protegido por ruleset: solo PRs, sin force-push ni borrado, checks `backend` y `frontend` requeridos. Solo merge commit (squash y rebase desactivados) y borrado de la rama al integrar.
-- **CodeRabbit bajo demanda**: `.coderabbit.yaml` con `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta, vigilado con `Monitor`. Si responde con límite de cuota, se integra sin revisión.
+- **CodeRabbit bajo demanda**: `.coderabbit.yaml` con `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta, vigilado con `Monitor`. No revisa un PR de más de 100 ficheros (#212). Si responde con ese límite o con el de cuota, se integra sin revisión.
 - Fallo de CI ajeno al código: `gh run rerun --failed`.
 
 ## Hook antes del PR
