@@ -194,7 +194,8 @@ class Phase1Config(BaseModel):
 
     # --- Storage ---
     output_dir: Path = Path("outputs")
-    max_upload_bytes: int = Field(4 * 1024**3, gt=0)  # 4 GB
+    # A match lasts up to two hours and a half, and the ones there are take from 5 to 11 GB in full HD: twice as much fits.
+    max_upload_bytes: int = Field(20 * 1024**3, gt=0)
 
     # --- Evaluation bench (docs/DATA_FORMATS.md) ---
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git

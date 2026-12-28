@@ -27,7 +27,7 @@ Orden razonado: sin banco no se eligen modelos; sin percepción por frame la emi
 | Fichero | Líneas | Problema |
 |---|---|---|
 | `tests/unit/test_calibration_regression.py` | 1.706 | regresiones de toda la API en un fichero; partir por área |
-| `playreveal/config.py` | 401 | la configuración que no es de la pista, las repeticiones ni las señales; partir por área como `config_court.py` |
+| `playreveal/config.py` | 402 | la configuración que no es de la pista, las repeticiones ni las señales; partir por área como `config_court.py` |
 | `playreveal/db/session.py` | — | `ALTER TABLE` a mano en lugar de migraciones |
 
 ## Límites conocidos

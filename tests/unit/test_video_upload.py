@@ -9,9 +9,13 @@ closing the file (the size limit answers 413 with nothing left on disk).
 
 from __future__ import annotations
 
+import errno
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+
+from playreveal.config import Phase1Config, set_config
 
 pytestmark = pytest.mark.unit
 
@@ -58,15 +62,26 @@ class TestVideoValidation:
 
 
 class TestSizeLimit:
-    def test_an_oversize_upload_is_413_and_leaves_nothing_regression(self, api, sample_config, tmp_path) -> None:
-        from playreveal.config import set_config
+    def test_a_whole_match_fits_regression(self) -> None:
+        """#211. Symptom: 413, once it had all been uploaded, for the recording of a match: 141 minutes are 10.8 GB."""
+        two_hours_and_a_half = 10.8e9 / 141 * 150
+        assert Phase1Config().max_upload_bytes > two_hours_and_a_half
 
+    def test_an_oversize_upload_is_413_and_leaves_nothing_regression(self, api, sample_config, tmp_path) -> None:
         content = _tiny_video(tmp_path / "src.avi", frames=30)
         set_config(sample_config.model_copy(update={"max_upload_bytes": len(content) // 2}))
         resp = _upload(api, "clip.avi", content, "video/x-msvideo")
         assert resp.status_code == 413, resp.text
         assert _game_dirs(sample_config.output_dir) == []
         assert api.request("GET", "/games").json() == []
+
+    def test_one_that_does_not_fit_in_the_disk_is_507_and_leaves_nothing_regression(self, api, sample_config) -> None:
+        """#211. Symptom: an "Internal Server Error" that did not say why."""
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with patch("playreveal.api.routers.games._copy_limited", side_effect=full):
+            resp = _upload(api, "match.mp4", b"\x00" * 100, "video/mp4")
+        assert resp.status_code == 507 and "No space left on device" in resp.json()["detail"]
+        assert _game_dirs(sample_config.output_dir) == []
 
 
 def test_create_game_does_not_block_the_event_loop() -> None:
