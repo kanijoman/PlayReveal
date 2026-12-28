@@ -14,6 +14,7 @@ class AnalysisStep(enum.StrEnum):
     LOADING_VIDEO = "loading_video"
     CALIBRATING = "calibrating"
     DETECTING = "detecting"
+    TRACKING = "tracking"
     SIGNALS = "signals"
     EXPORTING = "exporting"
     QUALITY = "quality"

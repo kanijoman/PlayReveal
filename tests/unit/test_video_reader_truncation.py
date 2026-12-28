@@ -35,27 +35,24 @@ class TestTruncatedVideo:
         reader = VideoReader(make_avi(tmp_path / "cut.avi", keep=0.6), target_fps=25.0)
         delivered = sum(1 for _ in reader.frames())
         assert 0 < delivered < N_FRAMES
-        assert reader.frames_delivered == delivered
-        assert reader.missing_source_frames == N_FRAMES - delivered
-        assert reader.missing_ratio == pytest.approx((N_FRAMES - delivered) / N_FRAMES)
+        assert reader.missing(delivered) == N_FRAMES - delivered
 
-    def test_a_complete_video_misses_nothing(self, tmp_path: Path) -> None:
-        reader = VideoReader(make_avi(tmp_path / "ok.avi"), target_fps=25.0)
+    @pytest.mark.parametrize("target_fps", [25.0, 12.5])
+    @pytest.mark.parametrize("n_frames", [N_FRAMES, N_FRAMES - 1])
+    def test_a_complete_video_misses_nothing_whatever_the_frames_taken(
+        self, tmp_path: Path, target_fps: float, n_frames: int
+    ) -> None:
+        reader = VideoReader(make_avi(tmp_path / "ok.avi", n_frames), target_fps=target_fps)
         delivered = sum(1 for _ in reader.frames())
-        assert (delivered, reader.missing_source_frames, reader.missing_ratio) == (N_FRAMES, 0, 0.0)
+        assert delivered == reader.effective_total_frames and reader.missing(delivered) == 0
 
-    def test_resampled_stream_counts_delivered_frames_not_source_frames(self, tmp_path: Path) -> None:
-        reader = VideoReader(make_avi(tmp_path / "ok.avi"), target_fps=12.5)
-        delivered = sum(1 for _ in reader.frames())
-        assert delivered == reader.frames_delivered == reader.effective_total_frames == 50
-        assert reader.missing_source_frames == 0
-
-    def test_container_without_frame_count_cannot_be_judged(self) -> None:
+    def test_container_without_frame_count_cannot_be_judged(self, tmp_path: Path) -> None:
         """A live .ts reports 0 frames: no expectation, so no shortfall."""
-        reader = VideoReader.__new__(VideoReader)
-        reader._source_frames_read = 40
-        reader._expected_source_frames = 0
-        assert reader.missing_ratio == 0.0
+        video = make_avi(tmp_path / "live.avi", 1)
+        announced = {cv2.CAP_PROP_FPS: 25.0}
+        cap = MagicMock(**{"get.side_effect": lambda prop: announced.get(prop, 0.0)})
+        with patch("cv2.VideoCapture", return_value=cap):
+            assert VideoReader(video).missing(40) == 0
 
 
 class TestMissingFps:

@@ -1,4 +1,4 @@
-"""Crash-safe writes of the bench files (playreveal/evaluation/atomic.py, #127)."""
+"""Crash-safe writes of the bench files (playreveal/utils/atomic.py, #127)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from playreveal.evaluation.atomic import write_files_atomic, write_text_atomic
+from playreveal.utils.atomic import write_files_atomic, write_text_atomic
 
 pytestmark = pytest.mark.unit
 

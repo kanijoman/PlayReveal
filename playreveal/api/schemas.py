@@ -138,6 +138,8 @@ class AnalysisStatusResponse(BaseModel):
     status: GameStatus
     progress_pct: float
     current_step: str
+    elapsed_s: float | None  # of the analysis going on: null when there is none
+    remaining_s: float | None  # an estimate: null until there is one
     errors: list[str]
 
 

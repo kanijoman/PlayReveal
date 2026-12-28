@@ -4,7 +4,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 ## Identidad
 Análisis de vídeo de baloncesto (fichero o URL) → estadísticas por jugador (también las que la oficial no da: distancia, velocidad, tiempo con balón), PBP automático y análisis táctico (sistemas ofensivos y defensivos). **Producto de la suite BasketLab en repo aparte**, integrado por contratos: entran plantilla, PBP y SHOTCHART de FEB/FBCYL desde BasketLab; sale un paquete de vídeo versionado.
 **Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · RF-DETR + ByteTrack (supervision) · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
-**Estado (27/12/2026):** analiza una emisión de principio a fin (detección, tracking, pista encontrada sola una vez por partido, repeticiones aparte, señales, informe de calidad), sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
+**Estado (28/12/2026):** analiza de una vez la grabación entera de un partido, 36 min para 141, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, repeticiones aparte, señales, informe de calidad); sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Mapa de documentación (leer cuando…)
 | Doc | Léelo cuando |
@@ -26,12 +26,12 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 1. `tests/unit/test_<feature>.py` (o el fichero existente del módulo): test que describe el comportamiento.
 2. Ejecutarlo y confirmar **rojo**. 3. Mínimo código para pasar → **verde**. Refactor con el test en verde.
 4. **Prueba de rojo**: los tests nuevos (pytest y vitest) deben fallar contra la base: `.venv\Scripts\python.exe scripts/red_proof.py` (compara **commits**: commitea antes; el CI la repite como job informativo).
-5. Estado de test **alcanzable**: detecciones, tracks y líneas temporales construidas con los modelos de dominio (`playreveal/*/models.py`) y las fixtures de `tests/conftest.py`, no dicts inventados que el pipeline no puede producir.
+5. Estado de test **alcanzable**: detecciones, tracks y líneas temporales construidas con `tests/tables.py`, los modelos de dominio (`playreveal/*/models.py`) y las fixtures de `tests/conftest.py`, no dicts inventados que el pipeline no puede producir.
 **Bug → test de regresión** (`test_<síntoma>_regression` o clase con docstring que describe síntoma y arreglo) que reproduce el fallo exacto y va en el mismo commit. No existe «fix pequeño» sin test.
 
 ## Reglas de implementación
 - **Infer > ask**; **busca patrones** antes de crear; **adapta > duplica** (80 % de coincidencia ⇒ extiende); **DRY/SOLID**: el router orquesta, el dominio calcula, la BD persiste; dependencias inyectadas por config/factoría.
-- **Library-first**: librería mantenida antes que código propio (supervision, scikit-learn, pandas/pyarrow, OpenCV). Un fallback propio solo como emergencia y etiquetado.
+- **Library-first**: librería mantenida antes que código propio (supervision, scikit-learn, polars, OpenCV). Un fallback propio solo como emergencia y etiquetado.
 - **Licencias**: no son criterio de elección (21/12/2026: el producto probablemente no se productifique); se anotan en el informe de cada medida y en VISION. Sin APIs externas de LLM; VLM solo local.
 - **Medir antes de cambiar**: un cambio de modelo o algoritmo se justifica con el banco de evaluación (`docs/evaluaciones/`), separado por partido (sin fuga train/val).
 - **Código, docstrings y comentarios en inglés; docs y textos de UI en español** (la UI es bilingüe es/en con `useT()`).
@@ -119,7 +119,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Una repetición se reconoce porque enseña lo que ya salió**, no por el marcador; queda en la línea temporal, sin posiciones (27/12/2026, #19).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
-- **Python como lenguaje único**; rendimiento por GPU, artefactos ONNX/TensorRT verificados contra PyTorch y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
+- **Python como lenguaje único**; rendimiento por GPU (lotes y media precisión; sin motores exportados mientras no compensen, #60) y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).
 - **Modelo de trabajo de BasketLab/AportIQ, merge commit, CodeRabbit bajo demanda, un PR abierto a la vez** (14/12/2026).
 
 ## Comandos

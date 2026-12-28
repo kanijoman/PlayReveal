@@ -1,248 +1,108 @@
-"""Unit tests for MultiObjectTracker (ByteTrack wrapper)."""
+"""Who is who from frame to frame (playreveal/tracking/tracker.py), with the real ByteTrack."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from collections.abc import Iterable
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from playreveal.detection.models import BoundingBox, Detection, DetectionBatch, DetectionClass
-from playreveal.tracking.models import TrackState
-from playreveal.tracking.tracker import MultiObjectTracker, TrackerConfig
+from playreveal.config import Phase1Config
+from playreveal.detection.models import DetectionClass
+from playreveal.tables import BOX, TRACKS
+from playreveal.tracking.models import BALL_TRACK_ID, TrackState
+from playreveal.tracking.tracker import TrackerConfig, follow_everyone
+from tests.tables import Row, detections, found, rows
 
 pytestmark = pytest.mark.unit
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+_BALL = DetectionClass.BALL
 
 
-def _make_batch(
-    detections: list[Detection] | None = None,
-    frame_idx: int = 0,
-) -> DetectionBatch:
-    return DetectionBatch(
-        detections=detections or [],
-        frame_idx=frame_idx,
-        timestamp_ms=float(frame_idx * 40),
-    )
+def _followed(seen: Iterable[Row], frames: int, config: TrackerConfig = TrackerConfig()) -> list[SimpleNamespace]:
+    """In a broadcast of 25 frames a second whose first one lasts longer than the rest."""
+    return rows(follow_everyone(detections(seen), 389.0 + 40.0 * np.arange(frames), config))
 
 
-def _make_detection(
-    x: float = 100.0,
-    y: float = 200.0,
-    w: float = 60.0,
-    h: float = 120.0,
-    cls: DetectionClass = DetectionClass.PLAYER,
-    confidence: float = 0.85,
-    frame_idx: int = 0,
-) -> Detection:
-    return Detection(
-        bbox=BoundingBox(x_min=x, y_min=y, x_max=x + w, y_max=y + h),
-        detection_class=cls,
-        confidence=confidence,
-        frame_idx=frame_idx,
-        timestamp_ms=float(frame_idx * 40),
-    )
+class TestPeople:
+    def test_each_one_keeps_a_number_of_their_own(self) -> None:
+        seen = [found(f, x + 5 * f) for f in range(10) for x in (100, 400, 900)]
+        followed = _followed(seen, 10)
+        assert [{key: getattr(r, key) for key in ("frame_idx", *BOX)} for r in followed] == [
+            {key: row[key] for key in ("frame_idx", *BOX)} for row in seen]
+        assert len({(r.track_id, r.x_min - 5 * r.frame_idx) for r in followed}) == len({r.track_id for r in followed}) == 3
+        assert all(r.timestamp_ms == 389.0 + 40.0 * r.frame_idx and r.confidence == pytest.approx(0.9) for r in followed)
+
+    def test_they_are_confirmed_when_they_have_been_seen_enough_times(self) -> None:
+        followed = _followed([found(f, 100) for f in (0, 1, 3, 4)], 5, TrackerConfig(min_hits=3))
+        assert [r.track_state for r in followed] == [TrackState.TENTATIVE] * 2 + [TrackState.CONFIRMED] * 2
+
+    def test_someone_is_what_they_were_taken_for_the_first_time(self) -> None:
+        """Nobody goes from player to referee in the middle of a match: it is the detector that changes its mind."""
+        followed = _followed([found(f, 100, what=DetectionClass.REFEREE if f else DetectionClass.PLAYER) for f in range(5)], 5)
+        assert len({r.track_id for r in followed}) == 1 and {r.detection_class for r in followed} == {DetectionClass.PLAYER}
+
+    @pytest.mark.parametrize(("fps", "unseen", "people"), [(25.0, 5, 1), (25.0, 7, 2), (50.0, 7, 1), (50.0, 12, 2)])
+    def test_who_is_not_seen_for_too_long_comes_back_as_someone_else(self, fps: float, unseen: int, people: int) -> None:
+        """The frames that nobody is seen in go by too, with a ball in them or not, and count for what they last: ByteTrack
+        always took them for those of a video of 25 a second (#23)."""
+        back = 10 + unseen
+        seen = [found(f, 100) for f in (*range(10), *range(back, back + 10))]
+        config = TrackerConfig(max_age=6, frame_rate=fps)
+        for balls in ([], [found(f, 600, what=_BALL) for f in range(back + 10)]):
+            followed = [r for r in _followed([*seen, *balls], back + 10, config) if r.track_id != BALL_TRACK_ID]
+            assert len({r.track_id for r in followed}) == people
+
+    @pytest.mark.parametrize("frames", [0, 5])
+    def test_a_video_in_which_nobody_is_seen(self, frames: int) -> None:
+        followed = follow_everyone(detections([]), np.arange(frames) * 40.0, TrackerConfig())
+        assert followed.is_empty() and followed.schema == TRACKS
+
+    def test_each_video_begins_from_the_first_number(self) -> None:
+        seen = [found(f, 100) for f in range(5)]
+        assert _followed(seen, 5) == _followed(seen, 5)
+
+    def test_it_says_how_far_it_has_got(self) -> None:
+        said: list[tuple[int, int]] = []
+        follow_everyone(detections([]), np.arange(3) * 40.0, TrackerConfig(), lambda *at: said.append(at))
+        assert said == [(1, 3), (2, 3), (3, 3)]
 
 
-def _make_sv_tracked(
-    n: int = 1,
-    start_id: int = 1,
-) -> MagicMock:
-    """Return a mock sv.Detections with n tracks."""
-    import supervision as sv
+class TestConfidence:
+    """#96. `tracker_iou_threshold` was given to ByteTrack as its `minimum_matching_threshold`, which is a maximum *cost* on
+    `1 - IoU * confidence` and not a minimum IoU: a still box below 0.6 or so of confidence never went on."""
 
-    if n == 0:
-        return sv.Detections.empty()
+    @pytest.mark.parametrize("confidence", [0.45, 0.50, 0.58, 0.62, 0.95])
+    def test_a_still_box_keeps_its_number_regression(self, confidence: float) -> None:
+        """Symptom: ids 1, -, 2, -, 3... (or none at all) for a motionless box at 0.45-0.62 confidence."""
+        followed = _followed([found(f, 100, confidence=confidence) for f in range(12)], 12)
+        assert [r.frame_idx for r in followed] == list(range(12)) and len({r.track_id for r in followed}) == 1
 
-    xyxy = np.array([[100.0 + i * 150, 200.0, 160.0 + i * 150, 320.0] for i in range(n)], dtype=np.float32)
-    confidence = np.array([0.85] * n, dtype=np.float32)
-    class_id = np.array([0] * n, dtype=int)
-    tracker_id = np.array([start_id + i for i in range(n)], dtype=int)
+    @pytest.mark.parametrize(("below", "begins"), [(0.0, True), (0.02, False)])
+    def test_someone_begins_to_be_followed_from_the_confidence_that_is_set(self, below: float, begins: bool) -> None:
+        """That of the detector: ByteTrack asked for 0.1 more."""
+        cfg = Phase1Config()
+        assert cfg.confidence_threshold == cfg.track_activation_threshold
+        config = TrackerConfig(track_activation_threshold=cfg.track_activation_threshold)
+        assert bool(_followed([found(0, 100, confidence=cfg.confidence_threshold - below)], 1, config)) is begins
 
-    det = sv.Detections(xyxy=xyxy, confidence=confidence, class_id=class_id)
-    det.tracker_id = tracker_id
-    return det
-
-
-# ---------------------------------------------------------------------------
-# Empty batch
-# ---------------------------------------------------------------------------
+    def test_the_matching_threshold_is_a_cost_not_an_iou(self) -> None:
+        """Below 0.5 it rejects any pair under 0.5 confidence: it must stay permissive."""
+        assert TrackerConfig().matching_threshold == Phase1Config().tracker_matching_threshold >= 0.7
 
 
-class TestTrackerEmptyBatch:
-    def test_update_empty_batch_returns_empty_snapshots(self) -> None:
-        tracker = MultiObjectTracker()
-        with patch.object(tracker._tracker, "update_with_detections", return_value=_make_sv_tracked(0)):
-            frame = tracker.update(_make_batch([]))
+class TestTheBall:
+    def test_it_is_the_best_one_of_each_frame_and_is_not_followed(self) -> None:
+        """It is a single one, seen for moments: whoever sees it, it is there (#97: it was twice in the same frame)."""
+        balls = [found(f, x, what=_BALL, confidence=sure) for f in (1, 3) for x, sure in ((10, 0.3), (600, 0.6), (700, 0.5))]
+        people = [found(f, 100) for f in range(5)]
+        followed = _followed([*balls, *people], 5)
+        assert [(r.frame_idx, r.track_id == BALL_TRACK_ID) for r in followed] == [
+            (0, False), (1, False), (1, True), (2, False), (3, False), (3, True), (4, False)]
+        for seen in (r for r in followed if r.track_id == BALL_TRACK_ID):
+            assert (seen.x_min, seen.detection_class, seen.track_state) == (600.0, _BALL, TrackState.CONFIRMED)
 
-        assert frame.snapshots == []
-        assert frame.frame_idx == 0
-
-    def test_update_empty_batch_preserves_frame_idx(self) -> None:
-        tracker = MultiObjectTracker()
-        with patch.object(tracker._tracker, "update_with_detections", return_value=_make_sv_tracked(0)):
-            frame = tracker.update(_make_batch([], frame_idx=42))
-
-        assert frame.frame_idx == 42
-        assert frame.timestamp_ms == pytest.approx(42 * 40.0)
-
-
-# ---------------------------------------------------------------------------
-# Snapshot production
-# ---------------------------------------------------------------------------
-
-
-class TestTrackerSnapshotProduction:
-    def test_update_with_detections_produces_snapshots(self) -> None:
-        tracker = MultiObjectTracker()
-        detections = [_make_detection(x=100.0 + i * 150) for i in range(3)]
-        sv_result = _make_sv_tracked(n=3, start_id=1)
-
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            frame = tracker.update(_make_batch(detections))
-
-        assert len(frame.snapshots) == 3
-
-    def test_snapshot_has_correct_track_id(self) -> None:
-        tracker = MultiObjectTracker()
-        sv_result = _make_sv_tracked(n=1, start_id=7)
-
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            frame = tracker.update(_make_batch([_make_detection()]))
-
-        assert frame.snapshots[0].track_id == 7
-
-    def test_snapshot_bbox_matches_tracked_xyxy(self) -> None:
-        tracker = MultiObjectTracker()
-        sv_result = _make_sv_tracked(n=1, start_id=1)
-        # xyxy for track 0: [100, 200, 160, 320]
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            frame = tracker.update(_make_batch([_make_detection()]))
-
-        bbox = frame.snapshots[0].bbox
-        assert bbox.x_min == pytest.approx(100.0)
-        assert bbox.y_min == pytest.approx(200.0)
-        assert bbox.x_max == pytest.approx(160.0)
-        assert bbox.y_max == pytest.approx(320.0)
-
-
-# ---------------------------------------------------------------------------
-# State machine: TENTATIVE → CONFIRMED
-# ---------------------------------------------------------------------------
-
-
-class TestTrackerStateMachine:
-    def test_state_is_tentative_before_min_hits(self) -> None:
-        """With min_hits=3, a track seen only once must be TENTATIVE."""
-        config = TrackerConfig(min_hits=3)
-        tracker = MultiObjectTracker(config=config)
-        sv_result = _make_sv_tracked(n=1, start_id=1)
-
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            frame = tracker.update(_make_batch([_make_detection()]))
-
-        assert frame.snapshots[0].state == TrackState.TENTATIVE
-
-    def test_state_becomes_confirmed_after_min_hits(self) -> None:
-        """After min_hits consecutive updates, TENTATIVE → CONFIRMED."""
-        config = TrackerConfig(min_hits=3)
-        tracker = MultiObjectTracker(config=config)
-        sv_result = _make_sv_tracked(n=1, start_id=1)
-
-        for i in range(3):
-            with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-                frame = tracker.update(_make_batch([_make_detection(frame_idx=i)], frame_idx=i))
-
-        assert frame.snapshots[0].state == TrackState.CONFIRMED
-
-
-# ---------------------------------------------------------------------------
-# Reset
-# ---------------------------------------------------------------------------
-
-
-class TestTrackerReset:
-    def test_reset_clears_hit_counter(self) -> None:
-        """After reset(), hits must restart — same track_id should be TENTATIVE again."""
-        config = TrackerConfig(min_hits=3)
-        tracker = MultiObjectTracker(config=config)
-        sv_result = _make_sv_tracked(n=1, start_id=1)
-
-        # Confirm track 1
-        for i in range(3):
-            with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-                tracker.update(_make_batch([_make_detection(frame_idx=i)], frame_idx=i))
-
-        tracker.reset()
-
-        # Now same track_id should be TENTATIVE (hits cleared)
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            frame = tracker.update(_make_batch([_make_detection()]))
-
-        assert frame.snapshots[0].state == TrackState.TENTATIVE
-
-    def test_reset_clears_class_registry(self) -> None:
-        """After reset(), the class registry must be empty."""
-        tracker = MultiObjectTracker()
-        sv_result = _make_sv_tracked(n=1, start_id=1)
-
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            tracker.update(_make_batch([_make_detection()]))
-
-        assert len(tracker._class_registry) > 0
-        tracker.reset()
-        assert tracker._class_registry == {}
-
-
-# ---------------------------------------------------------------------------
-# Class registry consistency
-# ---------------------------------------------------------------------------
-
-
-class TestTrackerClassRegistry:
-    def test_class_is_consistent_across_frames(self) -> None:
-        """Once a track_id is registered as PLAYER, subsequent frames must keep PLAYER."""
-        tracker = MultiObjectTracker()
-        sv_result = _make_sv_tracked(n=1, start_id=5)
-
-        # First update: registers track 5 → PLAYER
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            f1 = tracker.update(_make_batch([_make_detection(cls=DetectionClass.PLAYER)]))
-
-        # Second update: same track_id but different class in the raw detection
-        with patch.object(tracker._tracker, "update_with_detections", return_value=sv_result):
-            f2 = tracker.update(_make_batch([_make_detection(cls=DetectionClass.REFEREE, frame_idx=1)], frame_idx=1))
-
-        assert f1.snapshots[0].detection_class == DetectionClass.PLAYER
-        assert f2.snapshots[0].detection_class == DetectionClass.PLAYER, (
-            "Class must be preserved from registry across frames"
-        )
-
-
-# ---------------------------------------------------------------------------
-# Frame rate (issue #23)
-# ---------------------------------------------------------------------------
-
-
-class TestTrackerFrameRateRegression:
-    """Regression #23: sv.ByteTrack always received frame_rate=25.
-
-    Symptom: ByteTrack scales lost_track_buffer by frame_rate / 30, so a stream
-    processed at 5 or 50 fps kept lost tracks for the wrong wall-clock time.
-    Fix: TrackerConfig carries the fps of the processed stream and the tracker
-    passes it to sv.ByteTrack on creation and on reset().
-    """
-
-    @pytest.mark.parametrize("fps", [5.0, 12.5, 29.97, 50.0])
-    def test_bytetrack_receives_configured_frame_rate(self, fps: float) -> None:
-        with patch("playreveal.tracking.tracker.sv.ByteTrack") as byte_track:
-            tracker = MultiObjectTracker(TrackerConfig(frame_rate=fps))
-            tracker.reset()
-
-        assert byte_track.call_count == 2
-        for call in byte_track.call_args_list:
-            assert call.kwargs["frame_rate"] == fps
+    def test_the_first_one_if_two_are_as_good(self) -> None:
+        [ball] = _followed([found(0, x, what=_BALL, confidence=0.5) for x in (600, 10)], 1)
+        assert ball.x_min == 600.0

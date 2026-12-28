@@ -29,39 +29,43 @@ _REST = "resto (orquestador, registros, interpolación, otros)"
 
 @dataclass
 class StageTimer:
-    """Accumulates seconds and calls per stage. *sync* (e.g. cuda synchronize) brackets timed calls.
+    """Accumulates seconds and calls per stage.
 
-    The stages are those of one thread: a stage called from another would be charged to whatever runs meanwhile.
+    Stages may go on in several threads at the same time: each takes what it takes, so all of them may add up to more than
+    the clock on the wall. Those that use the GPU bring their results from it, so none leaves work there for another.
     """
 
     clock: Callable[[], float] = time.perf_counter
-    sync: Callable[[], None] | None = None
     seconds: dict[str, float] = field(default_factory=dict)
     calls: dict[str, int] = field(default_factory=dict)
-    _inside: float = field(default=0.0, init=False)  # seconds of the stages called by the one that is running
+    _inside: dict[int, float] = field(default_factory=dict, init=False)  # by thread: seconds of the stages called by the one running
+    _thread: int = field(default_factory=threading.get_ident, init=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
+
+    @property
+    def covered(self) -> float:
+        """Seconds that the thread where the timer was made has been in some stage."""
+        return self._inside.get(self._thread, 0.0)
 
     @contextmanager
     def _charged(self, stage: str, calls: int = 1) -> Iterator[None]:
         """Charge the block to *stage*, except for the stages inside it."""
-        start, before, self._inside = self.clock(), self._inside, 0.0
+        thread = threading.get_ident()
+        start, before = self.clock(), self._inside.get(thread, 0.0)
+        self._inside[thread] = 0.0
         try:
             yield
         finally:
             took = self.clock() - start
-            self.seconds[stage] = self.seconds.get(stage, 0.0) + took - self._inside
-            self.calls[stage] = self.calls.get(stage, 0) + calls
-            self._inside = before + took
+            with self._lock:
+                self.seconds[stage] = self.seconds.get(stage, 0.0) + took - self._inside[thread]
+                self.calls[stage] = self.calls.get(stage, 0) + calls
+            self._inside[thread] = before + took
 
     def timed(self, stage: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            if self.sync:
-                self.sync()  # async GPU work queued by earlier stages is theirs, not ours
             with self._charged(stage):
-                try:
-                    return fn(*args, **kwargs)
-                finally:
-                    if self.sync:
-                        self.sync()
+                return fn(*args, **kwargs)
 
         return wrapper
 
@@ -204,6 +208,7 @@ class ClipProfile:
     fps: float
     wall_s: float
     stages: dict[str, float]
+    covered_s: float  # of *wall_s*, those in which the thread of the analysis was in some stage
 
 
 @dataclass(frozen=True)
@@ -227,7 +232,7 @@ def _stage_table(run: ProfileRun) -> tuple[list[str], float, int]:
     for clip in run.clips:
         for stage, seconds in clip.stages.items():
             totals[stage] = totals.get(stage, 0.0) + seconds
-    totals[_REST] = max(wall - sum(totals.values()), 0.0)
+    totals[_REST] = wall - sum(c.covered_s for c in run.clips)
     rows = [f"| {stage} | {_num(s)} | {_num(100 * s / wall)} % | {_num(1000 * s / frames, 2)} |"
             for stage, s in sorted(totals.items(), key=lambda item: -item[1])]
     return rows, wall, frames
@@ -274,6 +279,7 @@ def profile_report(run: ProfileRun, *, date: str, command: str, target_factor: f
         f"## Resultado por etapa ({clips})", "",
         "| Etapa | Tiempo (s) | % del total | ms por fotograma |", "|---|---:|---:|---:|", *rows,
         f"| **Total** | {_num(wall)} | 100 % | {_num(1000 * wall / frames, 2)} |", "",
+        "Leer, detectar y seguir la cámara van a la vez, cada cosa en su hilo (#61): los tiempos suman más que el total.", "",
         f"Régimen estacionario (sin lo que se hace una vez por partido, cargar el modelo y buscar la pista, "
         f"{_num(once_s)} s): factor de tiempo real **{_num(verdict.realtime_factor, 2)}**; un partido de "
         f"{_num(game_minutes, 0)} min tardaría **{_num(verdict.projected_minutes)} min**. {status} el presupuesto.", "",

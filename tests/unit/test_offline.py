@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from playreveal.db.models import TeamLabel
-from playreveal.detection.detector import PlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.identification import team_clusterer as tc
 from playreveal.identification.models import JerseyColor
 from playreveal.offline import enforce_offline

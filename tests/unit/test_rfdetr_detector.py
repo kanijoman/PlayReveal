@@ -18,10 +18,12 @@ import supervision as sv
 from packaging.requirements import Requirement
 
 from playreveal.config import Phase1Config
-from playreveal.detection.detector import ModelLoadError, PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.detector import ModelLoadError
 from playreveal.detection.factory import build_detector
 from playreveal.detection.models import DetectionClass
 from playreveal.detection.rfdetr_detector import RFDETR_WEIGHTS, RfDetrPlayerDetector
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame
 
@@ -55,9 +57,9 @@ def _detector(model: MagicMock, tmp_path: Path, size: str = "small") -> RfDetrPl
 class TestMapping:
     def test_person_and_sports_ball_are_kept_and_other_coco_classes_ignored(self, tmp_path: Path) -> None:
         model = MagicMock()
-        model.predict.return_value = _result([
+        model.predict.return_value = [_result([
             (10, 20, 60, 120, 0.9, _PERSON), (300, 300, 320, 320, 0.6, _BALL), (0, 0, 50, 50, 0.99, _CHAIR),
-        ])
+        ])]
         batch = _detector(model, tmp_path).detect(_frame())
         assert [(d.detection_class, d.confidence) for d in batch.detections] == [
             (DetectionClass.PLAYER, 0.9), (DetectionClass.BALL, 0.6)]
@@ -66,25 +68,25 @@ class TestMapping:
 
     def test_a_degenerate_box_costs_only_itself(self, tmp_path: Path) -> None:
         model = MagicMock()
-        model.predict.return_value = _result([(10, 20, 10, 120, 0.9, _PERSON), (10, 20, 60, 120, 0.9, _PERSON)])
+        model.predict.return_value = [_result([(10, 20, 10, 120, 0.9, _PERSON), (10, 20, 60, 120, 0.9, _PERSON)])]
         assert len(_detector(model, tmp_path).detect(_frame()).detections) == 1
 
     def test_the_frame_reaches_the_model_as_rgb_and_the_original_is_untouched_regression(self, tmp_path: Path) -> None:
         """Review of #159: OpenCV frames are BGR and RF-DETR.predict wants RGB; with BGR a red shirt
         was read as blue and every metric of the comparison was measured on swapped channels."""
         model = MagicMock()
-        model.predict.return_value = _result([])
+        model.predict.return_value = [_result([])]
         frame = _frame()
         frame.source_frame.bgr[:, :] = (10, 20, 30)  # B, G, R
         _detector(model, tmp_path).detect(frame)
-        (image,), kwargs = model.predict.call_args
+        ((image,),), kwargs = model.predict.call_args
         assert tuple(image[0, 0]) == (30, 20, 10) and image.shape == frame.source_frame.bgr.shape
         assert tuple(frame.source_frame.bgr[0, 0]) == (10, 20, 30)
         assert kwargs["include_source_image"] is False  # the original frame is not copied into the result
 
     def test_the_confidence_threshold_goes_to_the_model(self, tmp_path: Path) -> None:
         model = MagicMock()
-        model.predict.return_value = _result([])
+        model.predict.return_value = [_result([])]
         _detector(model, tmp_path).detect(_frame())
         assert model.predict.call_args.kwargs["threshold"] == 0.45
 

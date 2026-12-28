@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import islice
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -21,9 +20,8 @@ from playreveal.camera.model import CameraViews, to_floor
 from playreveal.config import CourtTrackingConfig
 from playreveal.court.coordinates import VideoCourt
 from playreveal.court.matching import FrameFeatures
-from playreveal.court.models import CourtPoint
 from playreveal.court.propagation import is_shot_cut
-from playreveal.tracking.models import TrackSnapshot
+from playreveal.utils.iteration import in_batches
 
 _THREADS, _AHEAD = 8, 16  # frames whose features are extracted at once: they do not depend on each other
 
@@ -38,26 +36,12 @@ class CameraPath:
 
     def court(self, frame_size: tuple[int, int]) -> VideoCourt:
         """The court in those frames, for what is seen in a video of *frame_size* (width and height, px)."""
-        zoom = np.array(self.views.size) / frame_size
-        return VideoCourt({number: SeenCourt(self.views, row, zoom) for row, number in enumerate(self.frames.tolist())},
-                          frozenset(self.cuts))
+        zoom = np.array(self.views.size) / frame_size  # from the pixels of the video to those of the views
 
+        def place(frames: np.ndarray, pixels: np.ndarray) -> np.ndarray:
+            return to_floor(self.views.take(np.searchsorted(self.frames, frames)), pixels * zoom)
 
-@dataclass(frozen=True)
-class SeenCourt:
-    """The court as the camera sees it in one frame (a `court.coordinates.FrameCourt`)."""
-
-    views: CameraViews
-    row: int  # of the frame among them
-    zoom: np.ndarray  # from the pixels of the video to those of the views, along each side
-
-    def tracks_to_court(self, snapshots: Sequence[TrackSnapshot]) -> dict[int, CourtPoint]:
-        """Where each one stands, by track id; those seen above the horizon are left out."""
-        if not snapshots:
-            return {}
-        feet = np.array([s.bbox.foot_point() for s in snapshots]) * self.zoom
-        places = to_floor(self.views.take([self.row]), feet).tolist()
-        return {s.track_id: CourtPoint(x_m=x, y_m=y) for s, (x, y) in zip(snapshots, places, strict=True) if x == x}
+        return VideoCourt(self.frames, place, frozenset(self.cuts))
 
 
 def follow(camera: MatchCamera, grays: Iterable[np.ndarray], fps: float) -> CameraPath:
@@ -119,7 +103,7 @@ def _features_ahead(
     camera: MatchCamera, samples: Iterator[tuple[int, np.ndarray]]
 ) -> Iterator[tuple[int, FrameFeatures]]:
     with ThreadPoolExecutor(_THREADS) as pool:
-        while batch := list(islice(samples, _AHEAD)):
+        for batch in in_batches(samples, _AHEAD):
             features = pool.map(camera.see, [grey for _, grey in batch])
             yield from zip([number for number, _ in batch], features, strict=True)
 

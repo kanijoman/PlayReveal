@@ -73,11 +73,15 @@ def _save_video(upload: UploadFile, dest: Path, max_bytes: int) -> None:
         if not _copy_limited(upload, dest, max_bytes):
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail="Video exceeds maximum allowed size",
+                detail=f"The video is larger than the maximum allowed ({max_bytes / 1024**3:.0f} GB)",
             )
         _assert_readable_video(dest)
-    except BaseException:
+    except BaseException as why:
         shutil.rmtree(game_dir, ignore_errors=True)
+        if isinstance(why, OSError):  # the disk is full
+            raise HTTPException(
+                status_code=status.HTTP_507_INSUFFICIENT_STORAGE, detail=f"The video cannot be stored: {why.strerror}",
+            ) from why
         raise
 
 

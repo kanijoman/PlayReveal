@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import cProfile
+import pstats
 from pathlib import Path
 
 import pytest
 
 from playreveal.config import Phase1Config
+from playreveal.detection.detector import Detector
 from playreveal.evaluation.bench import BenchClip
 from playreveal.evaluation.profiling import (
     CALIBRATION_STAGE,
@@ -17,13 +20,14 @@ from playreveal.evaluation.profiling import (
     PythonShare,
 )
 from tests.test_annotation_scripts import _load, _manifest
+from tests.unit.test_pipeline_watching import _pictures, _Video, _watched
 
 
 def _fake_measure(seen: list[list[str]]):
     def measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
         seen.append([c.id for c in clips])
         profiles = [ClipProfile(c.id, c.frames, c.fps, wall_s=c.frames / 60,  # twice real time
-                                stages={"decodificación": 0.5, "detección (modelo)": 2.0}) for c in clips]
+                                stages={"decodificación": 0.5, "detección (modelo)": 2.0}, covered_s=2.0) for c in clips]
         return ProfileRun(clips=profiles, gpu_util=[50.0], vram_peak_alloc_mb=800.0, vram_peak_reserved_mb=1000.0,
                           python=None if args.sin_python else PythonShare(10.0, 1.0, [("a.py:1 f", 1.0)]),
                           environment={"GPU": "fake"})
@@ -51,9 +55,17 @@ def test_the_stages_are_those_of_the_analysis_with_either_detector() -> None:
     targets = _load("profile_pipeline")._targets()
     assert all(callable(getattr(target.owner, target.attr)) for target in targets)
     stages = {target.stage for target in targets}
-    assert {CALIBRATION_STAGE, MODEL_LOAD_STAGE, "cámara (seguirla)", "detección (modelo)", "pista (posiciones)"} <= stages
-    detectors = {target.owner.__name__ for target in targets if target.attr == "detect"}
-    assert detectors == {"PlayerDetector", "RfDetrPlayerDetector"}
+    assert {CALIBRATION_STAGE, MODEL_LOAD_STAGE, "cámara (seguirla)", "detección (modelo)", "pista (posiciones)",
+            "espera a otra etapa"} <= stages
+    assert [target.owner for target in targets if target.attr == "detect_batch"] == [Detector]  # all of them go through it
+
+
+def test_the_share_of_python_is_that_of_all_the_work(tmp_path: Path) -> None:
+    """#61: cProfile only sees the thread where it is turned on, and reading and detecting have threads of their own."""
+    profile = cProfile.Profile()
+    with _load("profile_pipeline")._in_a_row():
+        profile.runcall(_watched, tmp_path, _Video(_pictures()[:16]))
+    assert {"frames", "detect_batch", "watch"} <= {name for _, _, name in pstats.Stats(profile).stats}  # type: ignore[attr-defined]
 
 
 def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

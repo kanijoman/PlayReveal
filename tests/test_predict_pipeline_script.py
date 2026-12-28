@@ -18,6 +18,7 @@ from playreveal.evaluation.bench import (
     save_manifest,
 )
 from playreveal.evaluation.predictions import load_prediction
+from tests.conftest import fake_yolo
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "predict_pipeline.py"
 
@@ -47,20 +48,12 @@ def _bench(tmp_path: Path) -> tuple[Path, Path]:
     return bench_dir, manifest
 
 
-def _empty_yolo() -> MagicMock:
-    result = MagicMock()
-    result.boxes = None
-    model = MagicMock()
-    model.predict.return_value = [result]
-    return model
-
-
 def test_writes_one_prediction_per_clip(tmp_path: Path, weights_file: Path) -> None:
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
 
-    with patch("ultralytics.YOLO", return_value=_empty_yolo()):
+    with patch("ultralytics.YOLO", return_value=fake_yolo()):
         code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
                             "--out", str(out), "--model", str(weights_file), "--device", "cpu"])
 
@@ -91,7 +84,7 @@ def test_reports_progress_per_clip(
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
 
-    with patch("ultralytics.YOLO", return_value=_empty_yolo()):
+    with patch("ultralytics.YOLO", return_value=fake_yolo()):
         script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest),
                      "--out", str(tmp_path / "preds"), "--model", str(weights_file), "--device", "cpu"])
 
@@ -109,8 +102,8 @@ def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, mo
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
     model = MagicMock()
-    model.predict.return_value = sv.Detections(
-        xyxy=np.array([[10.0, 20.0, 60.0, 120.0]]), confidence=np.array([0.9]), class_id=np.array([1]))
+    seen = sv.Detections(xyxy=np.array([[10.0, 20.0, 60.0, 120.0]]), confidence=np.array([0.9]), class_id=np.array([1]))
+    model.predict.side_effect = lambda pictures, **_: [seen for _ in pictures]
     fake_rfdetr = MagicMock(RFDETRNano=MagicMock(return_value=model))
     weights = tmp_path / "weights"
     weights.mkdir()
@@ -123,7 +116,7 @@ def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, mo
 
     assert code == 0
     fake_rfdetr.RFDETRNano.assert_called_once()
-    assert model.predict.call_count == 8  # one inference per frame of the clip
+    assert sum(len(call.args[0]) for call in model.predict.call_args_list) == 8  # every frame of the clip
 
 
 def test_yolo_weights_with_another_detector_are_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -139,7 +132,7 @@ def test_clips_option_runs_only_the_named_clips(tmp_path: Path, weights_file: Pa
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
-    with patch("ultralytics.YOLO", return_value=_empty_yolo()):
+    with patch("ultralytics.YOLO", return_value=fake_yolo()):
         code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(out),
                             "--model", str(weights_file), "--device", "cpu", "--clips", "absent"])
     assert code == 0 and not (out / "c1").exists()

@@ -7,11 +7,16 @@ No detection, tracking, or business logic.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import dropwhile, islice
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+
+_RUN_UP_MS = 2000.0  # a jump into a video lands around where it was asked: it is asked for this much earlier
+_KNOWN_AGAIN = 50  # frames already read that have to come again, one by one, to know where it landed
 
 
 class VideoReadError(Exception):
@@ -55,29 +60,6 @@ class VideoReader:
         self._path = path
         self._target_fps = target_fps
         self._metadata: VideoMetadata | None = None
-        # Filled by frames(): what the container promised vs what it delivered (#109).
-        self._expected_source_frames = 0
-        self._source_frames_read = 0
-        self._frames_delivered = 0
-
-    @property
-    def frames_delivered(self) -> int:
-        """Frames frames() has yielded so far (the resampled stream)."""
-        return self._frames_delivered
-
-    @property
-    def missing_source_frames(self) -> int:
-        """Source frames the container announced but frames() could not read (0 if it announced none)."""
-        if self._expected_source_frames <= 0:
-            return 0
-        return max(0, self._expected_source_frames - self._source_frames_read)
-
-    @property
-    def missing_ratio(self) -> float:
-        """Fraction of the announced source frames that were never read (truncated file, read error)."""
-        if self._expected_source_frames <= 0:
-            return 0.0
-        return self.missing_source_frames / self._expected_source_frames
 
     @property
     def metadata(self) -> VideoMetadata:
@@ -95,12 +77,23 @@ class VideoReader:
         """Number of frames frames() yields, from the container's frame count."""
         return math.ceil(self.metadata.total_frames / self._step())
 
-    def _read_metadata(self) -> VideoMetadata:
+    def missing(self, delivered: int) -> int:
+        """Frames that the file announces and never came, if frames() has only yielded *delivered*: it was cut short or
+        cannot be read whole (#109). None of a file that announces nothing."""
+        return max(0, self.metadata.total_frames - delivered * self._step())
+
+    def _open(self) -> Any:
         import cv2  # noqa: PLC0415 (lazy)
 
         cap = cv2.VideoCapture(str(self._path))
         if not cap.isOpened():
             raise VideoReadError(f"Cannot open video: {self._path}")
+        return cap
+
+    def _read_metadata(self) -> VideoMetadata:
+        import cv2  # noqa: PLC0415 (lazy)
+
+        cap = self._open()
         fps = cap.get(cv2.CAP_PROP_FPS)
         if not fps or not math.isfinite(fps) or fps <= 0:
             cap.release()
@@ -130,9 +123,7 @@ class VideoReader:
         """Those source frames, jumping to each: its number and its picture (BGR). One that cannot be read is left out."""
         import cv2  # noqa: PLC0415 (lazy)
 
-        cap = cv2.VideoCapture(str(self._path))
-        if not cap.isOpened():
-            raise VideoReadError(f"Cannot open video: {self._path}")
+        cap = self._open()
         try:
             for number in numbers:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, number)
@@ -142,37 +133,49 @@ class VideoReader:
         finally:
             cap.release()
 
-    def frames(self) -> Iterator[VideoFrame]:
-        """Yields VideoFrame objects, downsampled to target_fps."""
+    def frames(self, after: Sequence[float] = ()) -> Iterator[VideoFrame]:
+        """Yields VideoFrame objects, downsampled to target_fps.
+
+        *after* are the instants of the first ones, when they have already been read: it goes on with the next (#17).
+        """
         import cv2  # noqa: PLC0415 (lazy)
 
-        cap = cv2.VideoCapture(str(self._path))
-        if not cap.isOpened():
-            raise VideoReadError(f"Cannot open video: {self._path}")
-
         step = self._step()
-        source_idx = 0
-        output_idx = 0
-        self._expected_source_frames = self.metadata.total_frames
-        self._source_frames_read = self._frames_delivered = 0
+        cap, source_idx = self._open_after(after)
         try:
-            while True:
-                # grab() advances without decoding to BGR: frames the resampling drops are never converted.
-                if not cap.grab():
-                    break
+            # grab() advances without decoding to BGR: frames the resampling drops are never converted.
+            while cap.grab():
                 if source_idx % step == 0:
                     ok, bgr = cap.retrieve()
                     if not ok:
                         break  # decode failure: the frame counts as missing
-                    timestamp_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
-                    yield VideoFrame(
-                        index=output_idx,
-                        timestamp_ms=timestamp_ms,
-                        bgr=bgr,
-                    )
-                    output_idx += 1
-                    self._frames_delivered = output_idx
+                    yield VideoFrame(index=source_idx // step, timestamp_ms=cap.get(cv2.CAP_PROP_POS_MSEC), bgr=bgr)
                 source_idx += 1
-                self._source_frames_read = source_idx
         finally:
             cap.release()
+
+    def _open_after(self, instants: Sequence[float]) -> tuple[Any, int]:
+        """The video as if the frames of those *instants*, the first that `frames` yields, had just been read, and how many
+        of the file that is."""
+        import cv2  # noqa: PLC0415 (lazy)
+
+        cap = self._open()
+        if not len(instants):
+            return cap, 0
+        gone_by, last = (len(instants) - 1) * self._step() + 1, list(instants[-_KNOWN_AGAIN:])
+        cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, last[0] - _RUN_UP_MS))
+        if not self._come_next(cap, last):  # a file without an index, or whose instants repeat: they are counted
+            cap.release()
+            cap = self._open()
+            for _ in range(gone_by):
+                cap.grab()
+        return cap, gone_by
+
+    def _come_next(self, cap: Any, instants: Sequence[float]) -> bool:
+        """Read on from where *cap* is up to the last of those *instants*. False if they do not come, all and in a row."""
+        import cv2  # noqa: PLC0415 (lazy)
+
+        read = iter(lambda: cap.get(cv2.CAP_PROP_POS_MSEC) if cap.grab() else None, None)
+        from_the_first = dropwhile(lambda instant: instant < instants[0], read)
+        step = self._step()
+        return list(islice(from_the_first, 0, (len(instants) - 1) * step + 1, step)) == instants

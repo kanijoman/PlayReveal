@@ -10,70 +10,34 @@ they go with the last one that is, and a track never placed on the court stays.
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Iterator, Sequence
-
-import numpy as np
+import polars as pl
 
 from playreveal.config import PlayFilterConfig
-from playreveal.detection.models import DetectionClass
-from playreveal.export.models import EnrichedTrackRecord
+from playreveal.tables import IS_BALL, in_court
 
 
-def _window_share(frames: np.ndarray, flags: np.ndarray, size: int) -> np.ndarray:
-    """Share of True flags among the records within *size* frames centred on each record.
-
-    The window is measured in frames, not records: ByteTrack recovers an id after detection
-    gaps without emitting records for the absence, so N records are not N frames of time.
-    """
-    half = size / 2
-    lo = np.searchsorted(frames, frames - half, side="left")
-    hi = np.searchsorted(frames, frames + half, side="right")
-    cumulative = np.concatenate(([0.0], np.cumsum(flags)))
-    share: np.ndarray = (cumulative[hi] - cumulative[lo]) / (hi - lo)
-    return share
-
-
-def _in_play_mask(share: np.ndarray, enter: float, leave: float) -> np.ndarray:
-    mask = np.zeros(len(share), dtype=bool)
-    playing = False
-    for i, value in enumerate(share):
-        playing = value >= enter if not playing else value >= leave
-        mask[i] = playing
-    return mask
-
-
-def filter_in_play(
-    records: Sequence[EnrichedTrackRecord], *, fps: float, config: PlayFilterConfig | None = None
-) -> list[EnrichedTrackRecord]:
-    """Records of the people in play, or not known to be out of it, in input order. The ball is never filtered.
+def filter_in_play(records: pl.DataFrame, *, fps: float, config: PlayFilterConfig) -> pl.DataFrame:
+    """The *records* of the people in play, or not known to be out of it, in the same order. The ball is never filtered.
 
     *fps* is the effective rate of the processed stream (frame_idx counts its frames).
     """
-    cfg = config or PlayFilterConfig()
-    size = max(1, round(cfg.window_s * fps))
-    by_track: dict[int, list[int]] = defaultdict(list)
-    for i, rec in enumerate(records):
-        if rec.detection_class != DetectionClass.BALL:
-            by_track[rec.track_id].append(i)
-    dropped: set[int] = set()
-    for indices in by_track.values():
-        dropped.update(_out_of_play(records, sorted(indices, key=lambda i: records[i].frame_idx), size, cfg))
-    return [rec for i, rec in enumerate(records) if i not in dropped]
+    numbered = records.with_row_index("row")
+    people = numbered.filter(~IS_BALL).sort("track_id", "frame_idx")
+    known = pl.col("playing").forward_fill().backward_fill().over("track_id")
+    out = people.join(
+        _playing(people, max(1, round(config.window_s * fps)), config), on=["track_id", "frame_idx"], how="left", maintain_order="left",
+    ).filter(~known)
+    return numbered.join(out, on="row", how="anti", maintain_order="left").drop("row")
 
 
-def _out_of_play(
-    records: Sequence[EnrichedTrackRecord], indices: Sequence[int], size: int, cfg: PlayFilterConfig
-) -> Iterator[int]:
-    """Which of the records of one track, given by their indices in the order of their frames, are out of play."""
-    placed = {i: place.is_in_court(cfg.margin_m) for i in indices if (place := records[i].court_pos) is not None}
-    if not placed:
-        return
-    frames = np.array([records[i].frame_idx for i in placed], dtype=float)
-    share = _window_share(frames, np.array(list(placed.values()), dtype=float), size)
-    playing = dict(zip(placed, _in_play_mask(share, cfg.enter_fraction, cfg.exit_fraction).tolist(), strict=True))
-    keep = next(iter(playing.values()))
-    for i in indices:
-        keep = playing.get(i, keep)
-        if not keep:
-            yield i
+def _playing(people: pl.DataFrame, size: int, cfg: PlayFilterConfig) -> pl.DataFrame:
+    """Whether each one is `playing` in each frame where their place is known.
+
+    The window is of *size* frames, not of records: who comes back after some frames unseen has no record of them.
+    """
+    half = size // 2
+    share = people.filter(pl.col("court_x_m").is_not_null()).rolling(
+        "frame_idx", group_by="track_id", period=f"{2 * half + 1}i", offset=f"-{half + 1}i",
+    ).agg(share=in_court(cfg.margin_m).mean())
+    changes = pl.when(pl.col("share") >= cfg.enter_fraction).then(True).when(pl.col("share") < cfg.exit_fraction).then(False)
+    return share.select("track_id", "frame_idx", playing=changes.forward_fill().over("track_id").fill_null(False))

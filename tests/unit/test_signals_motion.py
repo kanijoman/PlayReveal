@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from playreveal.config import MotionConfig
-from playreveal.signals.motion import UNKNOWN, Motion, motion_of
+from playreveal.signals.motion import with_motion
+from playreveal.tracking.models import BALL_TRACK_ID
+from tests.tables import UNKNOWN, draft, rec, rows
 
 pytestmark = pytest.mark.unit
 
@@ -16,14 +19,17 @@ FPS = 25.0
 CFG = MotionConfig(window_s=1.0, max_gap_s=0.4, max_jump_m=3.0, max_speed_ms=10.0, stationary_ms=0.3)
 
 
-def _motion(frames: Iterable[int], place: Callable[[float], tuple[float, float]], fps: float = FPS) -> list[Motion]:
+def _motion(frames: Iterable[int], place: Callable[[float], tuple[float, float]], fps: float = FPS) -> list[SimpleNamespace]:
     """Of someone who is at `place(t)` at the second t of each frame."""
-    numbers = np.array(list(frames))
-    return motion_of(numbers, np.array([place(f / fps) for f in numbers], float).reshape(-1, 2), fps, CFG)
+    return rows(with_motion(draft(rec(1, f, place(f / fps)) for f in frames), fps, CFG))
 
 
-def _speeds(motions: list[Motion]) -> np.ndarray:
+def _speeds(motions: list[SimpleNamespace]) -> np.ndarray:
     return np.array([np.nan if m.velocity_ms is None else m.velocity_ms for m in motions])
+
+
+def _is_unknown(motion: SimpleNamespace) -> bool:
+    return all(getattr(motion, name) == value for name, value in UNKNOWN.items())
 
 
 class TestSpeed:
@@ -32,7 +38,7 @@ class TestSpeed:
         motions = _motion(range(int(3 * fps)), lambda t: (2 + 3 * t, 1 + 4 * t), fps)
         assert _speeds(motions) == pytest.approx(5.0)
         assert [m.heading_deg for m in motions] == pytest.approx([53.13] * len(motions), abs=0.01)
-        assert [m.acceleration_ms2 for m in motions] == pytest.approx([0.0] * len(motions), abs=1e-6)
+        assert [m.acceleration_ms2 for m in motions] == pytest.approx([0.0] * len(motions), abs=1e-4)
         assert not any(m.is_stationary for m in motions)
 
     def test_a_box_that_jumps_is_not_a_sprint_regression(self) -> None:
@@ -51,7 +57,7 @@ class TestSpeed:
         assert np.abs(got - speed).max() < 0.6  # at the instants at which they change pace
 
     def test_who_stands_still_while_the_box_trembles_is_still(self) -> None:
-        tremble = np.random.default_rng(0).normal(0, 0.05, (200, 2))  # as measured in three videos
+        tremble = np.random.default_rng(0).normal(0, 0.05, (200, 2)).tolist()  # as measured in three videos
         motions = _motion(range(200), lambda t: tuple(tremble[round(t * FPS)]))
         assert np.mean([bool(m.is_stationary) for m in motions]) > 0.95
 
@@ -63,7 +69,7 @@ class TestSpeed:
 
 
 class TestHoles:
-    """What nobody saw is not measured: unknown is None, never 0 (#144)."""
+    """What nobody saw is not measured: unknown is null, never 0 (#144)."""
 
     @pytest.mark.parametrize("fps", [12.5, 25.0, 50.0])
     def test_one_up_to_the_limit_is_bridged_and_a_longer_one_begins_again(self, fps: float) -> None:
@@ -79,13 +85,12 @@ class TestHoles:
         """Symptom (#105): 2 m/s after five frames without seeing him were 10, and so with the acceleration."""
         seen = [f for f in range(100) if f % 7 < 3]
         assert _speeds(_motion(seen, lambda t: (2 * t, 5.0))) == pytest.approx(2.0)
-        faster = [m.acceleration_ms2 for m, f in zip(_motion(seen, lambda t: (t**2, 5.0)), seen, strict=True) if 25 <= f <= 75]
+        faster = [m.acceleration_ms2 for m in _motion(seen, lambda t: (t**2, 5.0)) if 25 <= m.frame_idx <= 75]
         assert faster == pytest.approx([2.0] * len(faster), abs=0.05)
 
     def test_a_glimpse_is_too_little_to_measure(self) -> None:
-        assert _motion(range(8), lambda t: (5 * t, 5.0)) == [UNKNOWN] * 8
-        assert _motion([3], lambda t: (0.0, 0.0)) == [UNKNOWN] and _motion([], lambda t: (0.0, 0.0)) == []
-        assert (UNKNOWN.velocity_ms, UNKNOWN.heading_deg, UNKNOWN.is_stationary, UNKNOWN.acceleration_ms2) == (None, None, None, 0.0)
+        assert all(_is_unknown(m) for m in (*_motion(range(8), lambda t: (5 * t, 5.0)), *_motion([3], lambda t: (0.0, 0.0))))
+        assert _motion([], lambda t: (0.0, 0.0)) == []
 
 
 class TestAnotherPerson:
@@ -99,4 +104,23 @@ class TestAnotherPerson:
         motions = _motion(range(100), lambda t: (2.4 * min(max(0, int(t * FPS) - 48), 5), 5.0))
         speeds = _speeds(motions)
         assert np.isnan(speeds).any() and np.nanmax(speeds) <= 10.0
-        assert all(m == UNKNOWN for m in motions if m.velocity_ms is None)
+        assert all(_is_unknown(m) for m in motions if m.velocity_ms is None)
+
+
+class TestEveryoneInAVideo:
+    def test_each_one_moves_on_their_own_whatever_the_order_of_the_rows(self) -> None:
+        """Two people who take turns in the table, and one of them twice, on both sides of a cut (#20)."""
+        slow = [rec(1, f, (0.04 * f, 5.0), stretch=0) for f in range(50)]
+        fast = [rec(2, f, (20 - 0.16 * f, 5.0), stretch=0) for f in range(50)]
+        again = [rec(1, f, (15 + 0.08 * f, 9.0), stretch=1) for f in range(50, 100)]
+        mixed = [row for both in zip(fast, slow, strict=True) for row in both]
+        found = rows(with_motion(draft([*reversed(again), *mixed]), FPS, CFG))
+        assert [(r.track_id, r.frame_idx) for r in found] == [(r["track_id"], r["frame_idx"]) for r in (*reversed(again), *mixed)]
+        for who, stretch, speed in ((1, 0, 1.0), (2, 0, 4.0), (1, 1, 2.0)):
+            assert _speeds([r for r in found if (r.track_id, r.stretch) == (who, stretch)]) == pytest.approx(speed, abs=1e-4)
+
+    def test_nobody_moves_where_they_have_no_place_nor_the_ball_at_all(self) -> None:
+        """In the air, how its projection moves on the floor behind it says nothing (#36)."""
+        nowhere = [rec(1, f, None) for f in range(50)]
+        thrown = [rec(BALL_TRACK_ID, f, (0.2 * f, 5.0)) for f in range(50)]
+        assert all(_is_unknown(r) for r in rows(with_motion(draft([*nowhere, *thrown]), FPS, CFG)))

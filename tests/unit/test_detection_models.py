@@ -6,7 +6,6 @@ import pytest
 
 from playreveal.detection.models import (
     BoundingBox,
-    Detection,
     DetectionBatch,
     DetectionClass,
 )
@@ -53,28 +52,5 @@ class TestDetectionBatch:
         assert all(d.detection_class == DetectionClass.PLAYER for d in players)
         assert len(players) == 5
 
-    def test_ball_returns_single_ball(self, sample_detection_batch) -> None:
-        ball = sample_detection_batch.ball()
-        assert ball is not None
-        assert ball.detection_class == DetectionClass.BALL
-
-    def test_ball_returns_none_when_absent(self) -> None:
-        batch = DetectionBatch(
-            detections=[
-                Detection(
-                    bbox=BoundingBox(x_min=0.0, y_min=0.0, x_max=60.0, y_max=120.0),
-                    detection_class=DetectionClass.PLAYER,
-                    confidence=0.9,
-                    frame_idx=0,
-                    timestamp_ms=0.0,
-                )
-            ],
-            frame_idx=0,
-            timestamp_ms=0.0,
-        )
-        assert batch.ball() is None
-
     def test_empty_batch(self) -> None:
-        batch = DetectionBatch(detections=[], frame_idx=0, timestamp_ms=0.0)
-        assert batch.players() == []
-        assert batch.ball() is None
+        assert DetectionBatch(detections=[], frame_idx=0, timestamp_ms=0.0).players() == []

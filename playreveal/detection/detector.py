@@ -1,50 +1,24 @@
-"""YOLOv8 player/ball detector wrapper.
-
-Single responsibility: run inference and return a DetectionBatch.
-Models are loaded by load() (eagerly, before the first frame) so that missing
-or corrupt weights fail the run with ModelLoadError instead of an empty analysis.
-On a per-frame inference failure detect() logs a warning and returns an empty
-batch — the pipeline must continue even with degraded frames.
-
-Class mapping is inferred from the model's `names` dict with the exact names of
-class_names.CLASS_BY_NAME ("person", "player", "referee" → PLAYER; "ball",
-"sports ball", "basketball" → BALL). Any other name, "baseball bat" included, is
-ignored; a model with no recognised class logs a warning.
-
-Falls back to COCO IDs (0=person, 32=sports ball) for generic models.
-"""
+"""What every detector does the same way: what it promises to the pipeline, and what happens when a frame fails."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TypeVar
 
-from playreveal.detection.class_names import class_for_name
 from playreveal.detection.failures import FailureTally
-from playreveal.detection.models import (
-    BoundingBox,
-    Detection,
-    DetectionBatch,
-    DetectionClass,
-)
+from playreveal.detection.models import BoundingBox, Detection, DetectionBatch, DetectionClass
 from playreveal.ingestion.preprocessor import ProcessedFrame
-from playreveal.offline import (
-    disable_ultralytics_telemetry,
-    enforce_offline,
-    require_local_weights,
-)
-
-if TYPE_CHECKING:
-    pass  # ultralytics imported lazily
 
 logger = logging.getLogger(__name__)
 
-_COCO_CLASS_MAP: dict[int, DetectionClass] = {
-    0: DetectionClass.PLAYER,   # person
-    32: DetectionClass.BALL,    # sports ball
-}
+# What a model finds: the corners (x_min, y_min, x_max, y_max) in pixels of the video, what it is (None: nothing that
+# is looked for) and how sure it is.
+Found = tuple[Sequence[float], DetectionClass | None, float]
+
+_T = TypeVar("_T")
 
 
 class ModelLoadError(RuntimeError):
@@ -55,282 +29,72 @@ class ModelLoadError(RuntimeError):
         self.path = path
 
 
-def _valid_box(
-    x1: float, y1: float, x2: float, y2: float, scale: tuple[float, float] = (1.0, 1.0)
-) -> BoundingBox | None:
-    """Box scaled by *scale*, or None when degenerate (a bad box costs only itself)."""
-    if x2 <= x1 or y2 <= y1:
-        return None
-    return BoundingBox(x_min=x1, y_min=y1, x_max=x2, y_max=y2).scale(*scale)
-
-
-def _build_class_map(names: dict[int, str]) -> dict[int, DetectionClass]:
-    """Build YOLO class-id → DetectionClass map from model class names (exact names, see class_names)."""
-    mapping = {idx: cls for idx, name in names.items() if (cls := class_for_name(name)) is not None}
-    if names and not mapping:
-        logger.warning("Model has no recognised class (names: %s): every detection will be ignored", sorted(names.values()))
-    return mapping
-
-
-class PlayerDetector:
-    """Wraps a YOLOv8 model for player and ball detection.
-
-    Call load() before processing frames; detect() loads lazily as a fallback.
-    When *ball_model_path* is provided a second YOLO model is loaded and run on
-    each frame; only BALL detections from it are merged into the batch.
-    """
-
-    def __init__(
-        self,
-        model_path: Path,
-        confidence_threshold: float = 0.45,
-        device: str = "cpu",
-        ball_model_path: Path | None = None,
-        imgsz: int = 640,
-    ) -> None:
-        self._imgsz = imgsz
-        self._model_path = model_path
-        self._confidence_threshold = confidence_threshold
-        self._device = device
-        self._ball_model_path = ball_model_path
-        self._model: object | None = None
-        self._ball_model: object | None = None
-        self.failures = FailureTally()
-        self._class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
-        self._ball_class_map: dict[int, DetectionClass] = _COCO_CLASS_MAP
-
-    def _load_model(self) -> object:
-        enforce_offline()
-        from ultralytics import YOLO  # type: ignore[attr-defined]
-
-        disable_ultralytics_telemetry()
-        require_local_weights(self._model_path)
-        model = YOLO(str(self._model_path))
-        model.to(self._device)
-
-        # Build class map from the model's own class names when available.
-        if hasattr(model, "names") and model.names:
-            self._class_map = _build_class_map(model.names)
-            logger.info(
-                "Loaded model class map: %s",
-                {v: k for k, v in self._class_map.items()},
-            )
-        else:
-            self._class_map = _COCO_CLASS_MAP
-            logger.info("Using COCO fallback class map.")
-
-        return model
-
-    def _load_ball_model(self) -> object:
-        enforce_offline()
-        from ultralytics import YOLO  # type: ignore[attr-defined]
-
-        disable_ultralytics_telemetry()
-        if self._ball_model_path is None:
-            raise ValueError("No ball model path configured")
-        require_local_weights(self._ball_model_path)
-        model = YOLO(str(self._ball_model_path))
-        model.to(self._device)
-        if hasattr(model, "names") and model.names:
-            self._ball_class_map = _build_class_map(model.names)
-            logger.info("Ball model class map: %s", self._ball_class_map)
-        else:
-            self._ball_class_map = _COCO_CLASS_MAP
-        return model
-
-    def load(self) -> None:
-        """Load every configured model now. Raises ModelLoadError naming the path."""
-        if self._model is None:
-            self._model = _load_or_raise(self._load_model, self._model_path)
-        if self._ball_model_path is not None and self._ball_model is None:
-            self._ball_model = _load_or_raise(self._load_ball_model, self._ball_model_path)
-
-    @property
-    def model(self) -> object:
-        if self._model is None:
-            self._model = self._load_model()
-        return self._model
-
-    def detect(self, frame: ProcessedFrame) -> DetectionBatch:
-        """Run inference. Returns empty batch on error — never raises."""
-        try:
-            batch = self._run_inference(frame)
-            self.failures.record(None)
-            return batch
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "Inference failed on frame %d — returning empty batch",
-                frame.source_frame.index,
-                exc_info=self.failures.record(exc),
-            )
-            return DetectionBatch(
-                frame_idx=frame.source_frame.index,
-                timestamp_ms=frame.source_frame.timestamp_ms,
-                detections=[],
-            )
-
-    def _extract_detections(
-        self,
-        results: list[object],
-        frame: ProcessedFrame,
-        class_map: dict[int, DetectionClass],
-        only_class: DetectionClass | None = None,
-    ) -> list[Detection]:
-        """Parse YOLO results into Detection objects, optionally filtering by class."""
-        detections: list[Detection] = []
-        for result in results:
-            boxes = result.boxes  # type: ignore[attr-defined]
-            if boxes is None:
-                continue
-            for box in boxes:
-                cls_id = int(box.cls[0])
-                det_class = class_map.get(cls_id)
-                if det_class is None:
-                    continue
-                if only_class is not None and det_class != only_class:
-                    continue
-                x1, y1, x2, y2 = box.xyxy[0].tolist()
-                conf = float(box.conf[0])
-                bbox = _valid_box(x1, y1, x2, y2)  # predicted on the original frame: already in its pixels
-                if bbox is None:
-                    continue
-                detections.append(
-                    Detection(
-                        frame_idx=frame.source_frame.index,
-                        timestamp_ms=frame.source_frame.timestamp_ms,
-                        bbox=bbox,
-                        detection_class=det_class,
-                        confidence=conf,
-                    )
-                )
-        return detections
-
-    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
-        # The original frame: the model's own letterbox resizes it keeping the aspect ratio and the
-        # boxes come back in original pixels (a resize to 1280x720 first squashed non-16:9 video).
-        primary_results = self.model.predict(  # type: ignore[attr-defined]
-            frame.source_frame.bgr,
-            conf=self._confidence_threshold,
-            imgsz=self._imgsz,
-            verbose=False,
-        )
-        detections = self._extract_detections(primary_results, frame, self._class_map)
-
-        if self._ball_model_path is not None:
-            if self._ball_model is None:
-                self._ball_model = self._load_ball_model()
-            ball_results = self._ball_model.predict(  # type: ignore[attr-defined]
-                frame.source_frame.bgr,
-                conf=self._confidence_threshold,
-                imgsz=self._imgsz,
-                verbose=False,
-            )
-            ball_detections = self._extract_detections(
-                ball_results, frame, self._ball_class_map, only_class=DetectionClass.BALL
-            )
-            detections = detections + ball_detections
-
-        return DetectionBatch(
-            frame_idx=frame.source_frame.index,
-            timestamp_ms=frame.source_frame.timestamp_ms,
-            detections=detections,
-        )
-
-
-def _load_or_raise(loader: Callable[[], object], path: Path) -> object:
+def load_or_raise(loader: Callable[[], _T], path: Path) -> _T:
+    """What *loader* gives; any failure of it means unusable weights: ModelLoadError, which names *path*."""
     try:
         return loader()
-    except Exception as exc:  # noqa: BLE001 - any loader failure means unusable weights
+    except Exception as exc:  # noqa: BLE001
         raise ModelLoadError(path, exc) from exc
 
 
-class RoboflowPlayerDetector:
-    """Calls the Roboflow Serverless Inference API for player/ball detection.
+class Detector(ABC):
+    """Finds the people and the ball in the frames of a video.
 
-    Requires internet. Loads the model on first detect() call.
-    Bboxes from Roboflow are (cx, cy, w, h) — converted to (x_min, y_min, x_max, y_max).
+    `load` goes first: without its weights a run has to stop there, not end with an empty analysis. From then on nothing
+    raises: a frame that fails is one where nothing was found, counted in `failures`, and the analysis goes on.
     """
 
-    _API_URL = "https://serverless.roboflow.com"
-
-    def __init__(
-        self,
-        model_id: str,
-        api_key: str,
-        confidence_threshold: float = 0.45,
-    ) -> None:
-        self._model_id = model_id
-        self._api_key = api_key
+    def __init__(self, confidence_threshold: float) -> None:
         self._confidence_threshold = confidence_threshold
-        self._client: object | None = None
         self.failures = FailureTally()
 
+    @abstractmethod
     def load(self) -> None:
-        """Create the API client now (no weights are loaded locally)."""
-        self._get_client()
+        """Get everything ready now. Raises ModelLoadError. Doing it again does nothing."""
 
-    def _get_client(self) -> object:
-        if self._client is None:
-            from inference_sdk import InferenceHTTPClient
-
-            self._client = InferenceHTTPClient(
-                api_url=self._API_URL,
-                api_key=self._api_key,
-            )
-            logger.info("Roboflow inference client ready (model=%s)", self._model_id)
-        return self._client
+    @abstractmethod
+    def _find(self, frames: Sequence[ProcessedFrame]) -> list[list[Found]]:
+        """What the model finds in each of some frames, seen at once. It may raise."""
 
     def detect(self, frame: ProcessedFrame) -> DetectionBatch:
-        """Run inference via Roboflow API. Returns empty batch on error."""
+        """The people and the ball of a frame."""
+        return self.detect_batch([frame])[0]
+
+    def detect_batch(self, frames: Sequence[ProcessedFrame]) -> list[DetectionBatch]:
+        """Those of several frames, seen at once: a GPU takes much less than one by one (#60).
+
+        If that fails, each is seen on its own, so that only the ones at fault are lost.
+        """
+        if not frames:
+            return []
         try:
-            batch = self._run_inference(frame)
-            self.failures.record(None)
-            return batch
+            found = [_batch(frame, seen) for frame, seen in zip(frames, self._find(frames), strict=True)]
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "Roboflow inference failed on frame %d — returning empty batch",
-                frame.source_frame.index,
-                exc_info=self.failures.record(exc),
-            )
-            return DetectionBatch(
-                frame_idx=frame.source_frame.index,
-                timestamp_ms=frame.source_frame.timestamp_ms,
-                detections=[],
-            )
+            who, first = type(self).__name__, frames[0].source_frame.index
+            if len(frames) > 1:
+                logger.warning("%s failed on %d frames at once, from %d on: one by one, then (%s)", who, len(frames), first, exc)
+                return [batch for frame in frames for batch in self.detect_batch([frame])]
+            logger.warning("%s failed on frame %d: nothing is found in it", who, first, exc_info=self.failures.record(exc))
+            return [_batch(frames[0], [])]
+        for _ in frames:
+            self.failures.record(None)
+        return found
 
-    def _run_inference(self, frame: ProcessedFrame) -> DetectionBatch:
-        client = self._get_client()
-        result = client.infer(  # type: ignore[attr-defined]
-            frame.bgr_resized,
-            model_id=self._model_id,
-        )
-        detections: list[Detection] = []
-        for pred in result.get("predictions", []):
-            if pred.get("confidence", 0.0) < self._confidence_threshold:
-                continue
-            det_class = class_for_name(pred.get("class", ""))
-            if det_class is None:
-                continue
-            # Roboflow returns center-based bbox
-            cx, cy = pred["x"], pred["y"]
-            w, h = pred["width"], pred["height"]
-            bbox = _valid_box(
-                cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, (frame.scale_x, frame.scale_y)
-            )
-            if bbox is None:
-                continue
-            detections.append(
-                Detection(
-                    frame_idx=frame.source_frame.index,
-                    timestamp_ms=frame.source_frame.timestamp_ms,
-                    bbox=bbox,
-                    detection_class=det_class,
-                    confidence=float(pred["confidence"]),
-                )
-            )
-        return DetectionBatch(
-            frame_idx=frame.source_frame.index,
-            timestamp_ms=frame.source_frame.timestamp_ms,
-            detections=detections,
-        )
 
+def _batch(frame: ProcessedFrame, seen: Iterable[Found]) -> DetectionBatch:
+    """What was found in a frame that is looked for."""
+    return DetectionBatch(
+        frame_idx=frame.source_frame.index, timestamp_ms=frame.source_frame.timestamp_ms,
+        detections=[wanted for one in seen if (wanted := _wanted(frame, *one)) is not None])
+
+
+def _wanted(
+    frame: ProcessedFrame, corners: Sequence[float], what: DetectionClass | None, confidence: float
+) -> Detection | None:
+    """What was found, if it is one of the classes and its box has some area: a bad box costs only itself."""
+    x_min, y_min, x_max, y_max = corners
+    if what is None or x_max <= x_min or y_max <= y_min:
+        return None
+    return Detection(
+        frame_idx=frame.source_frame.index, timestamp_ms=frame.source_frame.timestamp_ms, detection_class=what,
+        bbox=BoundingBox(x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max), confidence=confidence)

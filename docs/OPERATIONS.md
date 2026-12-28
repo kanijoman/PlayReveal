@@ -28,6 +28,7 @@ cd frontend; npm ci
 
 ## Pesos de modelos y datos
 - `*.pt`, `models/runs/`, `models/roboflow_dataset/`, `data/`, `outputs/` y `tests/fixtures/videos/` están ignorados por git.
+- `outputs/<partida>/work/` es lo que un análisis deja hecho para el siguiente (0,4 GB por partido, #17). Se puede borrar para ganar sitio, o para que se haga todo de nuevo. Subir un vídeo por la web ocupa el doble mientras se copia: primero va entero a la carpeta temporal del sistema (#211).
 - **Al arrancar, la API dice en el log qué pesos faltan** y cómo obtenerlos (`missing_weights`, `playreveal/pipeline/weights.py`), y arranca igual: lo ya analizado se puede ver. Un análisis sin los del detector termina en `FAILED` y la extracción de colores en `ERROR`, con un `ModelLoadError` que nombra la ruta y la orden que los descarga (los modelos se cargan antes del primer frame); sin los de la pista sale sin posiciones y con aviso.
 - **Detector** (#158): RF-DETR Small con el checkpoint COCO. `scripts/fetch_rfdetr_weights.py` lo baja a `PLAYREVEAL_RFDETR_WEIGHTS_DIR` (la caché de RF-DETR, `~/.cache/roboflow/models`). Otro tamaño: `--size medium` y `PLAYREVEAL_RFDETR_SIZE=medium`.
 - **Modelo de líneas de la pista** (#188, `CourtModelsConfig`): `models/court_lines.pt` (U-Net ResNet34, 7 clases de línea; necesita `segmentation-models-pytorch`). Se carga solo de disco: sin él no hay calibración automática y la carga falla con la ruta que falta. La prueba `tests/smoke/test_court_models_smoke.py` lo usa si está. Se obtiene así en la RTX 5070 Laptop:
@@ -51,7 +52,7 @@ cd frontend; npm ci
   4 ter. **Pista en la web** (#183; para los clips de `bench/court-frames.json` sustituye a CVAT): `.venv\Scripts\python.exe scripts/bench.py court-frames` extrae las imágenes de esos fotogramas (con progreso; conserva las ya extraídas), y con la API y Vite en marcha (abajo) la página «Banco: pista» (http://localhost:5173/bench/court) los muestra uno a uno. Al colocar puntos se dibuja la pista que definen y se marcan en rojo los que no cuadran; se guarda con «Guardar» en el `keypoints.json` del clip. Descargar de CVAT uno de esos clips trae solo sus cajas: la pista de la web se conserva (#184).
   5. `scripts/cvat_bench.py download <clip>` exporta «CVAT for video 1.1» y lo importa al banco (`import <clip> <zip>` hace lo mismo con un export manual); planos, eventos y lecturas del marcador físico a mano en los JSON; `scripts/bench.py verify`.
 
-- **Perfilado del pipeline**: `.venv\Scripts\python.exe scripts/profile_pipeline.py [--rfdetr-size ... | --model <pesos de YOLO>] [--clips ...] [--sin-python]` mide por etapa (buscar la pista, decodificación, preprocesado, detección, seguimiento, seguir la cámara, posiciones, señales, exportación) el tiempo propio (sin el de las etapas que llama; lo que se hace una vez por partido no cuenta para el presupuesto), la utilización de la GPU (nvidia-smi), la VRAM y la cuota de Python (cProfile), y escribe el informe `AAAA-MM-DD_perfilado.md` en `docs/evaluaciones/` con el veredicto frente al presupuesto de tiempo real (`EvaluationConfig.budget_*`, `python_share_alert`).
+- **Perfilado del pipeline**: `.venv\Scripts\python.exe scripts/profile_pipeline.py [--rfdetr-size ... | --model <pesos de YOLO>] [--clips ...] [--sin-python]` mide por etapa (buscar la pista, decodificación, imagen en gris, preprocesado, detección, seguimiento, seguir la cámara, posiciones, señales, exportación) el tiempo propio (sin el de las etapas que llama; lo que se hace una vez por partido no cuenta para el presupuesto; las que van a la vez, #61, suman más que el total, y lo que una espera a otra se cuenta aparte), la utilización de la GPU (nvidia-smi), la VRAM y la cuota de Python (cProfile, con todo en fila: solo ve un hilo), y escribe el informe `AAAA-MM-DD_perfilado.md` en `docs/evaluaciones/` con el veredicto frente al presupuesto de tiempo real (`EvaluationConfig.budget_*`, `python_share_alert`).
 
 ## Servidores de desarrollo
 ```powershell
@@ -66,7 +67,7 @@ Los logs de uvicorn no se versionan (`*.log` en `.gitignore`).
 ## GitHub
 - Repositorio `kanijoman/PlayReveal` (público). Backlog en issues: épicas con sub-issues nativos (`gh api repos/kanijoman/PlayReveal/issues/<N>/sub_issues`), etiquetas `area:*`, `bug`, `epic`, `deferred`, `prioridad:*`, `tech-debt`, `testing`.
 - `main` protegido por ruleset: solo PRs, sin force-push ni borrado, checks `backend` y `frontend` requeridos. Solo merge commit (squash y rebase desactivados) y borrado de la rama al integrar.
-- **CodeRabbit bajo demanda**: `.coderabbit.yaml` con `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta, vigilado con `Monitor`. Si responde con límite de cuota, se integra sin revisión.
+- **CodeRabbit bajo demanda**: `.coderabbit.yaml` con `auto_review` desactivado; un `@coderabbitai review` por PR de complejidad media o alta, vigilado con `Monitor`. No revisa un PR de más de 100 ficheros (#212). Si responde con ese límite o con el de cuota, se integra sin revisión.
 - Fallo de CI ajeno al código: `gh run rerun --failed`.
 
 ## Hook antes del PR

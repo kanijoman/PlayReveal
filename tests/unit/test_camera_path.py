@@ -12,8 +12,6 @@ from playreveal.camera.model import CameraViews, project
 from playreveal.camera.path import CameraPath, follow
 from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.matching import extract_features
-from playreveal.detection.models import DetectionClass
-from playreveal.tracking.models import TrackSnapshot, TrackState
 from tests.unit.camera_scene import box_at, panning_camera, pictures_of
 
 _HALL, _ELSEWHERE = 1, 2
@@ -51,11 +49,6 @@ def _placed_frames(camera: MatchCamera, grays: Sequence[np.ndarray], monkeypatch
     return len(calls)
 
 
-def _standing(track_id: int, view: CameraViews, x_m: float, y_m: float, frame_size: tuple[int, int]) -> TrackSnapshot:
-    return TrackSnapshot(track_id=track_id, bbox=box_at(view, x_m, y_m, frame_size), confidence=0.9, frame_idx=0,
-                         timestamp_ms=0.0, detection_class=DetectionClass.PLAYER, state=TrackState.CONFIRMED)
-
-
 class TestCourt:
     """The court as the camera sees it in each frame, for whoever has boxes of the video (#20)."""
 
@@ -63,26 +56,21 @@ class TestCourt:
 
     @pytest.mark.parametrize("frame_size", [(640, 360), (1920, 1080)])
     def test_everyone_is_where_they_stand_whatever_the_size_of_the_video(self, frame_size: tuple[int, int]) -> None:
-        court = self._PATH.court(frame_size)
-        for number, row in ((3, 30), (4, 40), (5, 180), (9, 190)):
-            view = _PLAY.take([row])
-            found = court.frames[number].tracks_to_court(
-                [_standing(7, view, 12.0, 6.0, frame_size), _standing(8, view, 15.5, 14.0, frame_size)])
-            assert (found[7].x_m, found[7].y_m) == pytest.approx((12.0, 6.0), abs=1e-3)
-            assert (found[8].x_m, found[8].y_m) == pytest.approx((15.5, 14.0), abs=1e-3)
+        there = [(12.0, 6.0), (15.5, 14.0)]
+        looks = {3: 30, 4: 40, 5: 180, 9: 190}
+        feet = [box_at(_PLAY.take([row]), *place, frame_size).foot_point() for row in looks.values() for place in there]
+        places = self._PATH.court(frame_size).places(np.repeat(list(looks), 2), np.array(feet))
+        assert places == pytest.approx(np.array(there * 4), abs=1e-3)
 
     def test_frames_without_a_camera_have_no_court_and_nobody_is_followed_across_them(self) -> None:
         court = self._PATH.court((640, 360))
-        assert list(court.frames) == [3, 4, 5, 9]
+        assert court.frames.tolist() == [3, 4, 5, 9]
         assert court.stretches == [range(3, 5), range(5, 6), range(9, 10)]
 
     def test_someone_above_the_horizon_stands_nowhere(self) -> None:
-        view = _PLAY.take([30])
-        flying = _standing(1, view, 12.0, 6.0, (640, 360))
-        flying = flying.model_copy(update={"bbox": flying.bbox.model_copy(update={"y_min": -900.0, "y_max": -800.0})})
-        court = self._PATH.court((640, 360)).frames[3]
-        assert list(court.tracks_to_court([flying, _standing(2, view, 12.0, 6.0, (640, 360))])) == [2]
-        assert court.tracks_to_court([]) == {}
+        x, y = box_at(_PLAY.take([30]), 12.0, 6.0, (640, 360)).foot_point()
+        places = self._PATH.court((640, 360)).places(np.array([3, 3]), np.array([[x, -800.0], [x, y]]))
+        assert np.isnan(places[0]).all() and places[1] == pytest.approx([12.0, 6.0], abs=1e-3)
 
 
 class TestFollow:

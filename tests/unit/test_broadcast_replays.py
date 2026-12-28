@@ -121,3 +121,20 @@ def test_the_pictures_go_on_as_they_came_and_only_a_few_of_all_the_video_are_kep
     kept = [number for number, picture in enumerate(gone_by) if picture() is not None]
     (gap,) = set(np.diff(kept))
     assert log.frames == 1000 and 2 < len(kept) <= _CFG.graphics_views and kept[-1] + gap >= 1000
+
+
+@pytest.mark.parametrize("size", [37, 250, 999, 1000])
+@pytest.mark.parametrize("known", [True, False], ids=["of a known length", "of an unknown length"])
+def test_a_video_that_goes_by_in_parts_leaves_the_same_as_in_one_go(size: int, known: bool) -> None:
+    """A match does (#17): neither where a part begins nor how many there are may change which pictures are looked at."""
+    pictures = [np.full((36, 64), number % 256, np.uint8) for number in range(1000)]
+    whole, together = PictureLog(12.0, _CFG), PictureLog(12.0, _CFG)
+    assert len(list(whole.watch(pictures))) == 1000
+    for first in range(0, 1000, size):
+        part = PictureLog(12.0, _CFG, first=first, total=1000 if known else size)
+        gone_by = list(part.watch(pictures[first : first + size]))
+        together.add(part.kept(), len(gone_by))
+    assert together.frames == whole.frames == 1000
+    expected, kept = whole.kept(), together.kept()
+    assert list(kept) == list(expected) and len(expected["small"]) == 1000 and len(expected["views"]) > 60
+    assert all(np.array_equal(kept[name], expected[name]) for name in expected)

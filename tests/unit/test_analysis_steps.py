@@ -38,14 +38,14 @@ class TestStepsAreKeys:
 
         def run(_self, _path, homography_matrix=None, progress_cb=None, output_dir=None) -> Phase1Result:
             for pct, step in ((0.0, AnalysisStep.LOADING_VIDEO), (2.0, AnalysisStep.CALIBRATING),
-                              (3.0, AnalysisStep.CALIBRATING), (7.5, AnalysisStep.CALIBRATING)):
+                              (3.0, AnalysisStep.CALIBRATING), (8.0, AnalysisStep.DETECTING)):
                 progress_cb(pct, step)
                 stored.append((api.game(game_id).analysis_progress_pct, api.game(game_id).analysis_current_step))
             return Phase1Result(success=False, errors=["enough"])
 
         with patch("playreveal.pipeline.phase1.Phase1Pipeline.run", run):
             _run_pipeline_task(game_id, Phase1Config(output_dir=tmp_path))
-        assert stored == [(0.0, "loading_video"), (2.0, "calibrating"), (2.0, "calibrating"), (7.5, "calibrating")]
+        assert stored == [(0.0, "loading_video"), (2.0, "calibrating"), (2.0, "calibrating"), (8.0, "detecting")]
 
     def test_the_pipeline_reports_only_step_keys_regression(self) -> None:
         """Symptom: phase1.py passed Spanish literals to the progress callback."""

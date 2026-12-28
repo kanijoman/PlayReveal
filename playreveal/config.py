@@ -108,6 +108,14 @@ class Phase1Config(BaseModel):
     # Where the RF-DETR checkpoints live (RF-DETR's own cache); never downloaded during a run.
     rfdetr_weights_dir: Path = Path.home() / ".cache" / "roboflow" / "models"
 
+    # Frames that the detector sees at once. On the RTX 5070, with RF-DETR Small at 1080p, one takes 14.7 ms alone and 5.7
+    # among eight; sixteen at once are no faster (docs/evaluaciones/2026-12-28_partido-completo.md, #60).
+    detection_batch_size: int = Field(8, gt=0)
+
+    # What is known of so much video (s) is kept as soon as it has gone by, and it is the most that an analysis that is
+    # interrupted has to do again (#17): about a minute. Each one costs placing the camera in two more frames.
+    part_length_s: float = Field(300.0, gt=0.0)
+
     # Roboflow hosted inference (optional — set to use the API instead of local weights).
     # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
     # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.
@@ -186,7 +194,8 @@ class Phase1Config(BaseModel):
 
     # --- Storage ---
     output_dir: Path = Path("outputs")
-    max_upload_bytes: int = Field(4 * 1024**3, gt=0)  # 4 GB
+    # A match lasts up to two hours and a half, and the ones there are take from 5 to 11 GB in full HD: twice as much fits.
+    max_upload_bytes: int = Field(20 * 1024**3, gt=0)
 
     # --- Evaluation bench (docs/DATA_FORMATS.md) ---
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git

@@ -78,9 +78,3 @@ class DetectionBatch(BaseModel):
 
     def players(self) -> list[Detection]:
         return [d for d in self.detections if d.detection_class == DetectionClass.PLAYER]
-
-    def ball(self) -> Detection | None:
-        balls = [d for d in self.detections if d.detection_class == DetectionClass.BALL]
-        if not balls:
-            return None
-        return max(balls, key=lambda d: d.confidence)

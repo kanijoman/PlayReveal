@@ -7,14 +7,14 @@ are not play to see (#19).
 from __future__ import annotations
 
 import enum
-from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 
+import polars as pl
 from pydantic import BaseModel
 
 from playreveal.config import Phase1Config
-from playreveal.detection.models import DetectionClass
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline, Replay
+from playreveal.export.models import GameTimeline, Replay
+from playreveal.tables import IS_BALL, IS_PLAYER
 
 
 class CalibrationSource(enum.StrEnum):
@@ -78,78 +78,45 @@ class QualityReport(BaseModel):
         )
 
 
-def _lost_track_ratio(player_records: Iterable[EnrichedTrackRecord], replays: Sequence[Replay]) -> float:
-    """Live frames inside the life of each track (first to last detection) with no detection, over those lives."""
-    frames_by_track: dict[int, list[int]] = {}
-    for r in player_records:
-        frames_by_track.setdefault(r.track_id, []).append(r.frame_idx)
-    span = lost = 0
-    for frames in frames_by_track.values():
-        first, last = min(frames), max(frames)
-        life = last - first + 1 - sum(len(replay.frames) for replay in replays if first < replay.first_frame_idx < last)
-        span += life
-        lost += life - len(set(frames))
-    return lost / span if span else 0.0
-
-
 class VideoQualityAnalyzer:
     """Computes QualityReport from a GameTimeline. No external dependencies."""
 
     def analyze(self, timeline: GameTimeline, config: Phase1Config) -> QualityReport:
-        replayed = timeline.replayed_frames()
-        records = [r for r in timeline.records if r.frame_idx not in replayed]
-        total = timeline.total_frames - len(replayed)
-        player_records = [
-            r for r in records
-            if r.detection_class == DetectionClass.PLAYER and r.is_in_court
-        ]
-        players_per_frame: Counter[int] = Counter(r.frame_idx for r in player_records)
+        live = timeline.records.filter(~pl.col("in_replay"))
+        total = timeline.live_frames
+        players = live.filter(IS_PLAYER, pl.col("is_in_court"))
         # Frames with no player count too: they are the ones the analysis failed on.
-        frames_ok = sum(1 for c in players_per_frame.values() if c >= config.min_players_per_frame)
-        frames_below = max(total - frames_ok, 0)
-        avg_per_frame = len(player_records) / total if total > 0 else 0.0
-
-        ball_frames = {
-            r.frame_idx for r in records
-            if r.detection_class == DetectionClass.BALL and not r.interpolated
-        }
-        ball_ratio = min(len(ball_frames) / total, 1.0) if total > 0 else 0.0
-
-        avg_conf = sum(r.confidence for r in records) / len(records) if records else 0.0
-        lost_ratio = _lost_track_ratio(
-            (r for r in records if r.detection_class == DetectionClass.PLAYER), timeline.replays)
-
-        id_switches = self._count_id_switches(player_records)
-
+        frames_ok = players.group_by("frame_idx").len().filter(pl.col("len") >= config.min_players_per_frame).height
+        ball_frames = live.filter(IS_BALL, ~pl.col("interpolated"))["frame_idx"].n_unique()
         return QualityReport(
             video_path=timeline.video_path,
             total_frames=timeline.total_frames,
             replay_count=len(timeline.replays),
-            replay_frames=len(replayed),
-            replay_seconds=len(replayed) / timeline.fps,
-            avg_detections_per_frame=avg_per_frame,
-            frames_below_min_players=frames_below,
-            track_id_switch_count=id_switches,
-            ball_visibility_ratio=ball_ratio,
-            avg_track_confidence=avg_conf,
-            lost_track_ratio=lost_ratio,
+            replay_frames=timeline.replay_frames,
+            replay_seconds=timeline.replay_frames / timeline.fps,
+            avg_detections_per_frame=players.height / total if total > 0 else 0.0,
+            frames_below_min_players=max(total - frames_ok, 0),
+            track_id_switch_count=_id_switches(players),
+            ball_visibility_ratio=min(ball_frames / total, 1.0) if total > 0 else 0.0,
+            avg_track_confidence=live.select(pl.col("confidence").mean()).item() or 0.0,
+            lost_track_ratio=_lost_track_ratio(live.filter(IS_PLAYER), timeline.replays),
         )
 
-    def _count_id_switches(self, player_records: list) -> int:  # type: ignore[type-arg]
-        """Estimate ID switches by counting track_id changes per frame sequence."""
-        if not player_records:
-            return 0
-        # Group by frame and count unique IDs; large drops suggest ID switches.
-        frame_ids: dict[int, set[int]] = {}
-        for r in player_records:
-            frame_ids.setdefault(r.frame_idx, set()).add(r.track_id)
 
-        sorted_frames = sorted(frame_ids.keys())
-        switches = 0
-        for i in range(1, len(sorted_frames)):
-            prev_ids = frame_ids[sorted_frames[i - 1]]
-            curr_ids = frame_ids[sorted_frames[i]]
-            appeared = curr_ids - prev_ids
-            disappeared = prev_ids - curr_ids
-            switches += min(len(appeared), len(disappeared))
-        return switches
+def _lost_track_ratio(players: pl.DataFrame, replays: Sequence[Replay]) -> float:
+    """Live frames inside the life of each track (first to last detection) with no detection, over those lives."""
+    lives = players.group_by("track_id").agg(first=pl.col("frame_idx").min(), last=pl.col("frame_idx").max()).select("first", "last")
+    span = sum(last - first + 1 - sum(len(replay.frames) for replay in replays if first < replay.first_frame_idx < last)
+               for first, last in lives.iter_rows())
+    return 1 - players.height / span if span else 0.0
+
+
+def _id_switches(players: pl.DataFrame) -> int:
+    """An estimate of how many change their number: those who appear in a frame, up to as many as have disappeared from the
+    last one with somebody in it."""
+    order = pl.col("frame_idx").rank("dense").cast(pl.Int64)
+    goes_on = pl.col("order").diff().over("track_id") == 1
+    by_frame = players.sort("frame_idx").with_columns(order=order).with_columns(goes_on=goes_on).group_by("order").agg(
+        here=pl.len(), still=pl.col("goes_on").sum()).sort("order")
+    switched = pl.min_horizontal("here", pl.col("here").shift()) - pl.col("still")
+    return int(by_frame.select(switched.slice(1).sum()).item())

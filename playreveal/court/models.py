@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -31,11 +30,6 @@ class CourtPoint(BaseModel):
     x_m: float  # 0 → 28 m (length axis)
     y_m: float  # 0 → 15 m (width axis)
 
-    def is_in_court(self, margin_m: float = 0.0) -> bool:
-        """Whether it is on the court (the lines are part of it) or at most *margin_m* outside."""
-        return (-margin_m <= self.x_m <= COURT_LENGTH_M + margin_m
-                and -margin_m <= self.y_m <= COURT_WIDTH_M + margin_m)
-
 
 class ControlPoint(BaseModel):
     """A correspondence between a pixel location and a court position."""
@@ -54,17 +48,13 @@ class HomographyMatrix(BaseModel):
 
     matrix: np.ndarray  # shape (3, 3), dtype float64
 
-    def apply(self, pixel_point: tuple[float, float]) -> CourtPoint:
-        """Transform a single pixel point (sub-pixel precision) to court coordinates."""
-        return self.apply_batch([pixel_point])[0]
+    def apply(self, pixels: np.ndarray) -> np.ndarray:
+        """Where on the court (n x 2, m) are those pixels (n x 2, with their decimals)."""
+        import cv2  # noqa: PLC0415 (lazy)
 
-    def apply_batch(self, points: Sequence[tuple[float, float]]) -> list[CourtPoint]:
-        """Transform multiple pixel points to court coordinates in one float64 call."""
-        if not points:
-            return []
-        src = np.array([[[float(px), float(py)]] for px, py in points], dtype=np.float64)
-        dst = cv_perspective_transform(src, self.matrix)
-        return [CourtPoint(x_m=float(d[0][0]), y_m=float(d[0][1])) for d in dst]
+        if not len(pixels):
+            return np.empty((0, 2))
+        return np.asarray(cv2.perspectiveTransform(np.asarray(pixels, np.float64)[:, None], self.matrix)[:, 0])
 
     def to_dict(self) -> dict[str, list[list[float]]]:
         return {"matrix": self.matrix.tolist()}
@@ -79,10 +69,3 @@ class HomographyMatrix(BaseModel):
     @classmethod
     def load(cls, path: Path) -> HomographyMatrix:
         return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
-
-
-def cv_perspective_transform(src: np.ndarray, matrix: np.ndarray) -> np.ndarray:
-    """Thin wrapper around cv2.perspectiveTransform for testability."""
-    import cv2
-
-    return cv2.perspectiveTransform(src, matrix)

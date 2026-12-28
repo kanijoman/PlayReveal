@@ -148,15 +148,16 @@ def by_unknowns(views: CameraViews, points: np.ndarray, pixels: np.ndarray, slop
     ], axis=-1)
 
 
-def to_floor(view: CameraViews, pixels: np.ndarray) -> np.ndarray:
-    """Where on the floor (p x 2, court metres) the only view of *view* sees each of the p pixels.
+def to_floor(views: CameraViews, pixels: np.ndarray) -> np.ndarray:
+    """Where on the floor (p x 2, court metres) is each of the p pixels: seen by a view each, or all by the only one.
 
     The inverse of `project` for what is on the floor. NaN from the horizon up, where there is none.
     """
-    straight = unbend(pixels - np.array(view.size) / 2, view.lens, view.size[0])
-    rays = np.column_stack([straight / view.focals[0], np.ones(len(pixels))]) @ view.rotations[0]
+    straight = unbend(pixels - np.array(views.size) / 2, views.lens, views.size[0])
+    towards = np.column_stack([straight / views.focals[:, None], np.ones(len(pixels))])
+    rays = (towards[:, None] @ views.rotations)[:, 0]
     drop = np.where(rays[:, 2] < 0, rays[:, 2], np.nan)
-    return np.asarray(view.position[:2] - view.position[2] * rays[:, :2] / drop[:, None])
+    return np.asarray(views.position[:2] - views.position[2] * rays[:, :2] / drop[:, None])
 
 
 def image_to_court(views: CameraViews) -> np.ndarray:

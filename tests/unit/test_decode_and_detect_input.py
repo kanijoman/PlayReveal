@@ -9,9 +9,11 @@ import cv2
 import numpy as np
 import pytest
 
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import FramePreprocessor, ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
+from tests.conftest import fake_box, fake_yolo
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +44,7 @@ class TestSkippedFramesAreNotDecoded:
         assert len(delivered) == 10
         assert cap.grab.call_count == 61  # 60 frames + the failing one that ends the stream
         assert cap.retrieve.call_count == 10
-        assert reader.frames_delivered == 10 and reader.missing_source_frames == 0
+        assert reader.missing(10) == 0
 
     def test_a_frame_that_cannot_be_decoded_ends_the_stream_and_counts_as_missing(self, tmp_path: Path) -> None:
         video = tmp_path / "v.mp4"
@@ -52,7 +54,7 @@ class TestSkippedFramesAreNotDecoded:
         with patch("cv2.VideoCapture", return_value=cap):
             reader = VideoReader(video, target_fps=25.0)
             assert len(list(reader.frames())) == 4
-        assert reader.missing_source_frames == 6
+        assert reader.missing(4) == 6
 
 
 def _frame(width: int, height: int, scale: float = 1.0) -> ProcessedFrame:
@@ -73,29 +75,17 @@ class TestPreprocessorResizesOnDemand:
 
 
 class TestLocalDetectorSeesTheOriginalFrame:
-    @staticmethod
-    def _model(box: list[float]) -> MagicMock:
-        item = MagicMock()
-        item.xyxy = np.array([box], dtype=np.float32)
-        item.conf = np.array([0.9], dtype=np.float32)
-        item.cls = np.array([0.0], dtype=np.float32)
-        result = MagicMock()
-        result.boxes = [item]
-        model = MagicMock()
-        model.predict.return_value = [result]
-        model.names = {0: "person"}
-        return model
-
     def test_predict_gets_the_unsquashed_frame_and_boxes_are_not_rescaled_regression(
         self, weights_file: Path
     ) -> None:
         """Symptom: a 400x800 video was squashed to 1280x720 and the boxes scaled back."""
         frame = _frame(400, 800, scale=3.2)  # the old pipeline resized by these factors
-        model = self._model([10.0, 20.0, 50.0, 90.0])
+        model = fake_yolo(lambda _: [fake_box([10.0, 20.0, 50.0, 90.0])])
         with patch("ultralytics.YOLO", return_value=model):
             batch = PlayerDetector(weights_file, device="cpu", imgsz=640).detect(frame)
         args, kwargs = model.predict.call_args
-        assert args[0] is frame.source_frame.bgr and args[0].shape == (800, 400, 3)
+        (picture,) = args[0]
+        assert picture is frame.source_frame.bgr and picture.shape == (800, 400, 3)
         assert kwargs["imgsz"] == 640
         box = batch.detections[0].bbox
         assert (box.x_min, box.y_min, box.x_max, box.y_max) == (10.0, 20.0, 50.0, 90.0)

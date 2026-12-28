@@ -65,6 +65,8 @@ NO_ANALYSIS: dict[str, Any] = {
     "quality_report_path": None,
     "analysis_progress_pct": 0.0,
     "analysis_current_step": "",
+    "analysis_started_at": None,
+    "analysis_remaining_s": None,
     "analysis_errors": "[]",
 }
 

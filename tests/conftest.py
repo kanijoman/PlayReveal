@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import os
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -19,7 +20,6 @@ from playreveal.detection.models import (
     DetectionClass,
 )
 from playreveal.ingestion.video_reader import VideoFrame
-from playreveal.tracking.models import TrackFrame, TrackSnapshot, TrackState
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -89,45 +89,6 @@ def sample_detections() -> list[Detection]:
 def sample_detection_batch(sample_detections: list[Detection]) -> DetectionBatch:
     return DetectionBatch(
         detections=sample_detections,
-        frame_idx=0,
-        timestamp_ms=0.0,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Tracking fixtures
-# ---------------------------------------------------------------------------
-
-
-def _make_snapshot(
-    track_id: int,
-    x: float = 100.0,
-    y: float = 200.0,
-    detection_class: DetectionClass = DetectionClass.PLAYER,
-    state: TrackState = TrackState.CONFIRMED,
-    frame_idx: int = 0,
-    timestamp_ms: float = 0.0,
-    confidence: float = 0.85,
-) -> TrackSnapshot:
-    return TrackSnapshot(
-        track_id=track_id,
-        bbox=_make_bbox(x=int(x), y=int(y)),
-        detection_class=detection_class,
-        state=state,
-        frame_idx=frame_idx,
-        timestamp_ms=timestamp_ms,
-        confidence=confidence,
-    )
-
-
-@pytest.fixture()
-def sample_track_frame() -> TrackFrame:
-    snapshots = [
-        _make_snapshot(track_id=i, x=100.0 + i * 150.0)
-        for i in range(5)
-    ]
-    return TrackFrame(
-        snapshots=snapshots,
         frame_idx=0,
         timestamp_ms=0.0,
     )
@@ -204,16 +165,30 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
 # ---------------------------------------------------------------------------
 
 
+def fake_box(corners: list[float], cls: int = 0, confidence: float = 0.9) -> MagicMock:
+    """A box of YOLO; by default, of a person."""
+    box = MagicMock()
+    box.xyxy = np.array([corners], dtype=np.float32)
+    box.conf = np.array([confidence], dtype=np.float32)
+    box.cls = np.array([cls], dtype=np.float32)
+    return box
+
+
+def fake_yolo(see: Callable[[int], list[MagicMock] | None] = lambda _number: None) -> MagicMock:
+    """A YOLO that answers like the real one, with a result per picture. *see* gives the boxes of each, by its number in
+    the order they come."""
+    numbers = itertools.count()
+    model = MagicMock(names={0: "person", 32: "sports ball"})
+    model.predict.side_effect = lambda pictures, **_: [MagicMock(boxes=see(next(numbers))) for _ in pictures]
+    return model
+
+
 @pytest.fixture()
 def yolo_mock() -> Generator[MagicMock, None, None]:
-    """Patches ultralytics.YOLO. The mock returns empty inference results."""
-    mock_result = MagicMock()
-    mock_result.boxes = None  # triggers the "if boxes is None: continue" guard
-    mock_model = MagicMock()
-    mock_model.predict.return_value = [mock_result]
-
-    with patch("ultralytics.YOLO", return_value=mock_model):
-        yield mock_model
+    """Patches ultralytics.YOLO. The mock finds nothing."""
+    model = fake_yolo()
+    with patch("ultralytics.YOLO", return_value=model):
+        yield model
 
 
 # ---------------------------------------------------------------------------

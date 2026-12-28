@@ -1,244 +1,84 @@
-"""Unit tests for TrackExporter and GameTimeline serialisation."""
+"""What is written of an analysis, and reading it back (playreveal/export/track_exporter.py)."""
 
 from __future__ import annotations
 
 import csv
 import json
-from datetime import datetime
 from pathlib import Path
 
 import pytest
+from polars.testing import assert_frame_equal
 
-from playreveal.court.models import CourtPoint
-from playreveal.detection.models import BoundingBox, DetectionClass
-from playreveal.export.models import EnrichedTrackRecord, GameTimeline, Replay
-from playreveal.export.track_exporter import TrackExporter
-from playreveal.tracking.models import TrackState
+from playreveal.detection.models import DetectionClass
+from playreveal.export.track_exporter import TrackExporter, read_timeline
+from tests.tables import Row, ball, close, rec, timeline
 
 pytestmark = pytest.mark.unit
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+_UNKNOWN = {"place": None, "velocity_ms": None, "heading_deg": None, "is_stationary": None}
 
 
-def _make_record(
-    track_id: int = 1,
-    frame_idx: int = 0,
-    detection_class: DetectionClass = DetectionClass.PLAYER,
-) -> EnrichedTrackRecord:
-    return EnrichedTrackRecord(
-        track_id=track_id,
-        frame_idx=frame_idx,
-        timestamp_ms=float(frame_idx * 40),
-        bbox=BoundingBox(x_min=100.0, y_min=200.0, x_max=160.0, y_max=320.0),
-        court_pos=CourtPoint(x_m=5.0, y_m=3.0),
-        confidence=0.85,
-        track_state=TrackState.CONFIRMED,
-        detection_class=detection_class,
-        velocity_ms=1.2,
-        acceleration_ms2=0.1,
-        heading_deg=45.0,
-        is_stationary=False,
-    )
+class TestTheTimeline:
+    def test_it_is_read_back_as_it_was(self, tmp_path: Path) -> None:
+        """What is not known too: a place that was null came back as (0, 0), which is a corner of the court (#20), and a
+        speed as 0 (#144)."""
+        known = timeline([rec(7, 3, velocity_ms=1.2), rec(7, 4, **_UNKNOWN), ball(4, (600, 300), ball_in_flight=True)],
+                         [close(2, 7, 3, 1.5)], replays=[range(4, 6)])
+        path = TrackExporter(tmp_path / "nested" / "output").export_timeline(known)
+        found = read_timeline(path)
+        assert path == tmp_path / "nested" / "output" / "timeline.json" and found.model_dump() == known.model_dump()
+        assert_frame_equal(found.records, known.records)
+        assert_frame_equal(found.proximity, known.proximity)
 
+    def test_the_json_says_what_the_tables_do_not(self, tmp_path: Path) -> None:
+        """Those of a match have more than two million rows: they are files of their own (#17)."""
+        written = TrackExporter(tmp_path).export_timeline(timeline([rec(1, 3)], total_frames=100, replays=[range(2, 4)]))
+        assert json.loads(written.read_text(encoding="utf-8")) == {
+            "video_path": "match.mp4", "processed_at": "2026-12-28T00:00:00Z", "fps": 25.0, "total_frames": 100,
+            "replays": [{"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}]}
 
-def _make_timeline(
-    records: list[EnrichedTrackRecord] | None = None,
-) -> GameTimeline:
-    return GameTimeline(
-        video_path="test_video.mp4",
-        processed_at=datetime(2026, 4, 10, 12, 0, 0),
-        fps=25.0,
-        total_frames=100,
-        records=records if records is not None else [_make_record()],
-        proximity_records=[],
-    )
-
-
-# ---------------------------------------------------------------------------
-# TrackExporter tests
-# ---------------------------------------------------------------------------
-
-
-class TestTrackExporterJson:
-    def test_export_json_creates_file(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-        timeline = _make_timeline()
-
-        path = exporter.export_json(timeline)
-
-        assert path.exists()
-        assert path.name == "timeline.json"
-
-    def test_export_json_is_valid_json(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-        path = exporter.export_json(_make_timeline())
-
-        data = json.loads(path.read_text(encoding="utf-8"))
-        assert "records" in data
-        assert data["fps"] == 25.0
-        assert data["total_frames"] == 100
-
-    def test_export_json_contains_record_fields(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-        path = exporter.export_json(_make_timeline([_make_record(track_id=7, frame_idx=3)]))
-
-        data = json.loads(path.read_text(encoding="utf-8"))
-        assert len(data["records"]) == 1
-        rec = data["records"][0]
-        assert rec["track_id"] == 7
-        assert rec["frame_idx"] == 3
-        assert "court_pos" in rec
-
-    def test_export_json_creates_output_dir_if_missing(self, tmp_path: Path) -> None:
-        subdir = tmp_path / "nested" / "output"
-        exporter = TrackExporter(subdir)
-
-        path = exporter.export_json(_make_timeline())
-
-        assert path.exists()
-        assert subdir.is_dir()
-
-
-class TestReplays:
-    """What is seen in a replay stays in the timeline, but whoever reads it knows that it had already happened (#19)."""
-
-    def test_the_json_lists_them_and_the_csv_marks_their_rows(self, tmp_path: Path) -> None:
-        replay = Replay(first_frame_idx=2, last_frame_idx=3, start_ms=80.0, end_ms=120.0)
-        timeline = _make_timeline([_make_record(frame_idx=i) for i in range(5)]).model_copy(update={"replays": [replay]})
-        exporter = TrackExporter(tmp_path)
-        assert json.loads(exporter.export_json(timeline).read_text(encoding="utf-8"))["replays"] == [
-            {"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}]
-        with exporter.export_csv(timeline).open(newline="", encoding="utf-8") as fh:
-            assert [row["in_replay"] for row in csv.DictReader(fh)] == ["False", "False", "True", "True", "False"]
-
-    def test_a_timeline_from_before_they_were_looked_for_has_none(self) -> None:
-        assert GameTimeline(**_make_timeline().model_dump(exclude={"replays"})).replays == []
-
-
-class TestTimelineKeepsNonAsciiPaths:
     def test_a_video_path_outside_cp1252_round_trips_as_utf8_regression(self, tmp_path: Path) -> None:
         """Symptom (Windows): `C:/partidos/Łódź.mp4` raised UnicodeEncodeError after the whole video was
         processed, and an accented path was written in cp1252 and unreadable as UTF-8."""
-        timeline = _make_timeline().model_copy(update={"video_path": "C:/partidos/Łódź-Cáceres.mp4"})
-        path = TrackExporter(tmp_path).export_json(timeline)
-        assert json.loads(path.read_text(encoding="utf-8"))["video_path"] == "C:/partidos/Łódź-Cáceres.mp4"
+        path = TrackExporter(tmp_path).export_timeline(timeline(video_path="C:/partidos/Łódź-Cáceres.mp4"))
+        assert read_timeline(path).video_path == "C:/partidos/Łódź-Cáceres.mp4"
+
+    def test_one_that_could_not_be_written_whole_is_not_there(self, tmp_path: Path) -> None:
+        """Its JSON goes last: whoever finds it finds its tables too."""
+        (tmp_path / "proximity.parquet").mkdir()  # as a full disk: this one cannot be written
+        with pytest.raises(OSError, match="proximity"):
+            TrackExporter(tmp_path).export_timeline(timeline([rec()]))
+        assert not (tmp_path / "timeline.json").exists()
 
 
-class TestTrackExporterCsv:
-    def test_export_csv_creates_file(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-
-        path = exporter.export_csv(_make_timeline())
-
-        assert path.exists()
-        assert path.name == "tracks.csv"
-
-    def test_export_csv_has_expected_header_columns(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-        path = exporter.export_csv(_make_timeline([_make_record()]))
-
-        with path.open(newline="", encoding="utf-8") as fh:
-            reader = csv.DictReader(fh)
-            fieldnames = reader.fieldnames or []
-
-        expected = {
-            "track_id", "frame_idx", "timestamp_ms",
-            "court_x_m", "court_y_m",
-            "velocity_ms", "acceleration_ms2", "heading_deg",
-            "is_stationary", "confidence", "track_state", "detection_class",
-        }
-        assert expected.issubset(set(fieldnames)), (
-            f"Missing CSV columns: {expected - set(fieldnames)}"
-        )
-
-    def test_export_csv_empty_timeline_creates_empty_file(self, tmp_path: Path) -> None:
-        exporter = TrackExporter(tmp_path)
-        timeline = _make_timeline(records=[])
-
-        path = exporter.export_csv(timeline)
-
-        assert path.exists()
-        assert path.read_text(encoding="utf-8") == ""
-
-    def test_export_csv_row_count_matches_records(self, tmp_path: Path) -> None:
-        records = [_make_record(track_id=i, frame_idx=i) for i in range(5)]
-        exporter = TrackExporter(tmp_path)
-        path = exporter.export_csv(_make_timeline(records))
-
-        with path.open(newline="", encoding="utf-8") as fh:
-            rows = list(csv.DictReader(fh))
-
-        assert len(rows) == 5
-
-    def test_export_csv_court_coords_are_correct(self, tmp_path: Path) -> None:
-        record = _make_record()  # court_pos = (5.0, 3.0)
-        exporter = TrackExporter(tmp_path)
-        path = exporter.export_csv(_make_timeline([record]))
-
-        with path.open(newline="", encoding="utf-8") as fh:
-            row = next(csv.DictReader(fh))
-
-        assert float(row["court_x_m"]) == pytest.approx(5.0)
-        assert float(row["court_y_m"]) == pytest.approx(3.0)
-
-
-# ---------------------------------------------------------------------------
-# GameTimeline.to_csv_rows tests
-# ---------------------------------------------------------------------------
-
-
-class TestGameTimelineToCsvRows:
-    def test_to_csv_rows_empty_returns_empty_list(self) -> None:
-        timeline = _make_timeline(records=[])
-        assert timeline.to_csv_rows() == []
-
-    def test_to_csv_rows_field_names(self) -> None:
-        timeline = _make_timeline([_make_record()])
-        rows = timeline.to_csv_rows()
-        assert len(rows) == 1
-        keys = set(rows[0].keys())
-        assert "track_id" in keys
-        assert "court_x_m" in keys
-        assert "velocity_ms" in keys
-        assert "detection_class" in keys
-
-    def test_to_csv_rows_detection_class_is_string(self) -> None:
-        timeline = _make_timeline([_make_record(detection_class=DetectionClass.BALL)])
-        rows = timeline.to_csv_rows()
-        assert rows[0]["detection_class"] == "BALL"
-
-
-class TestUnknownSpeedExport:
-    """#144: an unmeasured speed is `null` in the JSON and an empty cell in the CSV, never 0."""
-
+class TestTheCsv:
     @staticmethod
-    def _unmeasured() -> GameTimeline:
-        record = _make_record().model_copy(
-            update={"velocity_ms": None, "heading_deg": None, "is_stationary": None})
-        return _make_timeline([record])
+    def _written(folder: Path, *seen: Row, **fields: object) -> list[dict[str, str]]:
+        with TrackExporter(folder).export_csv(timeline(seen, **fields)).open(newline="", encoding="utf-8") as fh:
+            return list(csv.DictReader(fh))
 
-    def test_json_has_null_and_round_trips(self, tmp_path: Path) -> None:
-        path = TrackExporter(tmp_path).export_json(self._unmeasured())
-        first = json.loads(path.read_text(encoding="utf-8"))["records"][0]
-        assert (first["velocity_ms"], first["heading_deg"], first["is_stationary"]) == (None, None, None)
-        assert GameTimeline.model_validate_json(path.read_text(encoding="utf-8")).records[0].velocity_ms is None
+    def test_a_row_says_all_but_the_box_with_three_decimals(self, tmp_path: Path) -> None:
+        [row] = self._written(tmp_path, rec(7, 3, (5.12345, 3.0), velocity_ms=1.2, acceleration_ms2=0.1, heading_deg=45.0,
+                                            is_stationary=False))
+        assert row == {
+            "frame_idx": "3", "timestamp_ms": "120.000", "track_id": "7", "track_state": "CONFIRMED", "detection_class": "PLAYER",
+            "confidence": "0.900", "in_replay": "false", "court_x_m": "5.123", "court_y_m": "3.000", "velocity_ms": "1.200",
+            "acceleration_ms2": "0.100", "heading_deg": "45.000", "is_stationary": "false", "is_in_court": "true",
+            "ball_in_flight": "false", "interpolated": "false"}
 
-    def test_csv_has_empty_cells_for_the_unknown_values(self, tmp_path: Path) -> None:
-        path = TrackExporter(tmp_path).export_csv(self._unmeasured())
-        with path.open(encoding="utf-8", newline="") as fh:
-            (row,) = list(csv.DictReader(fh))
-        assert (row["velocity_ms"], row["heading_deg"], row["is_stationary"]) == ("", "", "")
-        assert row["acceleration_ms2"] == "0.1"
+    def test_what_is_not_known_is_an_empty_cell(self, tmp_path: Path) -> None:
+        """#144, #20: neither a speed of 0 nor the corner of the court."""
+        [row] = self._written(tmp_path, rec(1, 0, **_UNKNOWN))
+        assert {name for name, value in row.items() if value == ""} == {
+            "court_x_m", "court_y_m", "velocity_ms", "heading_deg", "is_stationary"}
 
-    def test_a_position_nobody_knows_is_null_and_two_empty_cells(self, tmp_path: Path) -> None:
-        """#20: it was (0, 0), which is a corner of the court."""
-        timeline = _make_timeline([_make_record().model_copy(update={"court_pos": None})])
-        text = TrackExporter(tmp_path).export_json(timeline).read_text(encoding="utf-8")
-        assert json.loads(text)["records"][0]["court_pos"] is None
-        assert GameTimeline.model_validate_json(text).records[0].court_pos is None
-        with TrackExporter(tmp_path).export_csv(timeline).open(encoding="utf-8", newline="") as fh:
-            (row,) = list(csv.DictReader(fh))
-        assert (row["court_x_m"], row["court_y_m"]) == ("", "")
+    def test_the_rows_are_those_of_the_records_and_say_which_are_of_a_replay(self, tmp_path: Path) -> None:
+        """Whoever counts them has to know that it had already happened (#19)."""
+        rows = self._written(tmp_path, *(ball(n, (600, 300)) for n in range(5)), replays=[range(2, 4)])
+        assert [(row["frame_idx"], row["in_replay"]) for row in rows] == [
+            ("0", "false"), ("1", "false"), ("2", "true"), ("3", "true"), ("4", "false")]
+        assert {row["detection_class"] for row in rows} == {DetectionClass.BALL.value}
+
+    def test_with_nobody_seen_it_has_only_the_names_of_the_columns(self, tmp_path: Path) -> None:
+        assert self._written(tmp_path) == []
+        assert (tmp_path / "tracks.csv").read_text(encoding="utf-8").startswith("frame_idx,timestamp_ms,track_id,")

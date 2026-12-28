@@ -48,7 +48,9 @@ describe('the page of a game', () => {
 });
 
 describe('the report', () => {
-  const status = (errors: string[]): AnalysisStatusResponse => ({ status: 'DONE', progress_pct: 100, current_step: 'done', errors });
+  const status = (errors: string[]): AnalysisStatusResponse => ({
+    status: 'DONE', progress_pct: 100, current_step: 'done', elapsed_s: null, remaining_s: null, errors,
+  });
   const report = (answers: Record<string, unknown>, errors: string[] = []) =>
     page(<Report />, { games: game('DONE'), 'quality-report': answers, 'analysis-status': status(errors) });
 

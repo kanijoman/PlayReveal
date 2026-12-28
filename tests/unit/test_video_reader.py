@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import cv2
 import numpy as np
 import pytest
 
@@ -83,8 +84,6 @@ class TestPicturesAt:
     @pytest.fixture
     def video(self, tmp_path: Path) -> Path:
         """Forty frames, each of them as bright as five times its number."""
-        import cv2
-
         path = tmp_path / "v.mp4"
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (64, 48))
         for number in range(40):
@@ -100,6 +99,47 @@ class TestPicturesAt:
 
     def test_frames_that_are_not_there_are_left_out(self, video: Path) -> None:
         assert [number for number, _ in VideoReader(video).pictures_at([400, 5])] == [5]
+
+
+class TestGoingOn:
+    """An analysis that was interrupted goes on where it was (#17): with the same frames as if it had not stopped."""
+
+    @pytest.fixture(scope="class")
+    def video(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """Sixteen seconds in which no two frames are alike."""
+        path = tmp_path_factory.mktemp("video") / "v.mp4"
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (64, 48))
+        rng = np.random.default_rng(0)
+        for _ in range(400):
+            writer.write(rng.integers(0, 255, (48, 64, 3), np.uint8))
+        writer.release()
+        return path
+
+    @pytest.mark.parametrize("target_fps", [25.0, 12.5])
+    @pytest.mark.parametrize("read", [1, 30, 171, 200])
+    def test_after_the_frames_already_read_come_the_same_ones(self, video: Path, target_fps: float, read: int) -> None:
+        whole = list(VideoReader(video, target_fps).frames())
+        rest = list(VideoReader(video, target_fps).frames(after=[frame.timestamp_ms for frame in whole[:read]]))
+        assert rest == whole[read:]
+        assert all(np.array_equal(one.bgr, other.bgr) for one, other in zip(rest, whole[read:], strict=True))
+
+    def test_what_has_gone_by_is_not_read_again(self, video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An hour and a half of a match takes minutes."""
+        whole, opened, caps = [frame.timestamp_ms for frame in VideoReader(video).frames()], cv2.VideoCapture, []
+
+        def opening(path: str) -> MagicMock:
+            caps.append(MagicMock(wraps=opened(path)))
+            return caps[-1]
+
+        monkeypatch.setattr(cv2, "VideoCapture", opening)
+        assert len(list(VideoReader(video).frames(after=whole[:390]))) == 10
+        assert sum(cap.grab.call_count for cap in caps) < 130
+
+    def test_in_a_file_where_the_jump_does_not_find_them_they_are_counted_from_the_start(self, video: Path) -> None:
+        """Without an index, or whose instants repeat: to go on somewhere else would shift all that comes next."""
+        whole = list(VideoReader(video).frames())
+        elsewhere = [frame.timestamp_ms + 1.0 for frame in whole[:300]]
+        assert list(VideoReader(video).frames(after=elsewhere)) == whole[300:]
 
 
 class TestVideoReaderEffectiveFpsRegression:

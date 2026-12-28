@@ -6,13 +6,13 @@ import os
 from pathlib import Path
 
 from playreveal.config import Phase1Config
-from playreveal.detection.detector import PlayerDetector, RoboflowPlayerDetector
+from playreveal.detection.detector import Detector
 from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector, fetch_command, rfdetr_weights
+from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
+from playreveal.detection.yolo_detector import PlayerDetector
 
-AnyDetector = PlayerDetector | RoboflowPlayerDetector | RfDetrPlayerDetector
 
-
-def build_detector(cfg: Phase1Config, *, with_ball: bool = True) -> AnyDetector:
+def build_detector(cfg: Phase1Config, *, with_ball: bool = True) -> Detector:
     """Hosted Roboflow when ``roboflow_model_id`` is set, else the local ``detector_backend``.
 
     Nothing is loaded here: the caller runs ``load()`` to fail fast on unusable weights. Without
