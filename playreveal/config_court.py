@@ -129,12 +129,12 @@ class CameraConfig(BaseModel):
     min_line_points: int = Field(60, gt=0)
     line_hit_px: float = Field(1.33, gt=0.0)
     # Search of the court: random cameras tried, where they may stand (m: along the court, before the near
-    # sideline, height) and their focal (picture widths); the views whose lines score them, never of the share
+    # sideline, height: from a tripod on the floor up, #213) and their focal (picture widths); the views whose lines score them, never of the share
     # that sees the fewest (no class counts for more than `rich_class_pixels`); the line pixels taken of each
     # class in each (none below `min_class_pixels`, less weight below `full_class_pixels`, all three of the
     # line model), and the distance (m) beyond which a pixel is just wrong.
     search_cameras: int = Field(30_000, gt=0)
-    camera_ranges_m: tuple[tuple[float, float], ...] = ((3.0, 25.0), (-28.0, -1.5), (2.5, 14.0))
+    camera_ranges_m: tuple[tuple[float, float], ...] = ((3.0, 25.0), (-28.0, -1.5), (1.5, 14.0))
     camera_focals: tuple[float, float] = (0.55, 3.2)
     search_views: int = Field(6, gt=0)
     poorer_share: float = Field(0.4, ge=0.0, lt=1.0)
@@ -157,6 +157,17 @@ class CameraConfig(BaseModel):
     # times less room (0.03) and few lines seen, the court of one was 0.38 m off, and with this 0.08 (#188).
     adjust_stages_px: tuple[tuple[float, float], ...] = ((60.0, 24.0), (15.0, 12.0), (4.0, 6.0), (2.0, 4.0))
     usual_lens: float = Field(0.12, gt=0.0)
+    # The last of those stages, with the views that came loose from the rest already back where their links say (#214).
+    put_back_stages: int = Field(2, gt=0)
+    # The size of the court (#191), measured once the camera is adjusted to an official one: how much it is held back to
+    # 28 x 15 m (m), how far from that a side must be to believe it, the share of the lines that must then be in their
+    # place, and what courts may measure (length and width). The clips of the bench with an official court gave it within
+    # 0.29 m, and so did their halves and thirds; that of the other hall, 0.61 to 0.71 m shorter. Held back three times
+    # less, courts put in a wrong place found another size that suited them better; none had more than 0.41 of the lines.
+    usual_court_m: float = Field(1.0, gt=0.0)
+    official_within_m: float = Field(0.4, ge=0.0)
+    other_size_min_score: float = Field(0.5, gt=0.0, le=1.0)
+    court_sizes_m: tuple[tuple[float, float], tuple[float, float]] = ((22.0, 30.0), (12.0, 17.0))
     # The court is found when at least this share of the lines in view is where the camera says. In 207 calibrations
     # of the twelve halls of the bench with an official court (whole matches and parts, the lines of three models),
     # those of 0.39 and up were right, those of 0.17 and down were not, and there was none from 0.22 to 0.38 (#176).

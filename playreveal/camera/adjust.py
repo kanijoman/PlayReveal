@@ -14,8 +14,9 @@ from typing import Protocol
 
 import numpy as np
 
-from playreveal.camera.model import SHARED_UNKNOWNS, VIEW_UNKNOWNS, CameraViews
+from playreveal.camera.model import CAMERA_UNKNOWNS, SHARED_UNKNOWNS, VIEW_UNKNOWNS, CameraViews
 from playreveal.config import CameraConfig
+from playreveal.court.models import OFFICIAL_COURT
 
 _FIRST_DAMPING = 1e-3
 _DAMPING_UP, _DAMPING_DOWN = 6.0, 4.0
@@ -38,10 +39,15 @@ class Evidence(Protocol):
     def equations(self, views: CameraViews) -> Equations: ...
 
 
+def court_unknowns(count: int) -> np.ndarray:
+    """Numbers of the length and the width of the court, of *count* views."""
+    return count * VIEW_UNKNOWNS + np.arange(CAMERA_UNKNOWNS, SHARED_UNKNOWNS)
+
+
 def unknowns_of(rows: np.ndarray, count: int) -> np.ndarray:
-    """Numbers (m x 8) of the unknowns of the view of each of the m *rows* and of the shared ones, of *count* views."""
+    """Numbers (m x 8) of the unknowns of the view of each of the m *rows* and of the camera, of *count* views."""
     own = np.asarray(rows)[:, None] * VIEW_UNKNOWNS + np.arange(VIEW_UNKNOWNS)
-    shared = np.tile(count * VIEW_UNKNOWNS + np.arange(SHARED_UNKNOWNS), (len(own), 1))
+    shared = np.tile(count * VIEW_UNKNOWNS + np.arange(CAMERA_UNKNOWNS), (len(own), 1))
     return np.concatenate([own, shared], axis=1)
 
 
@@ -52,13 +58,13 @@ def least_squares(unknowns: np.ndarray, jacobian: np.ndarray, residual: np.ndarr
 
 
 def free_unknowns(
-    count: int, *, fixed_rotation: int | None = None, position: bool = False, lens: bool = False
+    count: int, *, fixed_rotation: int | None = None, position: bool = False, lens: bool = False, court: bool = False
 ) -> np.ndarray:
     """Which unknowns of *count* views may move: focals and rotations (but that of one view), the rest if asked."""
     free = np.ones(VIEW_UNKNOWNS * count + SHARED_UNKNOWNS, bool)
     if fixed_rotation is not None:
         free[VIEW_UNKNOWNS * fixed_rotation :][: VIEW_UNKNOWNS - 1] = False
-    free[-SHARED_UNKNOWNS:-1], free[-1] = position, lens
+    free[VIEW_UNKNOWNS * count :] = [position] * 3 + [lens] + [court] * 2
     return free
 
 
@@ -72,8 +78,24 @@ class UsualLens:
         return (views.lens / self.spread) ** 2
 
     def equations(self, views: CameraViews) -> Equations:
-        last = VIEW_UNKNOWNS * len(views) + SHARED_UNKNOWNS - 1
+        last = VIEW_UNKNOWNS * len(views) + CAMERA_UNKNOWNS - 1
         return Equations(np.array([[last]]), np.full((1, 1, 1), self.spread**-2), np.array([[views.lens / self.spread**2]]))
+
+
+@dataclass(frozen=True)
+class UsualCourt:
+    """A court is the official one unless the lines say otherwise: nothing else says how long it is with one end in view."""
+
+    spread_m: float
+
+    def cost(self, views: CameraViews) -> float:
+        return float((self._off(views) ** 2).sum())
+
+    def equations(self, views: CameraViews) -> Equations:
+        return Equations(court_unknowns(len(views))[None], np.eye(2)[None] / self.spread_m**2, (self._off(views) / self.spread_m)[None])
+
+    def _off(self, views: CameraViews) -> np.ndarray:
+        return np.subtract(views.court, OFFICIAL_COURT) / self.spread_m
 
 
 def adjust(views: CameraViews, evidence: Sequence[Evidence], free: np.ndarray, cfg: CameraConfig) -> CameraViews:

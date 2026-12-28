@@ -140,6 +140,7 @@ export const es = {
   calibrationUnverified: 'La calibración de la pista no se pudo verificar: las posiciones, distancias y velocidades de este análisis pueden ser inexactas.',
   courtNotFound: 'No se conoce la pista de este vídeo: el análisis dice a quién se ve y cuándo, pero no da posiciones, distancias ni velocidades.',
   courtFoundInVideo: 'Frames con la pista, encontrada en el vídeo',
+  courtSize: 'Medidas de la pista',
   courtMarkedByHandLimit: 'Pista marcada a mano: solo vale mientras la cámara no se mueva',
   replays: 'Repeticiones',
   replaysLeftOut: 'que no cuentan como juego',

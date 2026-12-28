@@ -31,7 +31,7 @@ def enrich_video(
         ball_in_flight=pl.lit(False),
         interpolated=pl.lit(False),
         holder=pl.lit(None),
-    ).with_columns(is_in_court=in_court().fill_null(True))
+    ).with_columns(is_in_court=in_court(court=court.size).fill_null(True))
     return as_table(with_motion(draft, fps, cfg), DRAFT)
 
 

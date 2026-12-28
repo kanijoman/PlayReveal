@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ import pytest
 from playreveal.camera.calibration import CourtNotFoundError, MatchCamera
 from playreveal.config import CameraConfig, CourtTrackingConfig, Phase1Config
 from playreveal.court.matching import extract_features
+from playreveal.court.models import CourtSize
 from playreveal.pipeline import match_camera as module
 from playreveal.pipeline.match_camera import match_camera
 from tests.unit.camera_scene import panning_camera, pictures_of
@@ -23,7 +25,7 @@ _VIDEO, _LOOKS = SimpleNamespace(), panning_camera(250)
 def _camera(hidden: np.ndarray | None) -> MatchCamera:
     """One of ten keyframes, of which the calibration took all but the third."""
     members = [0, 1, 3, 4, 5, 6, 7, 8, 9]
-    keyframes = _LOOKS.take(np.arange(0, 250, 25)[members])
+    keyframes = replace(_LOOKS.take(np.arange(0, 250, 25)[members]), court=CourtSize(27.2, 14.6))
     features = [extract_features(grey, CourtTrackingConfig(), hidden) for grey in pictures_of(keyframes, 1)]
     return MatchCamera(members, features, keyframes, 0.93, hidden, CameraConfig(), CourtTrackingConfig())
 
@@ -53,6 +55,7 @@ def test_the_one_that_was_found_places_the_frames_in_the_same_way(tmp_path: Path
     (grey,) = pictures_of(_LOOKS.take([37]), 1)
     one, other = (camera.locate(camera.see(grey)) for camera in (first, again))
     assert one is not None and other is not None and other.size == one.size == (640, 360) and other.lens == one.lens
+    assert other.court == one.court == (27.2, 14.6)
     assert all(np.array_equal(getattr(one, name), getattr(other, name)) for name in ("rotations", "focals", "position"))
     assert np.array_equal(first.see(grey).points, again.see(grey).points)
     assert np.allclose(one.focals, _LOOKS.focals[37], rtol=0.01)

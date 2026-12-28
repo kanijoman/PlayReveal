@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
-from playreveal.camera.keyframe_map import KeyframeMap, map_keyframes
+from playreveal.camera.keyframe_map import KeyframeMap, map_keyframes, put_back
 from playreveal.camera.links import link_errors, pack_links
 from playreveal.camera.model import CameraViews
 from playreveal.config import CameraConfig, CourtTrackingConfig
@@ -74,3 +77,28 @@ class TestMapKeyframes:
     @pytest.mark.parametrize("count", [0, 1, 5])
     def test_frames_with_nothing_in_common_are_no_map(self, count: int) -> None:
         assert len(map_keyframes({}, count, SIZE, _CFG).members) == min(count, 1)
+
+
+class TestPutBack:
+    def test_what_came_loose_returns_and_the_rest_does_not_move(self) -> None:
+        truth, loose = panning_camera(16, lens=0.1), [4, 5, 6]
+        motions, rotations = _motions(truth), truth.rotations.copy()
+        rotations[loose] = Rotation.from_euler("y", 12, degrees=True).as_matrix() @ rotations[loose]
+        back = put_back(replace(truth, rotations=rotations), motions, _CFG)
+        rest = [i for i in range(16) if i not in loose]
+        assert back is not None and np.array_equal(back.rotations[rest], truth.rotations[rest])
+        assert np.abs(back.rotations - truth.rotations).max() < 0.005
+        assert back.focals == pytest.approx(truth.focals, rel=0.01)
+
+    def test_nothing_to_put_back(self) -> None:
+        truth = panning_camera(16)
+        assert put_back(truth, _motions(truth), _CFG) is None
+
+
+def test_the_links_that_contradict_the_map_are_not_among_the_agreeing_ones() -> None:
+    motions = _motions(panning_camera(16))
+    pair, wrong = next((p, m) for p, m in motions.items() if p[0] > 0)
+    found = map_keyframes(motions | {pair: replace(wrong, second=wrong.second + 80)}, 16, SIZE, _CFG)
+    row = found.rows()
+    agreeing = found.agreeing(motions | {pair: replace(wrong, second=wrong.second + 80)}, _CFG)
+    assert (row[pair[0]], row[pair[1]]) not in agreeing and len(agreeing) == len(motions) - 1

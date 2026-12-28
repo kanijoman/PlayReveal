@@ -80,8 +80,9 @@ def _auto_calibration(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Conf
     except CourtNotFoundError as err:
         print(f"{clip.id}: sin pista: {err}")
         return ClipCalibration({}, (), (), tuple(sorted(annotated)))
-    x, y, z = camera.views.position
-    print(f"{clip.id}: cámara en ({x:.1f}, {y:.1f}, {z:.1f}) m, {camera.score:.0%} de las líneas en su sitio")
+    (x, y, z), (length, width) = camera.views.position, camera.views.court
+    print(f"{clip.id}: cámara en ({x:.1f}, {y:.1f}, {z:.1f}) m, {camera.score:.0%} de las líneas en su sitio, "
+          f"pista de {length:.1f} × {width:.1f} m")
     return predict_clip_auto(camera, grays, annotated, fps=clip.fps, frame_size=(clip.width, clip.height))
 
 
@@ -107,7 +108,7 @@ def _run_clip(clip: BenchClip, args: argparse.Namespace, cfg: Phase1Config) -> s
     wall_s = time.perf_counter() - start
     run = RunStats(wall_s=wall_s, processed_fps=len(grays) / wall_s)  # those read, not those of the manifest
     homographies = {f: m.tolist() for f, m in result.homographies.items()}
-    save_prediction(ClipPrediction(clip_id=clip.id, homographies=homographies, run=run), args.out / clip.id)
+    save_prediction(ClipPrediction(clip_id=clip.id, homographies=homographies, court=result.court, run=run), args.out / clip.id)
     _print_clip(clip, result, frame_errors(annotation.keypoints, result))
     print(f"  {run.processed_fps:.1f} fps (lectura{' y modelos' if args.auto else ''} incluida)")
     return None

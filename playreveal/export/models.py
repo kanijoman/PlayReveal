@@ -65,6 +65,10 @@ class GameTimeline(BaseModel):
     processed_at: datetime
     fps: float
     total_frames: int
+    # What the court measures (#191): the positions are metres on it, from its corner. None: there are no positions, or
+    # the file is from before it was measured.
+    court_length_m: float | None = None
+    court_width_m: float | None = None
     # In order. What is seen in them stays among the records, `in_replay`, with no position nor speed: it is not live play,
     # and whoever counts anything must leave it out.
     replays: list[Replay]

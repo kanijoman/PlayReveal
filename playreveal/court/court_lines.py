@@ -15,14 +15,14 @@ import numpy as np
 
 from playreveal.court.models import (
     CENTRE_CIRCLE_RADIUS_M,
-    COURT_LENGTH_M,
-    COURT_WIDTH_M,
     FREE_THROW_LINE_M,
     HOOP_CENTRE_M,
     KEY_WIDTH_M,
     LINE_WIDTH_M,
+    OFFICIAL_COURT,
     THREE_POINT_CORNER_M,
     THREE_POINT_RADIUS_M,
+    CourtSize,
 )
 
 LINE_CLASSES: tuple[str, ...] = (
@@ -31,7 +31,7 @@ LINE_CLASSES: tuple[str, ...] = (
 # Projects N×2 court metres to (N×2 pixels, N in-front-of-the-camera flags).
 Projector = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
 
-_L, _W, _HALF = COURT_LENGTH_M, COURT_WIDTH_M, LINE_WIDTH_M / 2
+_HALF = LINE_WIDTH_M / 2
 
 
 def segment(a: tuple[float, float], b: tuple[float, float], step: float) -> np.ndarray:
@@ -48,12 +48,12 @@ def arc(centre: tuple[float, float], radius: float, a0: float, a1: float, step: 
     return np.column_stack([centre[0] + radius * np.cos(t), centre[1] + radius * np.sin(t)])
 
 
-def _one_end(step: float) -> list[tuple[int, np.ndarray]]:
+def _one_end(step: float, court: CourtSize) -> list[tuple[int, np.ndarray]]:
     """Key, free-throw circle (solid half) and three-point line of the left end (x = 0)."""
-    mid = _W / 2
+    width, mid = court.width_m, court.width_m / 2
     low, high = mid - KEY_WIDTH_M / 2 + _HALF, mid + KEY_WIDTH_M / 2 - _HALF
     free_throw, corner, radius = FREE_THROW_LINE_M - _HALF, THREE_POINT_CORNER_M + _HALF, THREE_POINT_RADIUS_M - _HALF
-    arc_angle = float(np.arcsin((mid - corner) / radius))
+    arc_angle = float(np.arcsin(min(1.0, (mid - corner) / radius)))
     corner_end = HOOP_CENTRE_M + radius * np.cos(arc_angle)
     return [
         (5, segment((-_HALF, low), (free_throw, low), step)),
@@ -61,24 +61,25 @@ def _one_end(step: float) -> list[tuple[int, np.ndarray]]:
         (5, segment((free_throw, low), (free_throw, high), step)),
         (6, arc((free_throw, mid), CENTRE_CIRCLE_RADIUS_M - _HALF, -np.pi / 2, np.pi / 2, step)),
         (7, segment((-_HALF, corner), (corner_end, corner), step)),
-        (7, segment((-_HALF, _W - corner), (corner_end, _W - corner), step)),
+        (7, segment((-_HALF, width - corner), (corner_end, width - corner), step)),
         (7, arc((HOOP_CENTRE_M, mid), radius, -arc_angle, arc_angle, step)),
     ]
 
 
-def line_polylines(step: float) -> list[tuple[int, np.ndarray]]:
-    """Every marking as (class id, N×2 points in metres sampled every `step` metres)."""
-    left, right, near, far = -_HALF, _L + _HALF, -_HALF, _W + _HALF
+def line_polylines(step: float, court: CourtSize = OFFICIAL_COURT) -> list[tuple[int, np.ndarray]]:
+    """Every marking of a *court* as (class id, N×2 points in metres sampled every `step` metres)."""
+    length, width = court
+    left, right, near, far = -_HALF, length + _HALF, -_HALF, width + _HALF
     lines = [
         (1, segment((left, near), (right, near), step)),
         (1, segment((left, far), (right, far), step)),
         (2, segment((left, near), (left, far), step)),
         (2, segment((right, near), (right, far), step)),
-        (3, segment((_L / 2, near), (_L / 2, far), step)),
-        (4, arc((_L / 2, _W / 2), CENTRE_CIRCLE_RADIUS_M - _HALF, 0.0, 2 * np.pi, step)),
+        (3, segment((length / 2, near), (length / 2, far), step)),
+        (4, arc((length / 2, width / 2), CENTRE_CIRCLE_RADIUS_M - _HALF, 0.0, 2 * np.pi, step)),
     ]
-    for cls, points in _one_end(step):
-        lines += [(cls, points), (cls, np.c_[_L - points[:, 0], points[:, 1]])]
+    for cls, points in _one_end(step, court):
+        lines += [(cls, points), (cls, np.c_[length - points[:, 0], points[:, 1]])]
     return lines
 
 

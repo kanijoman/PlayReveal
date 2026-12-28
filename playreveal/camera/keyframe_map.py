@@ -9,13 +9,13 @@ the links that agree, and the keyframes that none of those reaches are left out.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from playreveal.camera.adjust import adjust, free_unknowns
 from playreveal.camera.links import LinkEvidence, Links, link_errors, pack_links
-from playreveal.camera.model import CameraViews, from_centre
+from playreveal.camera.model import VIEW_UNKNOWNS, CameraViews, from_centre
 from playreveal.config import CameraConfig
 from playreveal.court.matching import FrameMotion
 
@@ -37,6 +37,11 @@ class KeyframeMap:
         """The links between its members, by the numbers of their views."""
         row = self.rows()
         return {(row[a], row[b]): m for (a, b), m in motions.items() if a in row and b in row}
+
+    def agreeing(self, motions: Motions, cfg: CameraConfig) -> Motions:
+        """Its own links (`own`) that say the same as the map."""
+        own = self.own(motions)
+        return _agreeing(own, pack_links(own, self.views.size, cfg), self.views, cfg)
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,23 @@ def map_keyframes(motions: Motions, count: int, size: tuple[int, int], cfg: Came
     kept = views.take(group)
     seen_from_root = CameraViews(kept.rotations @ kept.rotations[0].T, kept.focals, kept.position, kept.lens, size)
     return KeyframeMap([members[i] for i in group], seen_from_root)
+
+
+def put_back(views: CameraViews, motions: Motions, cfg: CameraConfig) -> CameraViews | None:
+    """The *views* with those that came loose from the rest where their links put them; None if none did.
+
+    Loose is not to be joined to the largest group by any of *motions*, which are right. The rest does not move.
+    """
+    links = pack_links(motions, views.size, cfg)
+    held = _agreeing_paths(motions, links, views, cfg).order
+    if len(held) == len(views):
+        return None
+    free = free_unknowns(len(views))
+    free[: VIEW_UNKNOWNS * len(views)].reshape(-1, VIEW_UNKNOWNS)[held] = False
+    views = _along(motions, _best_paths(motions, len(views), cfg, root=held[0]), views, held)
+    for scale in cfg.map_scales_px:
+        views = adjust(views, [LinkEvidence(links, scale)], free, cfg)
+    return views
 
 
 def turned_through(matrix: np.ndarray, rotation: np.ndarray, focal: float) -> tuple[np.ndarray, float]:
@@ -98,21 +120,24 @@ def _best_paths(motions: Motions, count: int, cfg: CameraConfig, root: int | Non
 
 def _agreeing_paths(motions: Motions, links: Links, views: CameraViews, cfg: CameraConfig, root: int | None = None) -> _Tree:
     """Paths through the links that agree with the views only."""
+    return _best_paths(_agreeing(motions, links, views, cfg), len(views), cfg, root)
+
+
+def _agreeing(motions: Motions, links: Links, views: CameraViews, cfg: CameraConfig) -> Motions:
     agree = link_errors(links, views) < cfg.agree_px
-    good = {pair: motion for (pair, motion), ok in zip(motions.items(), agree, strict=True) if ok}
-    return _best_paths(good, len(views), cfg, root)
+    return {pair: motion for (pair, motion), ok in zip(motions.items(), agree, strict=True) if ok}
 
 
-def _along(motions: Motions, tree: _Tree, views: CameraViews) -> CameraViews:
-    """The *views* with every keyframe of *tree* put where its links lead from the root."""
+def _along(motions: Motions, tree: _Tree, views: CameraViews, held: Sequence[int] = ()) -> CameraViews:
+    """The *views* with every keyframe of *tree* put where its links lead from the root, but those *held*."""
     rotations, focals = views.rotations.copy(), views.focals.copy()
     to_centre = from_centre(views.size)
-    for i in tree.order[1:]:
+    for i in (i for i in tree.order[1:] if i not in held):
         before = int(tree.previous[i])
         matrix = motions[(before, i)].matrix if (before, i) in motions else np.linalg.inv(motions[(i, before)].matrix)
         centred = to_centre @ matrix @ np.linalg.inv(to_centre)
         rotations[i], focals[i] = turned_through(centred, rotations[before], focals[before])
-    return CameraViews(rotations, focals, views.position, views.lens, views.size)
+    return replace(views, rotations=rotations, focals=focals)
 
 
 def _first_guess(motions: Motions, tree: _Tree, links: Links, size: tuple[int, int], cfg: CameraConfig) -> CameraViews:

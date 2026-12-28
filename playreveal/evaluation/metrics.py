@@ -15,7 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from playreveal.court.landmarks import LANDMARKS_BY_ID
+from playreveal.court.landmarks import landmarks_of
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.evaluation.annotations import (
     AnnotatedBox,
     AnnotatedEvent,
@@ -173,9 +174,11 @@ def ball_scores(
 def reprojection_scores(
     keypoints: Mapping[int, Mapping[str, tuple[float, float]]],
     homographies: Mapping[int, np.ndarray],
+    court: CourtSize = OFFICIAL_COURT,
 ) -> ReprojectionScores | None:
     """Distance in metres between each annotated landmark projected with the
-    predicted image→court homography and its true court position."""
+    predicted image→court homography and its true position in a *court* of that size."""
+    places = {mark.id: (mark.x_m, mark.y_m) for mark in landmarks_of(court)}
     if not keypoints:
         return None
     errors: list[float] = []
@@ -187,10 +190,9 @@ def reprojection_scores(
         evaluated += 1
         pixels = np.array([[u, v, 1.0] for u, v in points.values()]).T
         projected = np.asarray(matrix, dtype=float) @ pixels
-        court = (projected[:2] / projected[2]).T
-        for (x_m, y_m), lid in zip(court, points, strict=True):
-            truth = LANDMARKS_BY_ID[lid]
-            errors.append(math.dist((x_m, y_m), (truth.x_m, truth.y_m)))
+        found = (projected[:2] / projected[2]).T
+        for (x_m, y_m), lid in zip(found, points, strict=True):
+            errors.append(math.dist((x_m, y_m), places[lid]))
     return ReprojectionScores(
         mean_m=float(np.mean(errors)) if errors else None,
         p90_m=float(np.percentile(errors, 90)) if errors else None,

@@ -34,8 +34,8 @@ def _motions(views: CameraViews, seed: int = 1) -> dict[tuple[int, int], FrameMo
 
 def _nudged(views: CameraViews, seed: int = 0) -> CameraViews:
     """Every view but the first turned about two degrees and zoomed a few per cent off its place."""
-    step = np.random.default_rng(seed).normal(0, 0.03, 4 * len(views) + 4)
-    step[:4], step[-4:] = 0.0, 0.0
+    step = np.random.default_rng(seed).normal(0, 0.03, 4 * len(views) + 6)
+    step[:4], step[-6:] = 0.0, 0.0
     return views.moved(step)
 
 
@@ -80,9 +80,9 @@ class TestLinkEvidence:
         evidence = LinkEvidence(pack_links(_motions(truth), SIZE, _CFG), 4.0)
         views, step = _nudged(truth), 1e-5
         equations = evidence.equations(views)
-        slope = np.bincount(equations.unknowns.ravel(), equations.slope.ravel(), 4 * len(views) + 4)
+        slope = np.bincount(equations.unknowns.ravel(), equations.slope.ravel(), 4 * len(views) + 6)
         measured = [(evidence.cost(views.moved(e)) - evidence.cost(views.moved(-e))) / (2 * step)
-                    for e in np.eye(4 * len(views) + 4) * step]
+                    for e in np.eye(4 * len(views) + 6) * step]
         assert 2 * slope == pytest.approx(np.array(measured), rel=1e-3, abs=1e-4)
 
 

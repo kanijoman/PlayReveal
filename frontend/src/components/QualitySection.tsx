@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useT } from '../i18n';
-import { calibrationUnverified, courtOfReport } from '../lib/calibrationVerdict';
+import { calibrationUnverified, courtOfReport, courtSizeOfReport } from '../lib/calibrationVerdict';
 import { formatSeconds } from '../lib/uploadProgress';
 
 function MetricCard({ label, value }: { label: string; value: string }) {
@@ -53,6 +53,7 @@ interface Props {
 export default function QualitySection({ gameId, report, warnings }: Props) {
   const t = useT();
   const court = courtOfReport(report);
+  const courtSize = courtSizeOfReport(report);
   return (
     <section>
       <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.qualityMetrics}</h2>
@@ -68,6 +69,7 @@ export default function QualitySection({ gameId, report, warnings }: Props) {
         {`${t.lostTrackRatio}: ${shown(report.lost_track_ratio, percent(1))}  |  `}
         {`${t.idSwitches}: ${shown(report.track_id_switch_count)}`}
         {court.source === 'automatic' && `  |  ${t.courtFoundInVideo}: ${shown(court.framesRatio, percent(1))}`}
+        {courtSize && `  |  ${t.courtSize}: ${courtSize}`}
         {court.source === 'manual' && `  |  ${t.courtMarkedByHandLimit}`}
       </p>
       <Replays report={report} />

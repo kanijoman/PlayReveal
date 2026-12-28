@@ -10,7 +10,7 @@ from collections.abc import Iterable
 
 import polars as pl
 
-from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M
+from playreveal.court.models import OFFICIAL_COURT, CourtSize
 from playreveal.detection.models import DetectionBatch, DetectionClass
 from playreveal.tracking.models import TrackState
 
@@ -65,11 +65,11 @@ def as_table(table: pl.DataFrame, schema: pl.Schema) -> pl.DataFrame:
     return table.select(pl.col(name).cast(kind) for name, kind in schema.items())
 
 
-def in_court(margin_m: float = 0.0) -> pl.Expr:
-    """Whether the place of a record is on the court (the lines are part of it) or no more than *margin_m* outside it; null
+def in_court(margin_m: float = 0.0, court: CourtSize = OFFICIAL_COURT) -> pl.Expr:
+    """Whether the place of a record is on a *court* of that size (the lines are part of it) or no more than *margin_m* outside it; null
     if it is not known."""
-    return (pl.col("court_x_m").is_between(-margin_m, COURT_LENGTH_M + margin_m)
-            & pl.col("court_y_m").is_between(-margin_m, COURT_WIDTH_M + margin_m))
+    return (pl.col("court_x_m").is_between(-margin_m, court.length_m + margin_m)
+            & pl.col("court_y_m").is_between(-margin_m, court.width_m + margin_m))
 
 
 def detections_of(batches: Iterable[DetectionBatch]) -> pl.DataFrame:

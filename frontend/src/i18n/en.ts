@@ -135,6 +135,7 @@ export const en: Translations = {
   calibrationUnverified: 'The court calibration could not be verified: positions, distances and speeds in this analysis may be inaccurate.',
   courtNotFound: 'The court of this video is not known: the analysis says who is seen and when, but gives no positions, distances or speeds.',
   courtFoundInVideo: 'Frames with the court, found in the video',
+  courtSize: 'Court size',
   courtMarkedByHandLimit: 'Court marked by hand: only valid while the camera does not move',
   replays: 'Replays',
   replaysLeftOut: 'not counted as play',

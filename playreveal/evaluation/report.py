@@ -56,7 +56,7 @@ def evaluate_clip(
         ball=ball_scores(
             annotation.boxes, prediction.boxes, match_factor=cfg.ball_match_factor, frames=frames
         ),
-        reprojection=reprojection_scores(keypoints, homographies),
+        reprojection=reprojection_scores(keypoints, homographies, prediction.court),
         events=event_scores(
             annotation.events, prediction.events,
             tolerance_frames=round(cfg.event_tolerance_s * clip.fps), frames=frames,

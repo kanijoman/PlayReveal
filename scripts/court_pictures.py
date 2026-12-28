@@ -40,6 +40,7 @@ from playreveal.config import Phase1Config, get_config  # noqa: E402
 from playreveal.court.court_models import PAD_GREY, CourtLineModel  # noqa: E402
 from playreveal.court.landmarks import LANDMARKS_BY_ID  # noqa: E402
 from playreveal.court.matching import grey_picture  # noqa: E402
+from playreveal.court.models import OFFICIAL_COURT  # noqa: E402
 from playreveal.evaluation.annotations import load_annotation  # noqa: E402
 from playreveal.evaluation.bench import ANNOTATIONS_SUBDIR, CLIPS_SUBDIR, BenchClip, load_manifest  # noqa: E402
 from playreveal.evaluation.court_annotation import court_frame_path, extract_court_frames  # noqa: E402
@@ -147,10 +148,16 @@ def _keyframes(clip: BenchClip, marked: Mapping[int, Points], bench_dir: Path, c
     return dict(sorted(pictures.items()))
 
 
+class OtherCourtError(CourtNotFoundError):
+    """The court is found, but it is not one of 28 x 15 m."""
+
+
 def _camera_found(pictures: Mapping[int, np.ndarray], see_lines: LineSight, sure: float, cfg: Phase1Config) -> MatchCamera:
     """The one that the analysis finds by itself. Raises CourtNotFoundError when it is not beyond doubt."""
     grays = [grey_picture(picture, cfg.court_tracking) for picture in pictures.values()]
     camera = calibrate_match(grays, [see_lines(picture) for picture in pictures.values()], cfg.camera, cfg.court_tracking)
+    if camera.views.court != OFFICIAL_COURT:  # the pictures are labelled with the lines of an official one (#191)
+        raise OtherCourtError("su pista no mide 28 × 15 m, sino {:.1f} × {:.1f}: no sirve para aprender".format(*camera.views.court))
     if camera.score < sure:
         raise CourtNotFoundError(f"solo el {camera.score:.0%} de las líneas de la pista queda en su sitio")
     return camera
@@ -207,7 +214,8 @@ def _bench(args: argparse.Namespace, find_people: Finder, see_lines: LineSight) 
             failures += bool(marked)
             if isinstance(err, CourtNotFoundError) and (gone := remove_pictures(args.out, clip.game_id, clip.id)):
                 print(f"{clip.id}: retiradas sus {gone} imágenes de antes")
-            print(f"FALLO {clip.id}: {err}" if marked else f"OMITIDO {clip.id}: {err}; anota su pista para aprender de él")
+            advice = "" if isinstance(err, OtherCourtError) else "; anota su pista para aprender de él"
+            print(f"FALLO {clip.id}: {err}" if marked else f"OMITIDO {clip.id}: {err}{advice}")
         except VideoReadError as err:
             failures += 1
             print(f"FALLO {clip.id}: {err}")

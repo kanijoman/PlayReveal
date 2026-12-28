@@ -13,6 +13,7 @@ from playreveal.camera.video import calibrate_video
 from playreveal.config import Phase1Config
 from playreveal.court.court_models import CourtLineModel
 from playreveal.court.matching import FrameFeatures
+from playreveal.court.models import CourtSize
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.pipeline.work import read_arrays, write_arrays
 
@@ -54,7 +55,7 @@ def _arrays(camera: MatchCamera) -> dict[str, np.ndarray]:
         "descriptors": np.concatenate([one.descriptors for one in features]),
         "ends": np.cumsum([len(one.points) for one in features]),  # of those of each keyframe
         "rotations": views.rotations, "focals": views.focals, "position": views.position,
-        "lens": np.array(views.lens), "size": np.array(views.size),
+        "lens": np.array(views.lens), "size": np.array(views.size), "court": np.array(views.court),
         **({} if camera.hidden is None else {"hidden": camera.hidden}),
     }
 
@@ -64,5 +65,6 @@ def _camera(kept: Mapping[str, np.ndarray], cfg: Phase1Config) -> MatchCamera:
     width, height = kept["size"].tolist()
     return MatchCamera(
         kept["members"].tolist(), [FrameFeatures(*one) for one in zip(points, descriptors, strict=True)],
-        CameraViews(kept["rotations"], kept["focals"], kept["position"], float(kept["lens"]), (width, height)),
+        CameraViews(kept["rotations"], kept["focals"], kept["position"], float(kept["lens"]), (width, height),
+                    CourtSize(*kept["court"].tolist())),
         float(kept["score"]), kept.get("hidden"), cfg.camera, cfg.court_tracking)

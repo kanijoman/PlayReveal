@@ -35,6 +35,7 @@ class TestTheTimeline:
         written = TrackExporter(tmp_path).export_timeline(timeline([rec(1, 3)], total_frames=100, replays=[range(2, 4)]))
         assert json.loads(written.read_text(encoding="utf-8")) == {
             "video_path": "match.mp4", "processed_at": "2026-12-28T00:00:00Z", "fps": 25.0, "total_frames": 100,
+            "court_length_m": None, "court_width_m": None,
             "replays": [{"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}]}
 
     def test_a_video_path_outside_cp1252_round_trips_as_utf8_regression(self, tmp_path: Path) -> None:

@@ -142,7 +142,7 @@ class TestPickingViews:
 class TestMoved:
     def test_a_step_turns_and_zooms_each_view_and_moves_what_they_share(self) -> None:
         views = panning_camera(2)
-        step = np.zeros(4 * 2 + 4)
+        step = np.zeros(4 * 2 + 6)
         step[3], step[4:7] = np.log(1.1), [0.0, 0.02, 0.0]
         step[8:11], step[11] = [0.5, -0.5, 0.25], 0.03
         moved = views.moved(step)
@@ -154,6 +154,6 @@ class TestMoved:
 
     def test_a_huge_zoom_step_is_held_back(self) -> None:
         views = panning_camera(1)
-        step = np.zeros(8)
+        step = np.zeros(4 + 6)
         step[3] = 9.0
         assert views.moved(step).focals[0] < 2 * views.focals[0]

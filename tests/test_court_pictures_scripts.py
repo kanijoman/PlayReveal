@@ -7,6 +7,7 @@ import json
 import shutil
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -24,6 +25,7 @@ from playreveal.camera.model import CameraViews, project  # noqa: E402
 from playreveal.config import CourtModelsConfig  # noqa: E402
 from playreveal.court.court_models import CourtLineModel  # noqa: E402
 from playreveal.court.landmarks import COURT_LANDMARKS, LANDMARKS_BY_ID  # noqa: E402
+from playreveal.court.models import OFFICIAL_COURT, CourtSize  # noqa: E402
 from playreveal.detection.failures import FailureTally  # noqa: E402
 from playreveal.detection.models import BoundingBox, Detection, DetectionBatch, DetectionClass  # noqa: E402
 from playreveal.evaluation.annotations import ClipAnnotation, save_annotation  # noqa: E402
@@ -199,8 +201,8 @@ def bench(tmp_path: Path) -> tuple[Path, CameraViews]:
 class _TrueLines:
     """In place of the line model: it knows by heart the clip of the bench."""
 
-    def __init__(self, truth: CameraViews) -> None:
-        self._truth, self._pictures = truth, np.stack(pictures_of(truth, 1)).astype(int)
+    def __init__(self, truth: CameraViews, court: CourtSize = OFFICIAL_COURT) -> None:
+        self._truth, self._pictures = replace(truth, court=court), np.stack(pictures_of(truth, 1)).astype(int)
 
     def __call__(self, bgr: np.ndarray) -> np.ndarray:
         which = int(np.abs(self._pictures - bgr[..., 0]).mean(axis=(1, 2)).argmin())
@@ -270,6 +272,16 @@ class TestBench:
         assert self._run(folder, tmp_path / "out", "--sure", sure, see_lines=see_lines) == 0
         said = capsys.readouterr().out
         assert "OMITIDO hall-a-1" in said and "anota" in said and not (tmp_path / "out").exists()
+
+    def test_a_court_of_another_size_teaches_nothing(self, bench: tuple[Path, CameraViews], tmp_path: Path,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+        """#191: once measured it is found beyond doubt, but the pictures are labelled with the lines of an official one."""
+        folder, truth = bench
+        shutil.rmtree(folder / "annotations")
+        small = _TrueLines(truth, CourtSize(27.0, 14.4))
+        assert self._run(folder, tmp_path / "out", see_lines=small) == 0
+        said = capsys.readouterr().out
+        assert "OMITIDO hall-a-1" in said and "no mide 28 × 15 m" in said and "anota" not in said and not (tmp_path / "out").exists()
 
     def test_making_them_again_leaves_none_of_the_previous_ones_regression(
         self, bench: tuple[Path, CameraViews], tmp_path: Path

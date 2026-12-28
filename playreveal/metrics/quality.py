@@ -45,6 +45,9 @@ class QualityReport(BaseModel):
     calibration_source: CalibrationSource | None = None
     court_frames_ratio: float | None = None
     calibration_score: float | None = None
+    # What the court measures, as in the timeline.
+    court_length_m: float | None = None
+    court_width_m: float | None = None
     # Whether that calibration is verified. One marked by hand is when it passes the leave-one-out
     # check (#153): the API, which has the points, says so. None: unknown, or no calibration. False: the
     # positions, distances and speeds rest on a mapping that was not verified.
@@ -91,6 +94,8 @@ class VideoQualityAnalyzer:
         return QualityReport(
             video_path=timeline.video_path,
             total_frames=timeline.total_frames,
+            court_length_m=timeline.court_length_m,
+            court_width_m=timeline.court_width_m,
             replay_count=len(timeline.replays),
             replay_frames=timeline.replay_frames,
             replay_seconds=timeline.replay_frames / timeline.fps,
