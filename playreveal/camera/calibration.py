@@ -16,7 +16,13 @@ import numpy as np
 
 from playreveal.camera.adjust import Evidence, UsualCourt, UsualLens, adjust, free_unknowns
 from playreveal.camera.court_search import find_court
-from playreveal.camera.keyframe_map import KeyframeMap, Motions, map_keyframes, turned_through
+from playreveal.camera.keyframe_map import (
+    KeyframeMap,
+    Motions,
+    map_keyframes,
+    put_back,
+    turned_through,
+)
 from playreveal.camera.line_evidence import LineEvidence, LineMaps, line_maps, line_share
 from playreveal.camera.links import LinkEvidence, link_errors, pack_links
 from playreveal.camera.model import (
@@ -136,7 +142,7 @@ def calibrate_camera(
     camera = find_court(found, maps, [labels[i] for i in members], cfg)
     if camera is None:
         raise CourtNotFoundError("no se ve ninguna línea de la pista")
-    camera, score = _with_the_size_of_the_court(camera, found.own(motions), maps, cfg)
+    camera, score = _with_the_size_of_the_court(camera, found.agreeing(motions, cfg), maps, cfg)
     if score < cfg.min_score:
         raise CourtNotFoundError(f"solo el {score:.0%} de las líneas de la pista queda en su sitio")
     check_place(camera, cfg)
@@ -178,13 +184,27 @@ def _with_the_size_of_the_court(
 
 def _adjusted(camera: CameraViews, motions: Motions, maps: LineMaps, cfg: CameraConfig, *, court: bool = False) -> CameraViews:
     """Every unknown at once: rotations and focals, the position and the lens, to the links and the lines; also the size
-    of the *court*, if asked."""
+    of the *court*, if asked.
+
+    The lines may drag away the views that see the fewest, and a link that far off no longer pulls: they start again
+    from where their links put them, and stay there if everything agrees better (#214).
+    """
     links, free = pack_links(motions, camera.size, cfg), free_unknowns(len(camera), position=True, lens=True, court=court)
-    for scale, cap in cfg.adjust_stages_px:
-        evidence: list[Evidence] = [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), UsualLens(cfg.usual_lens),
-                                    UsualCourt(cfg.usual_court_m)]
-        camera = adjust(camera, evidence, free, cfg)
-    return camera
+
+    def evidence(scale: float, cap: float) -> list[Evidence]:
+        return [LinkEvidence(links, scale), LineEvidence(maps, cap, cfg), UsualLens(cfg.usual_lens), UsualCourt(cfg.usual_court_m)]
+
+    def cost(views: CameraViews) -> float:
+        return sum(e.cost(views) for e in evidence(*cfg.adjust_stages_px[-1]))
+
+    for stage in cfg.adjust_stages_px:
+        camera = adjust(camera, evidence(*stage), free, cfg)
+    again = put_back(camera, motions, cfg)
+    if again is None:
+        return camera
+    for stage in cfg.adjust_stages_px[-cfg.put_back_stages :]:
+        again = adjust(again, evidence(*stage), free, cfg)
+    return min(camera, again, key=cost)
 
 
 def check_place(camera: CameraViews, cfg: CameraConfig) -> None:

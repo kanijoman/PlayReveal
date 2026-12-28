@@ -157,6 +157,8 @@ class CameraConfig(BaseModel):
     # times less room (0.03) and few lines seen, the court of one was 0.38 m off, and with this 0.08 (#188).
     adjust_stages_px: tuple[tuple[float, float], ...] = ((60.0, 24.0), (15.0, 12.0), (4.0, 6.0), (2.0, 4.0))
     usual_lens: float = Field(0.12, gt=0.0)
+    # The last of those stages, with the views that came loose from the rest already back where their links say (#214).
+    put_back_stages: int = Field(2, gt=0)
     # The size of the court (#191), measured once the camera is adjusted to an official one: how much it is held back to
     # 28 x 15 m (m), how far from that a side must be to believe it, the share of the lines that must then be in their
     # place, and what courts may measure (length and width). The clips of the bench with an official court gave it within

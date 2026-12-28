@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -15,11 +17,13 @@ from playreveal.camera.model import CameraViews
 from playreveal.config import CameraConfig, CourtTrackingConfig
 from playreveal.court.matching import FrameFeatures
 from tests.unit.camera_scene import (
+    POSITION,
     SCORE_BAR,
     SIZE,
     court_error_m,
     features_of,
     line_labels,
+    look_at,
     panning_camera,
     pictures_of,
     scenery,
@@ -36,6 +40,18 @@ def match() -> tuple[CameraViews, MatchCamera]:
     truth = panning_camera(49, lens=0.12)
     keyframes = truth.take(np.arange(0, 49, 3))
     return truth, calibrate_camera(features_of(keyframes, _HALL), line_labels(keyframes), SIZE, None, _CFG, _TRACK)
+
+
+def _match_with_close_ups() -> tuple[CameraViews, list[int], CameraViews]:
+    """A match with five close-ups of a basket, their numbers, and the camera that would see the lines the model says:
+    in the close-ups, those of another sport, a little to one side."""
+    play = panning_camera(20, lens=0.1)
+    aims = [(3.0 + 0.4 * i, 7.0 + 0.3 * i, 0.8) for i in range(5)]
+    rotations = [look_at(POSITION, aim) for aim in aims]
+    aside = [look_at(POSITION, (x + 2.0, y - 1.0, z)) for x, y, z in aims]
+    focals = np.append(play.focals, np.full(5, 640 * 3.0))
+    truth, shown = (replace(play, rotations=np.concatenate([play.rotations, turned]), focals=focals) for turned in (rotations, aside))
+    return truth, list(range(20, 25)), shown
 
 
 class TestCalibrateCamera:
@@ -79,6 +95,14 @@ class TestCalibrateCamera:
         camera = calibrate_camera(features_of(truth, _HALL), line_labels(truth), SIZE, None, _CFG, _TRACK)
         assert camera.views.position == pytest.approx(truth.position, abs=0.15)
         assert court_error_m(camera.views, truth.take(camera.members)) < 0.06
+
+    def test_close_ups_stay_where_their_links_put_them_regression(self) -> None:
+        """The few lines they see dragged them metres away, links and all, and the rest of the match hid it (#214)."""
+        truth, close, shown = _match_with_close_ups()
+        camera = calibrate_camera(features_of(truth, _HALL), line_labels(shown), SIZE, None, _CFG, _TRACK)
+        rows = [camera.members.index(i) for i in close]
+        assert court_error_m(camera.views.take(rows), truth.take(close)) < 0.15
+        assert court_error_m(camera.views, truth.take(camera.members)) < 0.1
 
     def test_a_camera_that_stands_where_none_can_is_not_believed(self) -> None:
         truth = panning_camera(12)
