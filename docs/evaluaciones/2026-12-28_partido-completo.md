@@ -93,4 +93,5 @@ Coruña-Valencia, de una vez: **36 minutos de análisis para 141 de vídeo**, si
 - **Resultado**: 2,41 millones de registros y 2,46 millones de pares, en 96 MB (más 240 MB del CSV). La pista se conoce en el 99,9 % del directo, y las repeticiones son las 46 que se midieron por separado en `2026-12-27_repeticiones.md`, fotograma a fotograma.
 - **Seguir en lo hondo del fichero**: sin las dos últimas partes (minutos 135 a 141 de un fichero de 10,8 GB) ni el seguimiento, el siguiente análisis tarda 6 min 12 s y deja los mismos ficheros, byte a byte. En `timeline.json` cambia la hora en que se hizo.
 - **Lo que deja hecho para el siguiente** (`work/`) ocupa 0,4 GB.
+- **El otro partido completo** (Claret-TGN, 121 min en un fichero de 5,6 GB): 30 minutos, 5,3 GB de memoria y las 40 repeticiones que revisó el usuario, fotograma a fotograma. La pista se conoce en el 99,6 % del directo.
 - **En la web** (#211): un fichero de 10,8 GB, hecho con un clip del banco y relleno, se sube en 56 s y llega idéntico. La primera página del informe del partido tarda 0,25 s; las demás, 3 ms.
