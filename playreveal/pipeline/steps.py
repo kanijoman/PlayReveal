@@ -15,6 +15,7 @@ class AnalysisStep(enum.StrEnum):
     CALIBRATING = "calibrating"
     DETECTING = "detecting"
     TRACKING = "tracking"
+    TEAMS = "teams"
     SIGNALS = "signals"
     EXPORTING = "exporting"
     QUALITY = "quality"

@@ -19,6 +19,8 @@ from playreveal.tables import BOX
 
 # The pipeline injects the ball with track_id -1; MOT ids must be non-negative.
 BALL_TRACK_ID = 1_000_000
+_CLASS = {DetectionClass.PLAYER: TrackClass.PLAYER, DetectionClass.REFEREE: TrackClass.REFEREE,
+          DetectionClass.OTHER: TrackClass.OTHER_PERSON, DetectionClass.BALL: TrackClass.BALL}
 
 
 def _source_frame(frame_idx: int, clip_fps: float, timeline_fps: float) -> int:
@@ -39,14 +41,15 @@ def timeline_to_prediction(
         AnnotatedBox(
             frame=_source_frame(frame_idx, clip.fps, timeline.fps), track_id=BALL_TRACK_ID if track_id < 0 else track_id,
             x=x_min, y=y_min, w=x_max - x_min, h=y_max - y_min,
-            cls=TrackClass.BALL if what == DetectionClass.BALL else TrackClass.PLAYER)
+            cls=_CLASS[DetectionClass(what)])
         for frame_idx, track_id, what, x_min, y_min, x_max, y_max
         in detected.select("frame_idx", "track_id", "detection_class", *BOX).iter_rows()
     ]
+    teams = dict(detected.drop_nulls("team").select("track_id", "team").unique().iter_rows())
     homographies: dict[int, list[list[float]]] = {}
     if homography is not None:
         matrix = np.asarray(homography, dtype=float).tolist()
         homographies = {
             _source_frame(i, clip.fps, timeline.fps): matrix for i in range(timeline.total_frames)
         }
-    return ClipPrediction(clip_id=clip.id, boxes=boxes, homographies=homographies, run=run)
+    return ClipPrediction(clip_id=clip.id, boxes=boxes, homographies=homographies, teams=teams, run=run)

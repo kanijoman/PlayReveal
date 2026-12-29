@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -61,6 +62,7 @@ class TestPredictionFormat:
             clip_id="c1",
             boxes=_boxes(3),
             homographies={1: np.eye(3).tolist()},
+            teams={3: "A"},
             run=RunStats(wall_s=2.0, processed_fps=5.0, vram_peak_mb=812.0),
         )
         save_prediction(prediction, tmp_path)
@@ -188,3 +190,17 @@ def test_a_clip_folder_without_tracks_is_listed_and_the_report_survives(
     report = out.read_text(encoding="utf-8")
     assert code == 0 and "| g-ok |" in report and "| g-empty |" not in report
     assert reason in report and "tracks.txt" in report and str(tmp_path) not in report
+
+
+def test_people_labelled_one_by_one_are_scored_also_in_a_clip_that_is_not_annotated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest, people = tmp_path / "manifest.json", tmp_path / "people.json"
+    save_manifest(BenchManifest(clips=[_clip("c1", "g1")]), manifest)
+    people.write_text(json.dumps({"schema_version": 1, "clips": {"c1": [
+        [1, 10, 100, 50, 190, "home"], [2, 20, 100, 60, 190, "away"], [3, 500, 100, 540, 190, "other"]]}}), encoding="utf-8")
+    save_prediction(ClipPrediction(clip_id="c1", boxes=_boxes(3), teams={3: "A"}), tmp_path / "preds" / "c1")
+    assert _load_script().main(["--bench-dir", str(tmp_path), "--manifest", str(manifest), "--people", str(people),
+                                "--predictions", str(tmp_path / "preds"), "--label", "x"]) == 0
+    out = capsys.readouterr().out
+    assert "50 % (1/2)" in out and "100 % (1/1)" in out and "sin anotar" not in out

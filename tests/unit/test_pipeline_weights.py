@@ -8,18 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from playreveal.config import CourtModelsConfig, Phase1Config
+from playreveal.config import CourtModelsConfig, LooksConfig, Phase1Config
 from playreveal.detection.rfdetr_detector import RFDETR_WEIGHTS
 from playreveal.pipeline.weights import missing_weights
 
 pytestmark = pytest.mark.unit
+
+_LOOKS = "model.safetensors"
 
 
 @pytest.fixture()
 def cfg(tmp_path: Path) -> Phase1Config:
     return Phase1Config(
         rfdetr_weights_dir=tmp_path, model_path=tmp_path / "yolo.pt", output_dir=tmp_path / "out",
-        court_models=CourtModelsConfig(line_weights=tmp_path / "lines.pt"),
+        court_models=CourtModelsConfig(line_weights=tmp_path / "lines.pt"), looks=LooksConfig(weights=tmp_path),
     )
 
 
@@ -30,13 +32,13 @@ def _names(cfg: Phase1Config) -> set[str]:
 class TestMissingWeights:
     def test_those_of_the_detector_and_of_the_court_with_how_to_get_them(self, cfg: Phase1Config) -> None:
         missing = missing_weights(cfg)
-        assert {path.name for path in missing} == {RFDETR_WEIGHTS["small"], "lines.pt"}
+        assert {path.name for path in missing} == {RFDETR_WEIGHTS["small"], "lines.pt", _LOOKS}
         how = {path.name: how for path, how in missing.items()}
         assert "fetch_rfdetr_weights.py --size small" in how[RFDETR_WEIGHTS["small"]]
-        assert "OPERATIONS" in how["lines.pt"]
+        assert "OPERATIONS" in how["lines.pt"] and "fetch_looks_weights.py" in how[_LOOKS]
 
     def test_the_ones_on_disk_are_not_missing(self, cfg: Phase1Config, tmp_path: Path) -> None:
-        for name in (RFDETR_WEIGHTS["small"], "lines.pt"):
+        for name in (RFDETR_WEIGHTS["small"], "lines.pt", _LOOKS):
             (tmp_path / name).write_bytes(b"w")
         assert missing_weights(cfg) == {}
 
@@ -50,7 +52,7 @@ class TestMissingWeights:
     def test_only_those_that_the_analysis_would_load(
         self, settings: dict[str, object], expected: set[str], cfg: Phase1Config
     ) -> None:
-        assert _names(cfg.model_copy(update=settings)) == expected
+        assert _names(cfg.model_copy(update=settings)) == expected | {_LOOKS}
 
 
 class TestApiStart:
@@ -78,9 +80,9 @@ class TestApiStart:
 
     def test_it_starts_without_them_and_says_what_is_missing(self, start) -> None:  # noqa: ANN001
         warnings = start()
-        assert len(warnings) == 2 and "fetch_rfdetr_weights.py" in "".join(warnings) and "lines.pt" in "".join(warnings)
+        assert len(warnings) == 3 and "fetch_rfdetr_weights.py" in "".join(warnings) and "lines.pt" in "".join(warnings)
 
     def test_with_everything_in_place_it_says_nothing(self, start, tmp_path: Path) -> None:  # noqa: ANN001
-        for name in (RFDETR_WEIGHTS["small"], "lines.pt"):
+        for name in (RFDETR_WEIGHTS["small"], "lines.pt", _LOOKS):
             (tmp_path / name).write_bytes(b"w")
         assert start() == []

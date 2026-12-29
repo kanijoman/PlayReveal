@@ -1,7 +1,8 @@
 """Central configuration for Phase 1 pipeline.
 
 All numeric thresholds are defined here, those of the court in `playreveal.config_court`, those of the signals in
-`playreveal.config_signals` and those of the broadcast in `playreveal.config_broadcast`. No magic numbers in domain code.
+`playreveal.config_signals`, those of the broadcast in `playreveal.config_broadcast` and those of who is who in
+`playreveal.config_people`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from playreveal.config_court import (
     CourtModelsConfig,
     CourtTrackingConfig,
 )
+from playreveal.config_people import LooksConfig, TeamsConfig
 from playreveal.config_signals import BallContactConfig, MotionConfig, PlayFilterConfig
 
 logger = logging.getLogger(__name__)
@@ -31,11 +33,13 @@ __all__ = [
     "CourtTrackingConfig",
     "EvaluationConfig",
     "JerseyColorConfig",
+    "LooksConfig",
     "MotionConfig",
     "Phase1Config",
     "PlayFilterConfig",
     "PreannotationConfig",
     "ReplayConfig",
+    "TeamsConfig",
     "get_config",
     "seconds_to_frames",
 ]
@@ -185,6 +189,10 @@ class Phase1Config(BaseModel):
     # Calibrated videos only: the ball in the air has no floor position (#36).
     ball_contact: BallContactConfig = Field(default_factory=BallContactConfig)
 
+    # --- Who is who ---
+    looks: LooksConfig = Field(default_factory=LooksConfig)
+    teams: TeamsConfig = Field(default_factory=TeamsConfig)
+
     # --- Team identification ---
     color_sample_frames: int = Field(150, gt=0)
     jersey_region_ratio: float = Field(0.6, gt=0.0, le=1.0)
@@ -201,6 +209,7 @@ class Phase1Config(BaseModel):
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git
     bench_manifest_path: Path = Path("bench/manifest.json")  # versioned in git
     bench_court_frames_path: Path = Path("bench/court-frames.json")  # frames whose court is annotated (#183)
+    bench_people_path: Path = Path("bench/people.json")  # people who are labelled one by one (#22)
 
     @field_validator("target_frame_size", mode="before")
     @classmethod
@@ -318,6 +327,8 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
     ("motion", MotionConfig, "PLAYREVEAL_MOTION_"),
     ("replays", ReplayConfig, "PLAYREVEAL_REPLAYS_"),
+    ("looks", LooksConfig, "PLAYREVEAL_LOOKS_"),
+    ("teams", TeamsConfig, "PLAYREVEAL_TEAMS_"),
 )
 
 

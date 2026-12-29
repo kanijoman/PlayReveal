@@ -11,6 +11,7 @@ from polars.testing import assert_frame_equal
 
 from playreveal.detection.models import DetectionClass
 from playreveal.export.track_exporter import TrackExporter, read_timeline
+from playreveal.identification.models import Team, TeamKit
 from tests.tables import Row, ball, close, rec, timeline
 
 pytestmark = pytest.mark.unit
@@ -32,11 +33,13 @@ class TestTheTimeline:
 
     def test_the_json_says_what_the_tables_do_not(self, tmp_path: Path) -> None:
         """Those of a match have more than two million rows: they are files of their own (#17)."""
-        written = TrackExporter(tmp_path).export_timeline(timeline([rec(1, 3)], total_frames=100, replays=[range(2, 4)]))
+        written = TrackExporter(tmp_path).export_timeline(timeline(
+            [rec(1, 3)], total_frames=100, replays=[range(2, 4)], teams=[TeamKit(team=Team.A, shirt="#ffffff", shorts="#000000")]))
         assert json.loads(written.read_text(encoding="utf-8")) == {
             "video_path": "match.mp4", "processed_at": "2026-12-28T00:00:00Z", "fps": 25.0, "total_frames": 100,
             "court_length_m": None, "court_width_m": None,
-            "replays": [{"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}]}
+            "replays": [{"first_frame_idx": 2, "last_frame_idx": 3, "start_ms": 80.0, "end_ms": 120.0}],
+            "teams": [{"team": "A", "shirt": "#ffffff", "shorts": "#000000"}]}
 
     def test_a_video_path_outside_cp1252_round_trips_as_utf8_regression(self, tmp_path: Path) -> None:
         """Symptom (Windows): `C:/partidos/Łódź.mp4` raised UnicodeEncodeError after the whole video was
@@ -59,10 +62,10 @@ class TestTheCsv:
             return list(csv.DictReader(fh))
 
     def test_a_row_says_all_but_the_box_with_three_decimals(self, tmp_path: Path) -> None:
-        [row] = self._written(tmp_path, rec(7, 3, (5.12345, 3.0), velocity_ms=1.2, acceleration_ms2=0.1, heading_deg=45.0,
+        [row] = self._written(tmp_path, rec(7, 3, (5.12345, 3.0), team=Team.B, velocity_ms=1.2, acceleration_ms2=0.1, heading_deg=45.0,
                                             is_stationary=False))
         assert row == {
-            "frame_idx": "3", "timestamp_ms": "120.000", "track_id": "7", "track_state": "CONFIRMED", "detection_class": "PLAYER",
+            "frame_idx": "3", "timestamp_ms": "120.000", "track_id": "7", "track_state": "CONFIRMED", "team": "B", "detection_class": "PLAYER",
             "confidence": "0.900", "in_replay": "false", "court_x_m": "5.123", "court_y_m": "3.000", "velocity_ms": "1.200",
             "acceleration_ms2": "0.100", "heading_deg": "45.000", "is_stationary": "false", "is_in_court": "true",
             "ball_in_flight": "false", "interpolated": "false"}
@@ -71,7 +74,7 @@ class TestTheCsv:
         """#144, #20: neither a speed of 0 nor the corner of the court."""
         [row] = self._written(tmp_path, rec(1, 0, **_UNKNOWN))
         assert {name for name, value in row.items() if value == ""} == {
-            "court_x_m", "court_y_m", "velocity_ms", "heading_deg", "is_stationary"}
+            "team", "court_x_m", "court_y_m", "velocity_ms", "heading_deg", "is_stationary"}
 
     def test_the_rows_are_those_of_the_records_and_say_which_are_of_a_replay(self, tmp_path: Path) -> None:
         """Whoever counts them has to know that it had already happened (#19)."""

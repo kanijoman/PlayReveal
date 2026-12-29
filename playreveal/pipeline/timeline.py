@@ -12,6 +12,7 @@ import polars as pl
 from playreveal.config import Phase1Config
 from playreveal.court.coordinates import VideoCourt
 from playreveal.export.models import GameTimeline, Replay
+from playreveal.identification.models import TeamKit
 from playreveal.signals.enrichment import enrich_video
 from playreveal.signals.proximity import close_pairs
 from playreveal.tables import RECORDS, as_table
@@ -20,9 +21,9 @@ from playreveal.tracking.cleaning import clean_records
 
 def timeline_of(
     video_path: Path, fps: float, tracks: pl.DataFrame, instants: np.ndarray, court: VideoCourt, replays: Sequence[range],
-    cfg: Phase1Config,
+    cfg: Phase1Config, teams: Sequence[TeamKit] = (),
 ) -> GameTimeline:
-    """The timeline of a video from the *tracks* of whoever is seen in it (`tables.TRACKS`) and the *court* they stand on.
+    """The timeline of a video from the *tracks* of whoever is seen in it (`tables.IDENTIFIED`) and the *court* they stand on.
 
     *instants* are those of the frames that were processed (ms), which may be fewer than the container announced.
     """
@@ -37,6 +38,7 @@ def timeline_of(
         court_width_m=width_m,
         replays=[Replay(first_frame_idx=replay[0], last_frame_idx=replay[-1], start_ms=instants[replay[0]],
                         end_ms=instants[replay[-1]]) for replay in replays],
+        teams=list(teams),
         records=as_table(records, RECORDS),
         proximity=close_pairs(records, cfg.proximity_max_distance_m),
     )

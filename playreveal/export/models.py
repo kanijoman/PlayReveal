@@ -8,6 +8,7 @@ import polars as pl
 from pydantic import BaseModel, Field
 
 from playreveal.detection.models import DetectionClass
+from playreveal.identification.models import TeamKit
 
 
 class Replay(BaseModel):
@@ -72,6 +73,7 @@ class GameTimeline(BaseModel):
     # In order. What is seen in them stays among the records, `in_replay`, with no position nor speed: it is not live play,
     # and whoever counts anything must leave it out.
     replays: list[Replay]
+    teams: list[TeamKit] = []  # what each one wears; none if they could not be told apart
     records: pl.DataFrame = Field(exclude=True, repr=False)  # `tables.RECORDS`, in the order of the frames
     proximity: pl.DataFrame = Field(exclude=True, repr=False)  # `tables.PROXIMITY`, too
 

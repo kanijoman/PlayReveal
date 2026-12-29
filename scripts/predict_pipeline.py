@@ -36,6 +36,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", type=Path, default=cfg.bench_manifest_path)
     parser.add_argument("--out", type=Path, required=True)
     add_detector_options(parser, cfg)
+    parser.add_argument("--looks", type=Path, metavar="DIR", help="what the other matches teach of how people look, a file for "
+                        "each one (scripts/learn_looks.py --each-without-itself DIR)")
     parser.add_argument("--clips", nargs="*", help="clip ids to run (default: every clip of the manifest)")
     return parser
 
@@ -52,6 +54,8 @@ def _vram_tracking(device: str) -> bool:
 def _run_clip(clip: BenchClip, args: argparse.Namespace) -> str | None:
     """Process one clip; return an error message or None on success."""
     cfg: Phase1Config = get_config().model_copy(update={"target_fps": clip.fps, **detector_settings(args)})
+    if args.looks:
+        cfg = cfg.model_copy(update={"looks": cfg.looks.model_copy(update={"learnt": args.looks / f"{clip.game_id}.npz"})})
     track_vram = _vram_tracking(args.device)
     start = time.perf_counter()
     with tqdm(total=100.0, desc=clip.id, unit="%", mininterval=5,

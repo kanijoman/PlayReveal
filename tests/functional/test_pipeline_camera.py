@@ -79,6 +79,7 @@ def analyse(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, weights_file: Path)
         model = FakeLines([image * ok for image, ok in zip(labels, seen, strict=True)])
         monkeypatch.setattr("playreveal.pipeline.match_camera.CourtLineModel", lambda *_: model)
         monkeypatch.setattr("playreveal.pipeline.phase1.build_detector", lambda _: SeesEveryone(0.45))
+        monkeypatch.setattr("playreveal.pipeline.phase1._look_model", lambda *_: None)  # these people are boxes
         cfg = Phase1Config(model_path=weights_file, output_dir=tmp_path, camera=_CFG, min_track_frames=1, min_players_per_frame=1)
         return Phase1Pipeline(cfg).run(video, **kwargs)  # type: ignore[arg-type]
 

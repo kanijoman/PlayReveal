@@ -24,6 +24,7 @@ tests/fixtures/videos/
 models/basketball.pt
 models/runs/
 models/roboflow_dataset/
+models/looks/
 
 # Temporary debug / test output files
 debug_*.png

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from playreveal.config import Phase1Config, set_config
+from playreveal.config import LooksConfig, Phase1Config, set_config
 from playreveal.court.models import ControlPoint, CourtPoint, HomographyMatrix
 from playreveal.detection.models import (
     BoundingBox,
@@ -155,6 +155,7 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
         target_fps=5.0,
         min_track_frames=1,  # synthetic tests produce very short tracks
         auto_calibration=False,  # there is no court to find in their videos, nor weights to look for it
+        looks=LooksConfig(weights=tmp_path / "no-looks"),  # nor the network that tells the teams apart
     )
     set_config(cfg)
     return cfg

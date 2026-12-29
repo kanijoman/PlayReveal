@@ -9,11 +9,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from playreveal.config import Phase1Config
+from playreveal.config import LooksConfig, Phase1Config, TeamsConfig
 from playreveal.detection.detector import Detector, Found
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import read_timeline
+from playreveal.identification.models import Looks, Team
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.pipeline import phase1
 from playreveal.pipeline.phase1 import Phase1Pipeline
@@ -54,7 +55,7 @@ def analyse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Analyse:
     def run(folder: str, detector: Detector, *, court: np.ndarray | None = _COURT, resume: bool = True,
             progress_cb: object = None, **settings: object) -> GameTimeline:
         monkeypatch.setattr(phase1, "build_detector", lambda _: detector)
-        cfg = Phase1Config(auto_calibration=False, part_length_s=16 / 25, **settings)  # parts of 16 frames
+        cfg = Phase1Config(auto_calibration=False, part_length_s=16 / 25, **{"looks": LooksConfig(weights=tmp_path / "none"), **settings})  # parts of 16 frames
         result = Phase1Pipeline(cfg).run(
             video, homography_matrix=court, output_dir=tmp_path / folder, resume=resume, progress_cb=progress_cb)  # type: ignore[arg-type]
         assert result.success and result.timeline_path is not None, result.errors
@@ -124,3 +125,24 @@ def test_only_what_the_last_one_used_is_kept(analyse: Analyse, tmp_path: Path) -
     analyse("game", _SeesTwo(), confidence_threshold=0.3)
     after = {folder.name for folder in (tmp_path / "game" / "work").iterdir()}
     assert len(before) == len(after) == 2 and not before & after
+
+
+class _TellsThemApart:
+    """In place of the network: the two people of each frame, always in the same order, dress differently."""
+
+    def look(self, pictures: Sequence[np.ndarray], hidden: np.ndarray) -> Looks:
+        first = np.arange(len(pictures)) % 2 == 0
+        light = np.where(first, 90.0, 30.0)
+        noise = np.random.default_rng(0).normal(0, 0.01, len(pictures))
+        return Looks(np.log(np.tile([0.98, 0.01, 0.01], (len(pictures), 1))), np.column_stack([first + noise]),
+                     np.column_stack([light, *[np.zeros(len(pictures))] * 2] * 2), hidden)
+
+
+def test_everyone_carries_their_team_and_nobody_had_to_say_which(analyse: Analyse, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#219: the label given by hand to each colour was read by nobody."""
+    monkeypatch.setattr(phase1, "_look_model", lambda *_: _TellsThemApart())
+    found, detector = analyse("game", _SeesTwo(), teams=TeamsConfig(min_looks=4)), _SeesTwo()
+    assert {(row["track_id"], row["team"]) for row in found.records.iter_rows(named=True)} == {(1, Team.A), (2, Team.B)}
+    assert [kit.team for kit in found.teams] == [Team.A, Team.B] and found.teams[0].shirt > found.teams[1].shirt
+    without = analyse("game", detector, teams=TeamsConfig(min_looks=1000))  # another setting of theirs looks at nothing again
+    assert detector.seen == [] and without.teams == [] and without.records["team"].null_count() == 100

@@ -7,7 +7,7 @@ Contains NO domain logic — only sequencing and error accumulation.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -21,13 +21,15 @@ from playreveal.detection.factory import build_detector
 from playreveal.detection.failures import FailureTally
 from playreveal.export.models import GameTimeline
 from playreveal.export.track_exporter import TrackExporter
+from playreveal.identification.looks import LookModel
+from playreveal.identification.teams import who_is_who
 from playreveal.ingestion.video_reader import VideoReader
 from playreveal.metrics.quality import QualityReport, VideoQualityAnalyzer
 from playreveal.metrics.summary import summarise
 from playreveal.pipeline.match_court import find_match_court
 from playreveal.pipeline.steps import AnalysisStep
 from playreveal.pipeline.timeline import timeline_of
-from playreveal.pipeline.watching import Part, watch
+from playreveal.pipeline.watching import everyone_in, watch
 from playreveal.pipeline.work import read_table, work_folders, write_table
 from playreveal.tracking.tracker import follow_everyone, tracker_config
 
@@ -63,6 +65,17 @@ def _inference_failed(failures: FailureTally, max_ratio: float, errors: list[str
         return False
     errors.append(failures.message())
     return failures.ratio > max_ratio
+
+
+def _look_model(cfg: Phase1Config, errors: list[str]) -> LookModel | None:
+    """What looks at people, ready; without its weights the analysis goes on, and *errors* says what it will lack."""
+    model = LookModel(cfg.looks, cfg.device)
+    try:
+        model.load()
+    except FileNotFoundError as why:
+        errors.append(f"No se separan los equipos ni los árbitros: {why}")
+        return None
+    return model
 
 
 class Phase1Result(BaseModel):
@@ -121,7 +134,7 @@ class Phase1Pipeline:
             video, cfg, self._court_by_hand(homography_matrix), errors, work.watching,
             progress_cb=lambda done, total: _cb(2.0 + 6.0 * done / total, AnalysisStep.CALIBRATING))
         parts = watch(
-            video, detector, found.camera, cfg, work.watching,
+            video, detector, _look_model(cfg, errors), found.camera, cfg, work.watching,
             progress_cb=lambda done, total: _cb(8.0 + 76.0 * min(done / total, 1.0) if total else 8.0, AnalysisStep.DETECTING))
         if _inference_failed(detector.failures, cfg.max_failed_frame_ratio, errors):
             return Phase1Result(success=False, errors=errors)
@@ -130,23 +143,26 @@ class Phase1Pipeline:
 
         court, replays = found.across(parts, video, cfg)
         kept = None if detector.failures.failed else work.tracking / "tracks.parquet"  # nor are the parts where it failed
-        tracks = self._tracks(parts, instants, video.effective_fps, kept, _cb)
+        people, looks = everyone_in(parts)
+        tracks = self._tracks(people, instants, video.effective_fps, kept, _cb)
+        _cb(93.0, AnalysisStep.TEAMS)
+        who = who_is_who(tracks, looks, court, cfg.teams)
         _cb(94.0, AnalysisStep.SIGNALS)
-        timeline = timeline_of(video_path, video.effective_fps, tracks, instants, court, replays, cfg)
+        timeline = timeline_of(video_path, video.effective_fps, who.tracks, instants, court, replays, cfg, who.teams)
         result = self._finish(timeline, found.verdict(court, timeline.live_frames), TrackExporter(output_dir=output_dir), _cb, errors)
         work.tidy()
         return result
 
     def _tracks(
-        self, parts: Sequence[Part], instants: np.ndarray, fps: float, file: Path | None, _cb: ProgressCallback
+        self, people: pl.DataFrame, instants: np.ndarray, fps: float, file: Path | None, _cb: ProgressCallback
     ) -> pl.DataFrame:
-        """Who is who in all the video (`tables.TRACKS`): what an earlier analysis left in that *file* or what is found now,
+        """Those *people* with a number each (`tables.TRACKS`): what an earlier analysis left in that *file* or what is found now,
         which is left there."""
         tracks = None if file is None else read_table(file)
         if tracks is None:
             tracks = follow_everyone(
-                pl.concat([part.detections for part in parts]), instants, tracker_config(self._config, fps),
-                progress_cb=lambda done, total: _cb(84.0 + 10.0 * done / total, AnalysisStep.TRACKING))
+                people, instants, tracker_config(self._config, fps),
+                progress_cb=lambda done, total: _cb(84.0 + 9.0 * done / total, AnalysisStep.TRACKING))
             if file is not None:
                 write_table(file, tracks)
         return tracks
