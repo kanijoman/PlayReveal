@@ -78,7 +78,7 @@ class TestSizeLimit:
     def test_one_that_does_not_fit_in_the_disk_is_507_and_leaves_nothing_regression(self, api, sample_config) -> None:
         """#211. Symptom: an "Internal Server Error" that did not say why."""
         full = OSError(errno.ENOSPC, "No space left on device")
-        with patch("playreveal.api.routers.games._copy_limited", side_effect=full):
+        with patch("playreveal.api.uploaded_video._copy_limited", side_effect=full):
             resp = _upload(api, "match.mp4", b"\x00" * 100, "video/mp4")
         assert resp.status_code == 507 and "No space left on device" in resp.json()["detail"]
         assert _game_dirs(sample_config.output_dir) == []

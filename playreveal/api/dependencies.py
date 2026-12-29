@@ -36,6 +36,14 @@ def game_or_404(game_id: str, session: Session = Depends(db_session)) -> GameSes
     return game
 
 
+def video_or_404(game: GameSession = Depends(game_or_404)) -> Path:  # noqa: B008
+    """The video of a game, which may be outside its folder: whoever has it there can move it."""
+    video = Path(game.video_path)
+    if not video.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"The video is no longer where it was: {video}")
+    return video
+
+
 def summary_or_error(game: GameSession = Depends(game_or_404)) -> TimelineSummary:  # noqa: B008
     """What the report lists of the analysis of a game."""
     if game.timeline_path is None:
