@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from playreveal.identification.models import Team
-from playreveal.matches.models import ChosenMatch
+from playreveal.matches.models import ChosenMatch, Club
 
 
 class ChooseMatchRequest(BaseModel):
@@ -35,11 +35,15 @@ class CompetitionResponse(_Response):
     games: int
 
 
-class MatchSummaryResponse(_Response):
+class SeasonMatchResponse(_Response):
+    competition_id: str
+    stage: str
     code: str
     date: datetime | None  # the local time of the match, without a zone
-    home: str
+    home: str  # as it was called that day
     away: str
+    home_club: str  # as it is called now: the same in all its matches of the season
+    away_club: str
     home_points: int | None
     away_points: int | None
 
@@ -60,6 +64,31 @@ class ClubResponse(_Response):
     first_kit: KitResponse | None
     second_kit: KitResponse | None
     players: list[PlayerResponse]
+
+
+class CardClubResponse(_Response):
+    name: str
+    shirt: str | None  # #rrggbb, the first one
+
+
+class CardMatchResponse(_Response):
+    """What the list of games says of the official match of each."""
+
+    competition: str
+    season: str
+    date: datetime | None
+    home: CardClubResponse
+    away: CardClubResponse
+    home_points: int | None
+    away_points: int | None
+
+    @classmethod
+    def of(cls, chosen: ChosenMatch) -> CardMatchResponse:
+        def club(one: Club) -> CardClubResponse:
+            return CardClubResponse(name=one.name, shirt=one.first_kit.shirt if one.first_kit else None)
+        match = chosen.match
+        return cls(competition=chosen.competition.name, season=chosen.competition.season, date=match.date, home=club(match.home),
+                   away=club(match.away), home_points=match.home_points, away_points=match.away_points)
 
 
 class GameMatchResponse(_Response):

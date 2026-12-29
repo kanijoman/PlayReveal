@@ -1,0 +1,210 @@
+/*
+ * BasketLab design tokens — the single source of the look & feel of the suite (issues #228, #187).
+ * The Android live app is the testbed (apps/live-android imports this file); the web (frontend/) adopts it in U0.
+ *
+ *  - Dark is the default; light follows prefers-color-scheme, and `data-theme="light|dark"` on <html> forces one.
+ *  - Colors come in two forms: `--x` (a color) and `--x-rgb` (space-separated channels, for `rgb(var(--x-rgb) / .5)`
+ *    and Tailwind's `<alpha-value>`). Keep both in sync.
+ *  - Severity (how urgent) and category (what it is about) are separate scales: never reuse one for the other.
+ */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* surfaces and text */
+  --bg: #0d1117;            --bg-rgb: 13 17 23;
+  --surface: #161b22;       --surface-rgb: 22 27 34;
+  --surface-raised: #1c2128;
+  --line: #30363d;          --line-rgb: 48 54 61;
+  --text: #e6edf3;          --text-rgb: 230 237 243;
+  --text-muted: #8b949e;
+  --focus: #fdba74;
+
+  /* brand: basketball orange (actions, selection); green only for "good" data */
+  --accent: #f97316;        --accent-rgb: 249 115 22;
+  --accent-ink: #1a0f06;
+  --ok: #3fb950;
+  --dev-bad: #f85149;       /* the red of a column below the player's own average (box score); the green is --ok */
+
+  /* severity: how urgent an alert is */
+  --sev-critical: #f8564e;  --sev-critical-rgb: 248 86 78;
+  --sev-warning: #d29922;   --sev-warning-rgb: 210 153 34;
+  --sev-info: #58a6ff;      --sev-info-rgb: 88 166 255;
+
+  /* category: what an alert is about (icon + accent) */
+  --cat-faltas: #f472b6;
+  --cat-rotacion: #a78bfa;
+  --cat-rival: #fb923c;
+  --cat-juego: #38bdf8;
+  --cat-ritmo: #34d399;
+  --cat-alineacion: #2dd4bf;
+  --cat-descanso: #f472b6;
+  --cat-resumen: #facc15;
+  --cat-probabilidad: #818cf8;
+
+  /* pace card: faster / slower than usual (neutral colors, not good/bad) */
+  --pace-fast: #f59e0b;
+  --pace-slow: #60a5fa;
+
+  /* web (#188): channels of existing colours, more text and data tones, quartiles, charts and depth */
+  --surface-raised-rgb: 28 33 40;
+  --text-muted-rgb: 139 148 158;
+  --focus-rgb: 253 186 116;
+  --ok-rgb: 63 185 80;
+  --text-faint: #8b949e;    --text-faint-rgb: 139 148 158;     /* AA on every surface (#197); equal to the muted text of the dark theme */
+  --accent-text: #fdba74;   --accent-text-rgb: 253 186 116;
+  --accent-solid: #f97316;
+  --accent-hover: #fb923c;
+  --secondary: #3b82f6;     --secondary-rgb: 59 130 246;
+  --secondary-text: #60a5fa;--secondary-text-rgb: 96 165 250;
+  --secondary-solid: #2563eb;    /* the blue of a filled button: white text on it is AA (#197) */
+  --secondary-hover: #1d4ed8;
+  --bad: #f85149;           --bad-rgb: 248 81 73;
+  --warn: #d29922;          --warn-rgb: 210 153 34;
+  --ok-text: #3fb950;         --ok-text-rgb: 63 185 80;
+  --warn-text: #d29922;       --warn-text-rgb: 210 153 34;
+  --bad-text: #ff7b72;        --bad-text-rgb: 255 123 114;
+  --q1-bg: #14532d; --q1-text: #4ade80;  --q2-bg: #5a3e00; --q2-text: #fde047;
+  --q3-bg: #3d2000; --q3-text: #fb923c;  --q4-bg: #500000; --q4-text: #f87171;
+  --chart-1: #f97316; --chart-2: #58a6ff; --chart-3: #3fb950; --chart-4: #d29922;
+  --chart-5: #a78bfa; --chart-6: #f472b6; --chart-7: #2dd4bf; --chart-8: #f85149;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, .4), 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-panel: 0 4px 24px rgba(0, 0, 0, .5);
+  --shadow-glow: 0 0 12px rgba(249, 115, 22, .25);
+  --on-data: #0d1117;         /* ink over a bubble of data colour (ok/warn/bad): the bright tones of the dark theme take a dark one */
+
+  /* shape and rhythm */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --touch: 44px;            /* minimum touch target */
+
+  /* type */
+  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', var(--font-sans);   /* titles and key figures (web) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.85rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 2rem;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f6f8fa;           --bg-rgb: 246 248 250;
+    --surface: #ffffff;      --surface-rgb: 255 255 255;
+    --surface-raised: #f0f3f6;
+    --line: #d0d7de;         --line-rgb: 208 215 222;
+    --text: #1f2328;         --text-rgb: 31 35 40;
+    --text-muted: #59636e;
+    --focus: #c2410c;
+    --accent: #ea580c;       --accent-rgb: 234 88 12;
+    --accent-ink: #ffffff;
+    --ok: #1a7f37;
+    --dev-bad: #cf222e;
+    --sev-critical: #be1f2a; --sev-critical-rgb: 190 31 42;
+    --sev-warning: #895c00;  --sev-warning-rgb: 137 92 0;
+    --sev-info: #0863cd;     --sev-info-rgb: 8 99 205;
+    --cat-faltas: #b0347e;
+    --cat-rotacion: #6639ba;
+    --cat-rival: #ad4600;
+    --cat-juego: #0a69a8;
+    --cat-ritmo: #187545;
+    --cat-alineacion: #0f726b;
+    --cat-descanso: #be185d;
+    --cat-resumen: #935906;
+    --cat-probabilidad: #4338ca;
+    --pace-fast: #b45309;
+    --pace-slow: #1d4ed8;
+    /* web (#188): channels of existing colours, more text and data tones, quartiles, charts and depth */
+    --surface-raised-rgb: 240 243 246;
+    --text-muted-rgb: 89 99 110;
+    --focus-rgb: 194 65 12;
+    --ok-rgb: 26 127 55;
+    --text-faint: #5d6670;  --text-faint-rgb: 93 102 112;
+    --accent-text: #9a3412; --accent-text-rgb: 154 52 18;
+    --accent-solid: #c2410c;
+    --accent-hover: #9a3412;
+    --secondary: #0969da;   --secondary-rgb: 9 105 218;
+    --secondary-text: #0550ae;--secondary-text-rgb: 5 80 174;
+    --secondary-solid: #0969da;
+    --secondary-hover: #0550ae;
+    --bad: #cf222e;         --bad-rgb: 207 34 46;
+    --warn: #9a6700;        --warn-rgb: 154 103 0;
+    --ok-text: #116329;         --ok-text-rgb: 17 99 41;
+    --warn-text: #7d4e00;       --warn-text-rgb: 125 78 0;
+    --bad-text: #a40e26;        --bad-text-rgb: 164 14 38;
+    --q1-bg: #dafbe1; --q1-text: #116329;  --q2-bg: #fff8c5; --q2-text: #7d4e00;
+    --q3-bg: #ffe2cc; --q3-text: #9a3412;  --q4-bg: #ffebe9; --q4-text: #a40e26;
+    --chart-1: #ea580c; --chart-2: #0969da; --chart-3: #1a7f37; --chart-4: #9a6700;
+    --chart-5: #6639ba; --chart-6: #bf3989; --chart-7: #0f766e; --chart-8: #cf222e;
+    --shadow-card: 0 1px 3px rgba(31, 35, 40, .12), 0 1px 2px rgba(31, 35, 40, .08);
+    --shadow-panel: 0 8px 24px rgba(31, 35, 40, .12);
+    --shadow-glow: 0 0 12px rgba(234, 88, 12, .2);
+    --on-data: #ffffff;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f8fa;           --bg-rgb: 246 248 250;
+  --surface: #ffffff;      --surface-rgb: 255 255 255;
+  --surface-raised: #f0f3f6;
+  --line: #d0d7de;         --line-rgb: 208 215 222;
+  --text: #1f2328;         --text-rgb: 31 35 40;
+  --text-muted: #59636e;
+  --focus: #c2410c;
+  --accent: #ea580c;       --accent-rgb: 234 88 12;
+  --accent-ink: #ffffff;
+  --ok: #1a7f37;
+  --dev-bad: #cf222e;
+  --sev-critical: #be1f2a; --sev-critical-rgb: 190 31 42;
+  --sev-warning: #895c00;  --sev-warning-rgb: 137 92 0;
+  --sev-info: #0863cd;     --sev-info-rgb: 8 99 205;
+  --cat-faltas: #b0347e;
+  --cat-rotacion: #6639ba;
+  --cat-rival: #ad4600;
+  --cat-juego: #0a69a8;
+  --cat-ritmo: #187545;
+  --cat-alineacion: #0f726b;
+  --cat-descanso: #be185d;
+  --cat-resumen: #935906;
+  --cat-probabilidad: #4338ca;
+  --pace-fast: #b45309;
+  --pace-slow: #1d4ed8;
+  /* web (#188): channels of existing colours, more text and data tones, quartiles, charts and depth */
+  --surface-raised-rgb: 240 243 246;
+  --text-muted-rgb: 89 99 110;
+  --focus-rgb: 194 65 12;
+  --ok-rgb: 26 127 55;
+  --text-faint: #5d6670;    --text-faint-rgb: 93 102 112;
+  --accent-text: #9a3412;   --accent-text-rgb: 154 52 18;
+  --accent-solid: #c2410c;
+  --accent-hover: #9a3412;
+  --secondary: #0969da;     --secondary-rgb: 9 105 218;
+  --secondary-text: #0550ae;--secondary-text-rgb: 5 80 174;
+  --secondary-solid: #0969da;
+  --secondary-hover: #0550ae;
+  --bad: #cf222e;           --bad-rgb: 207 34 46;
+  --warn: #9a6700;          --warn-rgb: 154 103 0;
+  --ok-text: #116329;         --ok-text-rgb: 17 99 41;
+  --warn-text: #7d4e00;       --warn-text-rgb: 125 78 0;
+  --bad-text: #a40e26;        --bad-text-rgb: 164 14 38;
+  --q1-bg: #dafbe1; --q1-text: #116329;  --q2-bg: #fff8c5; --q2-text: #7d4e00;
+  --q3-bg: #ffe2cc; --q3-text: #9a3412;  --q4-bg: #ffebe9; --q4-text: #a40e26;
+  --chart-1: #ea580c; --chart-2: #0969da; --chart-3: #1a7f37; --chart-4: #9a6700;
+  --chart-5: #6639ba; --chart-6: #bf3989; --chart-7: #0f766e; --chart-8: #cf222e;
+  --shadow-card: 0 1px 3px rgba(31, 35, 40, .12), 0 1px 2px rgba(31, 35, 40, .08);
+  --shadow-panel: 0 8px 24px rgba(31, 35, 40, .12);
+  --shadow-glow: 0 0 12px rgba(234, 88, 12, .2);
+  --on-data: #ffffff;
+}

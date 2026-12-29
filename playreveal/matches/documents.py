@@ -40,6 +40,7 @@ def read_summary(document: Document) -> MatchSummary:
     """The same, without the players. Raises ValueError if it is not that of a match."""
     match = read_match(document)
     return MatchSummary(code=match.code, date=match.date, home=match.home.name, away=match.away.name,
+                        home_id=match.home.id, away_id=match.away.id,
                         home_points=match.home_points, away_points=match.away_points)
 
 

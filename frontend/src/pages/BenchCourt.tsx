@@ -35,13 +35,13 @@ export default function BenchCourt() {
   ));
   useEffect(() => settleBlocked(leaving, t.benchCourtUnsaved), [leaving, t]);
 
-  if (clips.isLoading) return <p className="p-6 text-sm text-gray-400">{t.loading}</p>;
+  if (clips.isLoading) return <p className="text-sm text-ink-muted">{t.loading}</p>;
   // Only when there is nothing to show: leaving the editor would lose the points not saved yet.
   if (clips.isLoadingError) {
-    return <p role="alert" className="p-6 text-sm text-red-400">{t.benchCourtLoadError} {clips.error.message}</p>;
+    return <p role="alert" className="text-sm text-bad-text">{t.benchCourtLoadError} {clips.error.message}</p>;
   }
   const list = clips.data ?? [];
-  if (list.length === 0) return <p className="p-6 text-sm text-gray-400">{t.benchCourtNoClips}</p>;
+  if (list.length === 0) return <p className="text-sm text-ink-muted">{t.benchCourtNoClips}</p>;
 
   const clip = list.find((c) => c.clip_id === clipId) ?? list[0];
   const frames = clip.frames.map((f) => f.frame);
@@ -57,23 +57,23 @@ export default function BenchCourt() {
     else apply();
   }
 
-  const navButton = 'px-3 py-1 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800';
+  const navButton = 'px-3 py-1 rounded border border-line text-sm text-ink hover:bg-line';
   return (
-    <div className="p-6 space-y-4">
+    <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold mb-1">{t.benchCourtTitle}</h1>
-        <p className="text-sm text-gray-400">{t.benchCourtHint}</p>
+        <h1 className="text-2xl font-bold mb-1">{t.benchCourtTitle}</h1>
+        <p className="text-sm text-ink-muted">{t.benchCourtHint}</p>
       </div>
       {clips.isRefetchError && (
-        <p role="alert" className="text-sm text-red-400">{t.benchCourtLoadError} {clips.error.message}</p>
+        <p role="alert" className="text-sm text-bad-text">{t.benchCourtLoadError} {clips.error.message}</p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <label className="text-sm text-gray-400">
+        <label className="text-sm text-ink-muted">
           {t.benchCourtClip}
           <select
             value={clip.clip_id}
             onChange={(e) => go(e.target.value, null)}
-            className="ml-2 rounded border border-gray-600 bg-gray-800 px-2 py-1 text-sm text-white"
+            className="ml-2 rounded border border-line bg-surface px-2 py-1 text-sm text-ink"
           >
             {list.map((c) => (
               <option key={c.clip_id} value={c.clip_id}>

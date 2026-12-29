@@ -12,12 +12,12 @@ interface Props {
 
 // Green: the points checked agree; yellow: it cannot be told; red: some point is off (#185).
 const TONE: Record<CourtVerdict, string> = {
-  agree: 'text-green-400',
-  agreePartly: 'text-green-400',
-  agreeUnchecked: 'text-yellow-400',
-  exact: 'text-gray-300',
-  deviating: 'text-red-400',
-  unclear: 'text-yellow-400',
+  agree: 'text-ok-text',
+  agreePartly: 'text-ok-text',
+  agreeUnchecked: 'text-warn-text',
+  exact: 'text-ink',
+  deviating: 'text-bad-text',
+  unclear: 'text-warn-text',
 };
 const ALERTS: CourtVerdict[] = ['agreeUnchecked', 'deviating', 'unclear'];
 
@@ -44,19 +44,19 @@ function message(t: Translations, overlay: CourtOverlayResponse, verdict: CourtV
 
 /** Red: off the others; yellow: nothing checks it (#185). */
 function rowTone(overlay: CourtOverlayResponse, id: string): string {
-  if (overlay.deviating.includes(id)) return 'text-red-400';
-  return overlay.unchecked.includes(id) ? 'text-yellow-400' : 'text-gray-300';
+  if (overlay.deviating.includes(id)) return 'text-bad-text';
+  return overlay.unchecked.includes(id) ? 'text-warn-text' : 'text-ink';
 }
 
 /** What the court drawn says about the points (#183): whether they fix it, which disagree, which
  * nothing checks (#185), how far each is. */
 export default function CourtFitPanel({ overlay, error }: Props) {
   const t = useT();
-  if (error) return <p role="alert" className="text-sm text-red-400">{t.benchCourtFitError} {error.message}</p>;
-  if (!overlay) return <p className="text-sm text-gray-400">{t.benchCourtChecking}</p>;
+  if (error) return <p role="alert" className="text-sm text-bad-text">{t.benchCourtFitError} {error.message}</p>;
+  if (!overlay) return <p className="text-sm text-ink-muted">{t.benchCourtChecking}</p>;
   if (overlay.status !== 'ok') {
     return (
-      <p className="text-sm text-yellow-400">
+      <p className="text-sm text-warn-text">
         {overlay.status === 'too_few' ? t.benchCourtTooFew : t.benchCourtDegenerate}
       </p>
     );
@@ -69,10 +69,10 @@ export default function CourtFitPanel({ overlay, error }: Props) {
         {message(t, overlay, verdict)}
       </p>
       {overlay.unchecked.length > 0 && (
-        <p className="text-sm text-yellow-400">{t.benchCourtUnchecked} {labels(t, overlay.unchecked)}</p>
+        <p className="text-sm text-warn-text">{t.benchCourtUnchecked} {labels(t, overlay.unchecked)}</p>
       )}
       <table className="w-full text-xs">
-        <thead className="text-gray-400">
+        <thead className="text-ink-muted">
           <tr>
             <th className="text-left font-normal">{t.benchCourtPoint}</th>
             <th className="text-right font-normal">{t.benchCourtResidual}</th>

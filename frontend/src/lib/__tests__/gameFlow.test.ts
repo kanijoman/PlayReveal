@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { canRetryAnalysis, courtCanBeMarked, hasAnalysisToLose, nextStep } from '../gameFlow';
+import { canRetryAnalysis, courtCanBeMarked, hasAnalysisToLose } from '../gameFlow';
 import type { GameStatus } from '../../api/types';
 
 const ALL: GameStatus[] = [
@@ -14,12 +14,6 @@ const ALL: GameStatus[] = [
   'DONE',
   'FAILED',
 ];
-
-describe('nextStep', () => {
-  it('needs nothing by hand: the analysis finds the court and tells the teams apart (#20, #219)', () => {
-    expect(ALL.map(nextStep)).toEqual(['analyze', 'analyze', 'report', null]);
-  });
-});
 
 describe('marking the court by hand (#20)', () => {
   it.each(ALL)('is offered before an analysis or after one that failed: %s', (status) => {

@@ -172,6 +172,8 @@ class Phase1Config(BaseModel):
 
     # --- Storage ---
     output_dir: Path = Path("outputs")
+    # Where the videos that are already in the computer are looked for, to analyse them without a copy (#223).
+    video_dirs: tuple[Path, ...] = Field(default_factory=lambda: (Path.home() / "Downloads", Path.home() / "Videos"))
     # A match lasts up to two hours and a half, and the ones there are take from 5 to 11 GB in full HD: twice as much fits.
     max_upload_bytes: int = Field(20 * 1024**3, gt=0)
 
@@ -317,7 +319,7 @@ def _set_by_field() -> dict[str, object]:
 
 
 def _section_overrides() -> dict[str, object]:
-    """Sub-configs built from their PLAYREVEAL_* variables."""
+    """Sub-configs, and the folders of videos, built from their PLAYREVEAL_* variables."""
     import os
 
     kwargs = _set_by_field()
@@ -332,6 +334,8 @@ def _section_overrides() -> dict[str, object]:
                    if (v := os.getenv(env))}
     if calibration:
         kwargs["calibration"] = CalibrationConfig(**calibration)
+    if folders := os.getenv("PLAYREVEAL_VIDEO_DIRS"):
+        kwargs["video_dirs"] = tuple(Path(one) for one in folders.split(os.pathsep) if one.strip())
     margin = os.getenv("PLAYREVEAL_PLAY_MARGIN_M")
     if margin:
         kwargs["play_filter"] = PlayFilterConfig(margin_m=float(margin))

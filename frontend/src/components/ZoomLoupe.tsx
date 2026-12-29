@@ -9,10 +9,10 @@ export default function ZoomLoupe({ canvasRef }: { canvasRef: Ref<HTMLCanvasElem
         ref={canvasRef}
         width={ZOOM.width}
         height={ZOOM.height}
-        className="border-2 border-blue-400 rounded shadow-lg"
+        className="border-2 border-accent rounded shadow-lg"
         style={{ width: ZOOM.width, height: ZOOM.height, display: 'block' }}
       />
-      <p className="text-center text-xs text-blue-300 mt-0.5">×{ZOOM.factor}</p>
+      <p className="text-center text-xs text-secondary-text mt-0.5">×{ZOOM.factor}</p>
     </div>
   );
 }

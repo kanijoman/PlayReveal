@@ -145,7 +145,7 @@ class TestCollinearPointsReturn422:
             dest_path.parent.mkdir(parents=True, exist_ok=True)
 
             with (
-                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.api.routers.games.save_video"),
                 _patch(
                     "playreveal.config.Phase1Config.game_dir",
                     return_value=dest_path.parent,
@@ -336,9 +336,10 @@ class TestHomographyInjectedIntoPipeline:
             dummy_video = b"\x00" * 64
             dest_path = sample_config.output_dir / "gbug01" / "video.mp4"
             dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(dummy_video)
 
             with (
-                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.api.routers.games.save_video"),
                 _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
             ):
                 create_resp = await api_client.post(
@@ -441,7 +442,7 @@ class TestQualityReportEndpoint:
             dest_path.parent.mkdir(parents=True, exist_ok=True)
 
             with (
-                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.api.routers.games.save_video"),
                 _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
             ):
                 create_resp = await api_client.post(
@@ -481,9 +482,10 @@ class TestQualityReportEndpoint:
             dummy_video = b"\x00" * 64
             dest_path = sample_config.output_dir / "gbug02b" / "video.mp4"
             dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(dummy_video)
 
             with (
-                _patch("playreveal.api.routers.games._save_video"),
+                _patch("playreveal.api.routers.games.save_video"),
                 _patch("playreveal.config.Phase1Config.game_dir", return_value=dest_path.parent),
             ):
                 create_resp = await api_client.post(
@@ -676,7 +678,7 @@ class TestCalibrationProfilesCRUD:
         import io
 
         dummy_video = io.BytesIO(b"\x00" * 64)
-        with patch("playreveal.api.routers.games._save_video"):
+        with patch("playreveal.api.routers.games.save_video"):
             resp = await api_client.post(
                 "/games",
                 data={"name": "profile_test"},
@@ -724,7 +726,7 @@ class TestCalibrationProfilesCRUD:
 
         async def _run() -> None:
             dummy_video = io.BytesIO(b"\x00" * 64)
-            with patch("playreveal.api.routers.games._save_video"):
+            with patch("playreveal.api.routers.games.save_video"):
                 resp = await api_client.post(
                     "/games",
                     data={"name": "nocal"},

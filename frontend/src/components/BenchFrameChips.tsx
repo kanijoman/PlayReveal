@@ -19,12 +19,12 @@ export default function BenchFrameChips({ frames, selected, onSelect }: Props) {
           onClick={() => onSelect(f.frame)}
           title={f.extracted ? undefined : t.benchCourtNotExtracted}
           className={`px-2 py-1 rounded border text-xs font-mono
-            ${f.frame === selected ? 'border-blue-400 bg-gray-700' : 'border-gray-600 hover:bg-gray-800'}
-            ${f.points > 0 ? 'text-green-400' : 'text-gray-400'}
+            ${f.frame === selected ? 'border-accent bg-surface-raised' : 'border-line hover:bg-line'}
+            ${f.points > 0 ? 'text-ok-text' : 'text-ink-muted'}
             ${f.extracted ? '' : 'opacity-50'}`}
         >
           {f.frame}
-          {f.points > 0 && <span className="text-gray-400"> · {f.points}</span>}
+          {f.points > 0 && <span className="text-ink-muted"> · {f.points}</span>}
         </button>
       ))}
     </div>

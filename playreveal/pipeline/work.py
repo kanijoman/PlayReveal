@@ -43,7 +43,7 @@ _AFTER_TRACKING = frozenset({
     "motion", "ball_contact", "ball_interp_max_gap_s", "ball_interp_max_speed_ms", "min_track_frames", "drop_out_of_play", "play_filter",
     "proximity_max_distance_m", "proximity_max_gap_s", "teams",
     "min_players_per_frame", "quality_max_low_coverage_ratio", "quality_min_avg_confidence", "quality_max_lost_ratio",
-    "output_dir", "max_upload_bytes", "bench_dir", "bench_manifest_path", "bench_court_frames_path", "bench_people_path",
+    "output_dir", "video_dirs", "max_upload_bytes", "bench_dir", "bench_manifest_path", "bench_court_frames_path", "bench_people_path",
 })
 
 # Looking for the camera of the match and going through its video.

@@ -12,7 +12,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from playreveal.api.analysis_task import run_analysis
-from playreveal.api.dependencies import config, db_session, game_or_404, summary_or_error
+from playreveal.api.dependencies import (
+    config,
+    db_session,
+    game_or_404,
+    summary_or_error,
+    video_or_404,
+)
 from playreveal.api.schemas import (
     AnalysisStatusResponse,
     ProximityPageResponse,
@@ -29,7 +35,7 @@ from playreveal.pipeline.steps import AnalysisStep
 router = APIRouter(prefix="/games/{game_id}/analysis", tags=["analysis"])
 
 
-@router.post("/start", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/start", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(video_or_404)])
 def start_analysis(
     game_id: str,
     background_tasks: BackgroundTasks,

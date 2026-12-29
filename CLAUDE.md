@@ -4,7 +4,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 ## Identidad
 Análisis de vídeo de baloncesto (fichero o URL) → estadísticas por jugador (también las que la oficial no da: distancia, velocidad, tiempo con balón), PBP automático y análisis táctico (sistemas ofensivos y defensivos). **Producto de la suite BasketLab en repo aparte**, integrado por contratos: entran plantilla, PBP y SHOTCHART de FEB/FBCYL desde BasketLab; sale un paquete de vídeo versionado.
 **Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · RF-DETR + ByteTrack (supervision) · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
-**Estado (29/12/2026):** analiza de una vez la grabación entera de un partido, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, equipos y árbitros separados solos, repeticiones aparte, señales, informe de calidad), sin pasos a mano; el partido oficial se puede elegir en desplegables y pone nombre a los equipos; sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
+**Estado (29/12/2026):** analiza de una vez la grabación entera de un partido, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, equipos y árbitros separados solos, repeticiones aparte, señales, informe de calidad), sin pasos a mano; el partido oficial se puede elegir por competición y equipo y pone nombre a los equipos; un vídeo del ordenador se analiza sin copiarlo; sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Mapa de documentación (leer cuando…)
 | Doc | Léelo cuando |
@@ -119,6 +119,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **Una repetición se reconoce porque enseña lo que ya salió**, no por el marcador; queda en la línea temporal, sin posiciones (27/12/2026, #19).
 - **Los equipos y los árbitros los separa el análisis**, por cómo visten y dónde están; nadie los marca antes (28/12/2026, #22, #219).
 - **El partido oficial se elige, nunca es obligatorio, y sale del archivo de BasketLab** (29/12/2026, #220).
+- **La web lleva el diseño de BasketLab, copiado, y un vídeo del ordenador no se copia ni se borra** (29/12/2026, #51, #223).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
 - **Python como lenguaje único**; rendimiento por GPU (lotes y media precisión; sin motores exportados mientras no compensen, #60) y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
-from playreveal.api.match_schemas import GameMatchResponse
+from playreveal.api.match_schemas import CardMatchResponse, GameMatchResponse
 from playreveal.db.models import GameStatus
 from playreveal.detection.models import DetectionClass
 from playreveal.identification.models import Team
@@ -42,6 +42,13 @@ class ControlPointIn(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class LocalGameRequest(BaseModel):
+    """A game of a video of `GET /videos`."""
+
+    name: str = Field(..., min_length=1, max_length=255)
+    path: str
+
+
 class SubmitControlPointsRequest(BaseModel):
     points: list[ControlPointIn] = Field(..., min_length=4)
 
@@ -70,8 +77,19 @@ class GameResponse(BaseModel):
     team_a_name: str | None
     team_b_name: str | None
     created_at: UtcDatetime
+    progress_pct: float | None  # of the analysis going on: null when there is none
+    remaining_s: float | None
+    match: CardMatchResponse | None
 
-    model_config = {"from_attributes": True}
+
+class LocalVideoResponse(BaseModel):
+    """One that is already in the computer of the server."""
+
+    path: str
+    name: str
+    folder: str
+    size_bytes: int
+    modified: UtcDatetime
 
 
 class ControlPointSetResponse(BaseModel):
@@ -92,6 +110,7 @@ class GameDetailResponse(BaseModel):
     timeline_path: str | None
     quality_report_path: str | None
     video_filename: str | None = None
+    video_found: bool  # false if it has been moved or deleted
     match: GameMatchResponse | None  # the official one it is of, if somebody has chosen it
 
     model_config = {"from_attributes": True}

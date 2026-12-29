@@ -15,7 +15,7 @@ from playreveal.api.match_schemas import (
     CompetitionResponse,
     GameMatchResponse,
     HomeTeamRequest,
-    MatchSummaryResponse,
+    SeasonMatchResponse,
 )
 from playreveal.api.transitions import hold
 from playreveal.config import Phase1Config
@@ -28,8 +28,9 @@ from playreveal.matches.models import (
     MatchNotFoundError,
     MatchSource,
     MatchSourceError,
-    MatchSummary,
+    SeasonMatch,
 )
+from playreveal.matches.season import season_matches
 
 router = APIRouter(tags=["matches"])
 
@@ -55,10 +56,13 @@ def list_competitions(source: MatchSource = Depends(match_source)) -> list[Compe
     return _asked(source.competitions)
 
 
-@router.get("/competitions/matches", response_model=list[MatchSummaryResponse])
-def list_matches(competition_id: str, source: MatchSource = Depends(match_source)) -> list[MatchSummary]:
-    """From the last one."""
-    return _asked(lambda: source.matches(competition_id))
+@router.get("/competitions/matches", response_model=list[SeasonMatchResponse])
+def list_matches(federation: str, name: str, season: str, source: MatchSource = Depends(match_source)) -> list[SeasonMatch]:
+    """Those of all the stages of a competition in a season, from the last one."""
+    found = _asked(lambda: season_matches(source, federation, name, season))
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"There are no matches of {name} in {season}")
+    return found
 
 
 @router.put("/games/{game_id}/match", response_model=GameMatchResponse)

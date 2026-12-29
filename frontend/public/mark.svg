@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="PlayReveal">
+  <!-- the ball of the suite (BasketLab, design/brand), with a play button over it -->
+  <circle cx="50" cy="50" r="38" fill="#E8651A" stroke="#111111" stroke-width="3"/>
+  <path d="M12 50H88M50 12V88M20.9 25.6Q34 50 20.9 74.4M79.1 25.6Q66 50 79.1 74.4" fill="none" stroke="#111111" stroke-width="3" stroke-linecap="round"/>
+  <path d="M40 30L72 50L40 70Z" fill="#FFFFFF" stroke="#1A2744" stroke-width="5" stroke-linejoin="round"/>
+</svg>

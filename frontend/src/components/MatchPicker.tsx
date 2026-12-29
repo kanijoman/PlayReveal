@@ -1,106 +1,101 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { listCompetitions, listMatches } from '../api/matches';
-import type { MatchChoice, MatchSummaryResponse } from '../api/types';
+import type { CompetitionResponse, MatchChoice, SeasonMatchResponse } from '../api/types';
 import { useLang, useT } from '../i18n';
-import { byDay, levels, matchTitle, type Picked } from '../lib/matchPicker';
+import { cn } from '../lib/cn';
+import { formatDay } from '../lib/format';
+import { clubsOf, levels, matchesOfClub, matchTitle, type Picked } from '../lib/matchPicker';
+import Dropdown from './ui/Dropdown';
 
 /** The archive is published every day, and the API asks for its list again every hour. */
 const LISTS_STALE_MS = 3600_000;
 
-export type PickedMatch = MatchChoice & Pick<MatchSummaryResponse, 'home' | 'away'>;
+export type PickedMatch = MatchChoice & Pick<SeasonMatchResponse, 'home' | 'away'>;
+type OnPick = (match: PickedMatch | null) => void;
 
-function Dropdown({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
-  return (
-    <label className="block text-xs text-gray-400">
-      {label}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-blue-400"
-      >
-        {children}
-      </select>
-    </label>
-  );
-}
-
-/** Competition, season, stage, day and match. What is chosen goes to `onPick`, and null while there is no match. */
-export default function MatchPicker({ onPick }: { onPick: (match: PickedMatch | null) => void }) {
+/** Competition, season, club and match (#224). What is chosen goes to `onPick`, and null while there is no match. */
+export default function MatchPicker({ onPick }: { onPick: OnPick }) {
   const t = useT();
   const [picked, setPicked] = useState<Picked>({});
   const { data: all, error } = useQuery({ queryKey: ['competitions'], queryFn: listCompetitions, retry: false, staleTime: LISTS_STALE_MS });
 
-  if (error && !all) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
-  if (!all) return <p className="text-gray-400 text-sm">{t.loadingCompetitions}</p>;
+  if (error && !all) return <p className="text-sm text-warn-text">{t.matchesUnavailable} {error.message}</p>;
+  if (!all) return <p className="text-sm text-ink-muted">{t.loadingCompetitions}</p>;
 
-  const { federations, name, seasons, season, groups, competitionId } = levels(all, picked);
+  const { federations, seasons, season } = levels(all, picked);
+  const { federation, name } = picked;
   function pick(next: Picked) {
     setPicked(next);
     onPick(null);
   }
+  function pickCompetition(value: string) {
+    const [of, ...rest] = value.split('|');
+    pick(value ? { federation: of as CompetitionResponse['federation'], name: rest.join('|') } : {});
+  }
 
   return (
-    <div className="space-y-3">
-      <Dropdown label={t.competition} value={name} onChange={(value) => pick({ name: value })}>
-        <option value="">{t.pickCompetition}</option>
-        {federations.map(({ federation, names }) => (
-          <optgroup key={federation} label={federation.toUpperCase()}>
-            {names.map((one) => <option key={one}>{one}</option>)}
-          </optgroup>
-        ))}
-      </Dropdown>
-      {name && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Dropdown label={t.season} value={season} onChange={(value) => pick({ name, season: value })}>
-            {seasons.map((one) => <option key={one}>{one}</option>)}
-          </Dropdown>
-          <Dropdown label={t.stage} value={competitionId} onChange={(value) => pick({ name, season, competitionId: value })}>
-            {groups.length > 1 && <option value="">{t.pickStage}</option>}
-            {groups.map((one) => <option key={one.id} value={one.id}>{one.group || one.name}</option>)}
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="sm:col-span-2">
+          <Dropdown label={t.competition} value={name ? `${federation}|${name}` : ''} onChange={pickCompetition}>
+            <option value="">{t.pickCompetition}</option>
+            {federations.map((one) => (
+              <optgroup key={one.federation} label={one.federation.toUpperCase()}>
+                {one.names.map((its) => <option key={its} value={`${one.federation}|${its}`}>{its}</option>)}
+              </optgroup>
+            ))}
           </Dropdown>
         </div>
-      )}
-      {competitionId && <MatchOfGroup key={competitionId} competitionId={competitionId} onPick={onPick} />}
+        {name && (
+          <Dropdown label={t.season} value={season} onChange={(value) => pick({ federation, name, season: value })}>
+            {seasons.map((one) => <option key={one}>{one}</option>)}
+          </Dropdown>
+        )}
+      </div>
+      {federation && name && <MatchOfClub key={`${federation}|${name}|${season}`} {...{ federation, name, season, onPick }} />}
     </div>
   );
 }
 
-function MatchOfGroup({ competitionId, onPick }: { competitionId: string; onPick: (match: PickedMatch | null) => void }) {
+function MatchOfClub({ onPick, ...asked }: { federation: string; name: string; season: string; onPick: OnPick }) {
   const t = useT();
   const { lang } = useLang();
-  const [chosenDay, setDay] = useState<string | null>(null);  // '' is that of the matches without a date
-  const [code, setCode] = useState('');
+  const [club, setClub] = useState('');
+  const [chosen, setChosen] = useState<SeasonMatchResponse | null>(null);
   const { data: matches, error } = useQuery({
-    queryKey: ['matches', competitionId], queryFn: () => listMatches(competitionId), retry: false, staleTime: LISTS_STALE_MS,
+    queryKey: ['matches', asked.federation, asked.name, asked.season], queryFn: () => listMatches(asked), retry: false, staleTime: LISTS_STALE_MS,
   });
 
-  if (error && !matches) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
-  if (!matches) return <p className="text-gray-400 text-sm">{t.loadingMatches}</p>;
+  if (error && !matches) return <p className="text-sm text-warn-text">{t.matchesUnavailable} {error.message}</p>;
+  if (!matches) return <p className="text-sm text-ink-muted">{t.loadingMatches}</p>;
 
-  const days = byDay(matches);
-  const day = days.length === 1 ? days[0] : days.find((one) => one.day === chosenDay);
-  const dayName = (iso: string) => iso
-    ? new Date(`${iso}T00:00:00`).toLocaleDateString(lang === 'es' ? 'es-ES' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-    : t.unknownDate;
-
-  function pick(value: string) {
-    setCode(value);
-    const match = matches?.find((one) => one.code === value);
-    onPick(match ? { competition_id: competitionId, code: value, home: match.home, away: match.away } : null);
+  function pick(match: SeasonMatchResponse | null) {
+    setChosen(match);
+    onPick(match && { competition_id: match.competition_id, code: match.code, home: match.home, away: match.away });
   }
 
+  const isChosen = (match: SeasonMatchResponse) => chosen?.competition_id === match.competition_id && chosen.code === match.code;
   return (
     <>
-      <Dropdown label={t.matchDay} value={day ? day.day || 'unknown' : ''} onChange={(value) => { setDay(value === 'unknown' ? '' : value || null); pick(''); }}>
-        {days.length > 1 && <option value="">{t.pickDay}</option>}
-        {days.map((one) => <option key={one.day} value={one.day || 'unknown'}>{dayName(one.day)}</option>)}
+      <Dropdown label={t.club} value={club} onChange={(value) => { setClub(value); pick(null); }}>
+        <option value="">{t.pickClub}</option>
+        {clubsOf(matches).map((one) => <option key={one}>{one}</option>)}
       </Dropdown>
-      {day && (
-        <Dropdown label={t.match} value={code} onChange={pick}>
-          <option value="">{t.pickMatch}</option>
-          {day.matches.map((one) => <option key={one.code} value={one.code}>{matchTitle(one)}</option>)}
-        </Dropdown>
+      {club && (
+        <ul aria-label={t.match} className="max-h-72 divide-y divide-line overflow-y-auto rounded border border-line">
+          {matchesOfClub(matches, club).map((match) => (
+            <li key={`${match.competition_id} ${match.code}`}>
+              <button type="button" onClick={() => pick(match)} aria-pressed={isChosen(match)}
+                className={cn('w-full px-3 py-2 text-left text-sm hover:bg-surface-raised', isChosen(match) && 'bg-accent/20 hover:bg-accent/20')}>
+                <span className="block font-medium">{matchTitle(match)}</span>
+                <span className="block text-xs text-ink-muted">
+                  {[match.date ? formatDay(match.date, lang) : t.unknownDate, match.stage].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );

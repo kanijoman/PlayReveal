@@ -116,17 +116,17 @@ export default function Calibrate() {
   if (!id) return null;
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-bold mb-1">{t.calibrateTitle}</h1>
-      <p className="text-sm text-yellow-400 mb-1">{t.markCourtHint}</p>
-      <p className="text-sm text-gray-400 mb-4">{t.calibrateHint}</p>
+    <div>
+      <h1 className="text-2xl font-bold mb-1">{t.calibrateTitle}</h1>
+      <p className="text-sm text-warn-text mb-1">{t.markCourtHint}</p>
+      <p className="text-sm text-ink-muted mb-4">{t.calibrateHint}</p>
 
       {/* ── Frame selector ── */}
       {loadingFrames && (
-        <p className="text-xs text-gray-400 mb-4">{t.loadingFrames}</p>
+        <p className="text-xs text-ink-muted mb-4">{t.loadingFrames}</p>
       )}
       {framesFailed && (
-        <p role="alert" className="text-sm text-red-400 mb-4">{t.framesLoadError}</p>
+        <p role="alert" className="text-sm text-bad-text mb-4">{t.framesLoadError}</p>
       )}
       {candidateFrames && candidateFrames.length > 0 && (
         <FramePicker
@@ -152,26 +152,26 @@ export default function Calibrate() {
           />
 
           {/* Action buttons — below the picker */}
-          {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
+          {error && <p className="mt-3 text-bad-text text-sm">{error}</p>}
           <div className="mt-4 flex gap-3">
             <button
               onClick={() => calculate()}
               disabled={isPending}
-              className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-5 py-2 rounded text-sm"
+              className="btn-primary"
             >
               {isPending ? t.calculating : t.calcHomography}
             </button>
             {verdict?.canContinue && (
               <button
                 onClick={() => navigate(`/games/${id}`)}
-                className="bg-green-600 hover:bg-green-500 text-white px-5 py-2 rounded text-sm"
+                className="btn-primary"
               >
                 {t.continue}
               </button>
             )}
             <button
               onClick={() => navigate('/')}
-              className="text-gray-400 hover:text-white px-4 py-2 text-sm"
+              className="text-ink-muted hover:text-ink px-4 py-2 text-sm"
             >
               {t.cancel}
             </button>
@@ -183,12 +183,12 @@ export default function Calibrate() {
 
           {/* Load saved profile */}
           {profiles && profiles.length > 0 && (
-            <div className="bg-gray-800 rounded p-3 space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{t.loadProfile}</p>
+            <div className="card p-3 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{t.loadProfile}</p>
               <select
                 value={selectedProfileId}
                 onChange={(e) => setSelectedProfileId(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm focus:outline-none"
+                className="input"
               >
                 <option value="">— {t.selectProfile} —</option>
                 {profiles.map((p) => (
@@ -201,14 +201,14 @@ export default function Calibrate() {
                 <button
                   onClick={() => applyProfile()}
                   disabled={selectedProfileId === '' || applyingProfile}
-                  className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-3 py-1.5 rounded text-sm"
+                  className="btn-primary flex-1"
                 >
                   {applyingProfile ? t.applying : t.applyProfile}
                 </button>
                 {selectedProfileId !== '' && (
                   <button
                     onClick={() => runIfConfirmed(t.confirmDeleteProfile, () => deleteProfile(selectedProfileId as number))}
-                    className="text-red-400 hover:text-red-300 text-xs px-2"
+                    className="text-bad-text hover:text-bad text-xs px-2"
                   >
                     {t.deleteProfile}
                   </button>
@@ -219,20 +219,20 @@ export default function Calibrate() {
 
           {/* Verdict of the backend: error, validated or not, mis-clicked points */}
           {calibration && verdict && (
-            <div className="bg-gray-800 rounded p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">
+            <div className="card p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted mb-1">
                 {t.reprojectionErrorLabel}
               </p>
-              <p className="text-lg font-semibold text-green-400">
+              <p className="text-lg font-semibold text-ok-text">
                 {calibration.reprojection_error !== null ? `${calibration.reprojection_error.toFixed(3)} m` : '—'}
               </p>
               <p className="text-xs mt-0.5">
-                {verdict.quality === 'verified' && <span className="text-green-400">{t.qualityExcellent}</span>}
-                {verdict.quality === 'rejected' && <span className="text-red-400">{t.qualityTooHigh}</span>}
-                {verdict.quality === 'notVerifiable' && <span className="text-yellow-400">{t.calibrationNotVerifiable}</span>}
+                {verdict.quality === 'verified' && <span className="text-ok-text">{t.qualityExcellent}</span>}
+                {verdict.quality === 'rejected' && <span className="text-bad-text">{t.qualityTooHigh}</span>}
+                {verdict.quality === 'notVerifiable' && <span className="text-warn-text">{t.calibrationNotVerifiable}</span>}
               </p>
               {verdict.outlierIndices.length > 0 && (
-                <p className="text-xs text-red-400 mt-1">
+                <p className="text-xs text-bad-text mt-1">
                   {t.calibrationOutliers} {verdict.outlierIndices.map((i) => i + 1).join(', ')}
                 </p>
               )}
@@ -242,35 +242,35 @@ export default function Calibrate() {
           {/* Bird's-eye preview */}
           {calibration && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">{t.birdEyePreview}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted mb-1">{t.birdEyePreview}</p>
               <img
                 src={`data:image/jpeg;base64,${calibration.bird_eye_view_base64}`}
                 alt={t.birdEyePreview}
-                className="w-full border border-gray-600 rounded"
+                className="w-full border border-line rounded"
               />
             </div>
           )}
 
           {/* Save as reusable profile: only a verified calibration */}
           {verdict?.canSaveProfile && (
-            <div className="border-t border-gray-700 pt-4 space-y-2">
-              <p className="text-sm text-gray-300">{t.saveAsProfile}</p>
+            <div className="border-t border-line pt-4 space-y-2">
+              <p className="text-sm text-ink">{t.saveAsProfile}</p>
               <input
                 type="text"
                 value={profileName}
                 onChange={(e) => setProfileName(e.target.value)}
                 placeholder={t.profileNamePlaceholder}
-                className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400"
+                className="input"
               />
               <button
                 onClick={() => saveProfile()}
                 disabled={!profileName.trim() || savingProfile}
-                className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white px-4 py-1.5 rounded text-sm"
+                className="btn-primary w-full"
               >
                 {savingProfile ? t.saving : t.saveProfile}
               </button>
               {profileSavedMsg && (
-                <p className="text-xs text-green-400">{t.profileSaved}</p>
+                <p className="text-xs text-ok-text">{t.profileSaved}</p>
               )}
             </div>
           )}

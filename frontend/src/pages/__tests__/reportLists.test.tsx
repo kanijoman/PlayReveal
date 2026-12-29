@@ -10,7 +10,7 @@ import api from '../../api/client';
 import { getProximityPage, getTrackPage } from '../../api/games';
 import type { ProximityStretchResponse, Team, TeamResponse, TrackSummaryResponse } from '../../api/types';
 import { TRANSLATIONS } from '../../i18n/translations';
-import Report from '../Report';
+import GameDetail from '../GameDetail';
 
 const t = TRANSLATIONS.es;
 
@@ -25,14 +25,14 @@ const fifty = <Row,>(row: (id: number) => Row): Row[] => Array.from({ length: 50
 /** The report of a game with those pages of its two lists, or the errors that came instead, as text. */
 function report(lists: Record<string, unknown>, analysed = true, teams?: TeamResponse[]): string {
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
-  client.setQueryData(['games', 'g1'], { id: 'g1', name: 'Coruña', status: 'DONE', timeline_path: analysed ? 'timeline.json' : null });
+  client.setQueryData(['games', 'g1'], { id: 'g1', name: 'Coruña', status: 'DONE', timeline_path: analysed ? 'timeline.json' : null, match: null });
   if (teams) client.setQueryData(['teams', 'g1'], teams);
   for (const [name, page] of Object.entries(lists)) {
     const query = client.getQueryCache().build(client, { queryKey: [name, 'g1', 0] });
     if (page instanceof Error) query.setState({ status: 'error', error: page });
     else query.setData(page);
   }
-  const router = createMemoryRouter([{ path: '/games/:id', element: <Report /> }], { initialEntries: ['/games/g1'] });
+  const router = createMemoryRouter([{ path: '/games/:id', element: <GameDetail /> }], { initialEntries: ['/games/g1'] });
   return renderToString(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
