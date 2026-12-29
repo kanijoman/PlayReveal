@@ -47,7 +47,6 @@ class TestMissingWeights:
         ({"rfdetr_size": "nano"}, {RFDETR_WEIGHTS["nano"], "lines.pt"}),
         ({"detector_backend": "yolo"}, {"yolo.pt", "lines.pt"}),
         ({"detector_backend": "yolo", "ball_model_path": Path("ball.pt")}, {"yolo.pt", "ball.pt", "lines.pt"}),
-        ({"roboflow_model_id": "proj/1"}, {"lines.pt"}),  # the hosted detector has none here
     ])
     def test_only_those_that_the_analysis_would_load(
         self, settings: dict[str, object], expected: set[str], cfg: Phase1Config

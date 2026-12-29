@@ -34,8 +34,8 @@ print(",".join(loaded))
     "module",
     [
         "playreveal.api.main",
-        "playreveal.identification.team_clusterer",
-        "playreveal.identification.color_extractor",
+        "playreveal.identification.looks",
+        "playreveal.identification.teams",
         "playreveal.court.homography",
         "playreveal.ingestion.video_reader",
         "playreveal.ingestion.preprocessor",

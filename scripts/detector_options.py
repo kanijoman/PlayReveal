@@ -29,9 +29,8 @@ def parse_with_detector(parser: argparse.ArgumentParser, cfg: Phase1Config, argv
 
 
 def detector_settings(args: argparse.Namespace) -> dict[str, object]:
-    """The part of the configuration that it sets, without the hosted model that the environment may name: it would
-    run instead of the detector asked for."""
+    """The part of the configuration that it sets."""
     return {
-        "roboflow_model_id": None, "detector_backend": args.backend, "model_path": args.model, "device": args.device,
+        "detector_backend": args.backend, "model_path": args.model, "device": args.device,
         "rfdetr_size": args.rfdetr_size, "rfdetr_weights_dir": args.rfdetr_weights_dir,
     }

@@ -43,7 +43,6 @@ _AFTER_TRACKING = frozenset({
     "motion", "ball_contact", "ball_interp_max_gap_s", "ball_interp_max_speed_ms", "min_track_frames", "drop_out_of_play", "play_filter",
     "proximity_max_distance_m", "proximity_max_gap_s", "teams",
     "min_players_per_frame", "quality_max_low_coverage_ratio", "quality_min_avg_confidence", "quality_max_lost_ratio",
-    "color_sample_frames", "jersey_region_ratio", "n_team_clusters", "min_jersey_region_px", "jersey_color",
     "output_dir", "max_upload_bytes", "bench_dir", "bench_manifest_path", "bench_court_frames_path", "bench_people_path",
 })
 

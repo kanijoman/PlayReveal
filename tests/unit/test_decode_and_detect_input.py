@@ -9,7 +9,6 @@ import cv2
 import numpy as np
 import pytest
 
-from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
 from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import FramePreprocessor, ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame, VideoReader
@@ -89,14 +88,3 @@ class TestLocalDetectorSeesTheOriginalFrame:
         assert kwargs["imgsz"] == 640
         box = batch.detections[0].bbox
         assert (box.x_min, box.y_min, box.x_max, box.y_max) == (10.0, 20.0, 50.0, 90.0)
-
-    def test_roboflow_still_sends_the_resized_frame_and_scales_its_boxes_back(self) -> None:
-        detector = RoboflowPlayerDetector(model_id="m/1", api_key="k")
-        detector._client = MagicMock()
-        detector._client.infer.return_value = {
-            "predictions": [{"x": 50.0, "y": 100.0, "width": 40.0, "height": 80.0, "confidence": 0.9, "class": "player"}]
-        }
-        detector.detect(_frame(1280, 720, scale=2.0))
-        assert detector._client.infer.call_args.args[0].shape == (360, 640, 3)
-        box = detector.detect(_frame(1280, 720, scale=2.0)).detections[0].bbox
-        assert (box.x_min, box.x_max) == (60.0, 140.0)

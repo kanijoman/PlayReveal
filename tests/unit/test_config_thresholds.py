@@ -8,12 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import cv2
-import numpy as np
 import pytest
 
-from playreveal.config import JerseyColorConfig, Phase1Config, seconds_to_frames
-from playreveal.identification.color_extractor import JerseyColorExtractor
+from playreveal.config import seconds_to_frames
 
 pytestmark = pytest.mark.unit
 
@@ -33,39 +30,7 @@ def test_seconds_to_frames(seconds: float, fps: float, frames: int) -> None:
     assert seconds_to_frames(seconds, fps) == frames
 
 
-def _crop(parts: list[tuple[int, int, int, float]]) -> np.ndarray:
-    """A 20x(5*len) crop of vertical bands (H, S, V, share of the width)."""
-    width = 100
-    hsv = np.zeros((20, width, 3), dtype=np.uint8)
-    x = 0
-    for h, s, v, share in parts:
-        end = x + round(width * share)
-        hsv[:, x:end] = (h, s, v)
-        x = end
-    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
-
-
-class TestJerseyColorThresholds:
-    def test_white_share_threshold_is_configurable(self) -> None:
-        crop = _crop([(0, 10, 250, 0.3), (100, 200, 200, 0.7)])  # 30 % white, the rest blue
-        default = JerseyColorExtractor()._dominant_hsv(crop)
-        strict = JerseyColorExtractor(
-            thresholds=JerseyColorConfig(white_min_share=0.5)
-        )._dominant_hsv(crop)
-        assert default.s_mean < 50   # white wins at the default 15 %
-        assert strict.s_mean > 150   # and not when 50 % is required
-
-    def test_white_saturation_limit_is_configurable(self) -> None:
-        crop = _crop([(20, 70, 250, 0.5), (20, 70, 100, 0.5)])
-        default = JerseyColorExtractor()._dominant_hsv(crop)
-        tinted_white = JerseyColorExtractor(
-            thresholds=JerseyColorConfig(white_max_saturation=100)
-        )._dominant_hsv(crop)
-        assert default.v_mean < 200        # S=70 is chromatic by default: mean of both halves
-        assert tinted_white.v_mean > 240   # accepted as white: the bright half only
-
-    def test_the_pipeline_config_carries_the_jersey_thresholds(self) -> None:
-        assert Phase1Config().jersey_color == JerseyColorConfig()
+#END
 
 
 def test_court_tracking_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

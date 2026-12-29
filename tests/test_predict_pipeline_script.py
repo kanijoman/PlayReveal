@@ -93,11 +93,11 @@ def test_reports_progress_per_clip(
 
 
 def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#16: the comparison runs the same pipeline with another detector family. Symptom (review of #198): a hosted
-    model in the environment won over it."""
+    """#16: the comparison runs the same pipeline with another detector family. Symptom (review of #198): the one of
+    the environment won over it."""
     import supervision as sv
 
-    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(detector_backend="yolo"))
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
