@@ -22,18 +22,19 @@ export default function AnalysisPanel({ gameId, status }: { gameId: string; stat
   );
 }
 
+/** Only while the game says that it is being analysed: until it stops saying so, both are asked for. */
 function Progress({ gameId }: { gameId: string }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const { data: status, error } = useQuery({
+  const { data: status, error, dataUpdatedAt } = useQuery({
     queryKey: ['analysis-status', gameId],
     queryFn: () => getAnalysisStatus(gameId),
-    refetchInterval: (query) => (!query.state.data || query.state.data.status === 'ANALYZING' ? 2000 : false),
+    refetchInterval: 2000,
   });
   const ended = !!status && status.status !== 'ANALYZING';
   useEffect(() => {
     if (ended) queryClient.invalidateQueries({ queryKey: ['games'] });  // the page goes on to the report, or to what went wrong
-  }, [ended, queryClient]);
+  }, [ended, dataUpdatedAt, queryClient]);
 
   if (!status) return <Card title={t.analyzeTitle}><p className="text-sm text-ink-muted">{error ? error.message : t.loading}</p></Card>;
   const waiting = status.current_step === 'queued';  // for another game: its time has not begun

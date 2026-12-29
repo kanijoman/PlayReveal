@@ -15,6 +15,7 @@ export default function VideoPicker({ onPick }: { onPick: (video: PickedVideo | 
   const t = useT();
   const [upload, setUpload] = useState(false);
   function show(uploading: boolean) {
+    if (uploading === upload) return;  // what was chosen is still on screen
     setUpload(uploading);
     onPick(null);
   }

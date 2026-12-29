@@ -38,13 +38,13 @@ export default function FramePicker({ frames, selectedSecond, onSelect, hint }: 
               />
               <span
                 className={`absolute bottom-0 left-0 right-0 text-center text-xs py-0.5
-                  ${active ? 'bg-accent-solid text-accent-ink' : 'bg-black/60 text-ink'}`}
+                  ${active ? 'bg-accent-solid text-accent-ink' : 'bg-canvas/80 text-ink'}`}
               >
                 {formatTime(f.second)}
               </span>
               {active && (
                 <span className="absolute top-1 right-1 w-4 h-4 bg-accent rounded-full flex items-center justify-center">
-                  <svg className="w-2.5 h-2.5 text-ink" fill="currentColor" viewBox="0 0 20 20">
+                  <svg className="w-2.5 h-2.5 text-accent-ink" fill="currentColor" viewBox="0 0 20 20">
                     <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                   </svg>
                 </span>

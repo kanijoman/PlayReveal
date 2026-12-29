@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToString } from 'react-dom/server';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GameDetailResponse, GameStatus, LocalVideoResponse } from '../../api/types';
 import { ROUTES } from '../../routes';
 import { TRANSLATIONS } from '../../i18n/translations';
@@ -77,4 +77,12 @@ describe('choosing the video', () => {
     for (const videos of [[VIDEO], [], new Error('old server')]) expect(picker(videos)).toContain(t.videoFromUpload);
     expect(picker([])).toContain(t.noLocalVideos);
   });
+});
+
+it.each(['analyze', 'report'])('going back from the old address of %s leaves the game', async (old) => {
+  const router = createMemoryRouter(ROUTES, { initialEntries: ['/', `/games/g1/${old}`] });  // from a bookmark
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/games/g1'));
+  await router.navigate(-1);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  router.dispose();
 });

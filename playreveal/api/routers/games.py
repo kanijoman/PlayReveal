@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from playreveal.api.dependencies import config, db_session, game_or_404, video_or_404
 from playreveal.api.game_match import chosen_match, told
@@ -96,7 +96,8 @@ def _card(game: GameSession) -> GameResponse:
 
 @router.get("/games", response_model=list[GameResponse])
 def list_games(session: Session = Depends(db_session)) -> list[GameResponse]:
-    return [_card(game) for game in session.query(GameSession).order_by(GameSession.created_at.desc())]
+    games = session.query(GameSession).options(joinedload(GameSession.official_match)).order_by(GameSession.created_at.desc())
+    return [_card(game) for game in games]
 
 
 @router.get("/games/{game_id}", response_model=GameDetailResponse)

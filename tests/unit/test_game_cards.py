@@ -41,3 +41,27 @@ def test_a_game_just_uploaded_is_told_the_same_way(api, tmp_path: Path) -> None:
 
     made = _upload(api, "clip.avi", _tiny_video(tmp_path / "src.avi"), "video/x-msvideo").json()
     assert (made["match"], made["progress_pct"]) == (None, None)
+
+
+def test_the_list_does_not_ask_the_database_game_by_game(api) -> None:
+    from sqlalchemy import Engine, event
+
+    asked: list[str] = []
+
+    def note(conn, cursor, statement, *rest) -> None:  # noqa: ANN001, ANN002
+        asked.append(statement)
+
+    def queries() -> int:
+        asked.clear()
+        assert api.request("GET", "/games").status_code == 200
+        return sum(one.startswith("SELECT") for one in asked)
+
+    event.listen(Engine, "before_cursor_execute", note)
+    try:
+        api.make_game("DONE", official_match=OfficialMatch(chosen_json=_chosen(), home_team_said=False))
+        with_one = queries()
+        for _ in range(3):
+            api.make_game("DONE")
+        assert queries() == with_one
+    finally:
+        event.remove(Engine, "before_cursor_execute", note)

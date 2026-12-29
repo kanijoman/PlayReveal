@@ -75,6 +75,7 @@ function MatchOfClub({ onPick, ...asked }: { federation: string; name: string; s
     onPick(match && { competition_id: match.competition_id, code: match.code, home: match.home, away: match.away });
   }
 
+  const isChosen = (match: SeasonMatchResponse) => chosen?.competition_id === match.competition_id && chosen.code === match.code;
   return (
     <>
       <Dropdown label={t.club} value={club} onChange={(value) => { setClub(value); pick(null); }}>
@@ -85,8 +86,8 @@ function MatchOfClub({ onPick, ...asked }: { federation: string; name: string; s
         <ul aria-label={t.match} className="max-h-72 divide-y divide-line overflow-y-auto rounded border border-line">
           {matchesOfClub(matches, club).map((match) => (
             <li key={`${match.competition_id} ${match.code}`}>
-              <button type="button" onClick={() => pick(match)} aria-pressed={chosen === match}
-                className={cn('w-full px-3 py-2 text-left text-sm hover:bg-surface-raised', chosen === match && 'bg-accent/20 hover:bg-accent/20')}>
+              <button type="button" onClick={() => pick(match)} aria-pressed={isChosen(match)}
+                className={cn('w-full px-3 py-2 text-left text-sm hover:bg-surface-raised', isChosen(match) && 'bg-accent/20 hover:bg-accent/20')}>
                 <span className="block font-medium">{matchTitle(match)}</span>
                 <span className="block text-xs text-ink-muted">
                   {[match.date ? formatDay(match.date, lang) : t.unknownDate, match.stage].filter(Boolean).join(' · ')}

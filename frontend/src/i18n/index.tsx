@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { TRANSLATIONS, type Lang, type Translations } from './translations';
 
 interface LangContextValue {
@@ -25,6 +25,8 @@ function getInitialLang(): Lang {
 
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(getInitialLang);
+
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);  // screen readers pronounce by it
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
