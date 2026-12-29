@@ -122,7 +122,6 @@ export const es = {
   saveNames: 'Guardar nombres',
   saving: 'Guardando…',
   shirt: 'Camiseta',
-  shorts: 'Pantalón',
   teamA: 'Equipo A',
   teamB: 'Equipo B',
   trackBrowser: 'Trayectorias detectadas',

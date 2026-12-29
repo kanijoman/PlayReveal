@@ -61,5 +61,7 @@ class TeamsConfig(BaseModel):
     too_many_cost: float = Field(4.0, ge=0.0)
     # The colour of a garment is that of the people in whom it is most vivid: this share of them.
     vivid_share: float = Field(0.4, gt=0.0, le=1.0)
+    # Below this (distance to grey, CIE Lab) it has no colour. Chosen by eye with the 24 matches; only what is shown depends on it.
+    min_vividness: float = Field(14.0, ge=0.0)
     # Pictures that show each team in the report, from all along the match.
     pictures: int = Field(4, gt=0)

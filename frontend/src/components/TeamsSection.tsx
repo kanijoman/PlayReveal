@@ -47,7 +47,6 @@ function TeamNamesForm({ gameId, teams }: { gameId: string; teams: TeamResponse[
             <div key={team.team} className="bg-gray-800 rounded p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Swatch colour={team.shirt} title={t.shirt} />
-                <Swatch colour={team.shorts} title={t.shorts} />
                 <input
                   value={names[key]}
                   maxLength={255}

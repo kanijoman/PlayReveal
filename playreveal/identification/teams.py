@@ -162,10 +162,12 @@ def _kits(looks: Looks, states: np.ndarray, cfg: TeamsConfig) -> list[TeamKit]:
 
 
 def _colour_of(garment: np.ndarray, cfg: TeamsConfig) -> np.ndarray:
-    """The usual one among those in whom it is most vivid: the floor and the shade only take colour away."""
+    """The usual one among those in whom it is most vivid: the floor and the shade only take colour away. But one that has
+    none, black, grey or white, takes that of the floor: it is the usual one among all."""
     vivid = np.hypot(garment[:, 1], garment[:, 2])
     colour: np.ndarray = np.median(garment[vivid >= np.quantile(vivid, 1 - cfg.vivid_share)], axis=0)
-    return colour
+    usual: np.ndarray = np.median(garment, axis=0)
+    return colour if np.hypot(colour[1], colour[2]) >= cfg.min_vividness else usual
 
 
 def _hex(lab: np.ndarray) -> str:

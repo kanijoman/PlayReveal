@@ -109,7 +109,6 @@ export const en: Translations = {
   saveNames: 'Save names',
   saving: 'Saving…',
   shirt: 'Shirt',
-  shorts: 'Shorts',
   teamA: 'Team A',
   teamB: 'Team B',
   trackBrowser: 'Detected Tracks',

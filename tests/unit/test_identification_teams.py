@@ -105,6 +105,18 @@ def test_the_colour_of_a_shirt_is_that_of_those_in_whom_it_shows() -> None:
     assert told.teams[1].shirt == Match().teams_on_court().told().teams[1].shirt
 
 
+def test_a_black_shirt_does_not_take_the_colour_of_the_floor() -> None:
+    """Symptom: that of domusa-caceres-1 was shown brown. In a shirt without a colour, the most vivid is what is not shirt."""
+    match = Match().teams_on_court()
+    looks = match.looks
+    red = looks.colours[:, 1] > 30
+    looks.colours[red] = (20, 0, 0, 20, 0, 0)
+    looks.colours[np.flatnonzero(red)[::2]] = (40, 3, 9, 50, 5, 15)  # with some floor in it
+    dark = who_is_who(match.tracks, looks, VideoCourt(), TeamsConfig()).teams[1].shirt
+    red_, green, blue = (int(dark[n:n + 2], 16) for n in (1, 3, 5))
+    assert max(red_, green, blue) - min(red_, green, blue) < 14
+
+
 def test_a_number_that_goes_from_a_player_to_a_rival_is_cut_where_it_does() -> None:
     """Trackers do it when two players cross: a single team for the whole track would give the plays of one to the other."""
     told = Match().teams_on_court(4).someone(30, ["white"] * 8 + ["red"] * 12, (20.0, 7.0)).told().tracks
