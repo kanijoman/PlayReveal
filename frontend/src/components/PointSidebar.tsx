@@ -18,8 +18,8 @@ export default function PointSidebar({ placed, activeId, onSelect, onRemove, onC
   const t = useT();
   return (
     <div className="w-72 shrink-0 space-y-3 overflow-y-auto max-h-[80vh] pr-1">
-      <p className="text-xs text-gray-400 mb-1">{t.pickerHint}</p>
-      <p className="text-xs text-yellow-500/80 italic mb-2">{t.pickerPerspectiveNote}</p>
+      <p className="text-xs text-ink-muted mb-1">{t.pickerHint}</p>
+      <p className="text-xs text-warn-text italic mb-2">{t.pickerPerspectiveNote}</p>
       {GROUPS.map((group) => (
         <div key={group}>
           <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: GROUP_COLORS[group] }}>
@@ -34,7 +34,7 @@ export default function PointSidebar({ placed, activeId, onSelect, onRemove, onC
                 <div
                   key={refPt.id}
                   className={`flex items-center justify-between rounded px-2 py-1 text-xs cursor-pointer
-                    ${isActive ? 'ring-1 ring-white bg-gray-700' : 'hover:bg-gray-800'}
+                    ${isActive ? 'ring-1 ring-ink bg-surface-raised' : 'hover:bg-line'}
                     ${isPlaced ? 'opacity-100' : 'opacity-70'}`}
                   onClick={() => onSelect(refPt.id)}
                 >
@@ -43,22 +43,22 @@ export default function PointSidebar({ placed, activeId, onSelect, onRemove, onC
                       className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ background: GROUP_COLORS[group] }}
                     />
-                    {isPlaced && <span className="text-gray-400 font-mono">{placedIdx + 1}.</span>}
-                    <span className={isPlaced ? 'text-white' : 'text-gray-400'}>{courtPointLabel(t, refPt.id)}</span>
+                    {isPlaced && <span className="text-ink-muted font-mono">{placedIdx + 1}.</span>}
+                    <span className={isPlaced ? 'text-ink' : 'text-ink-muted'}>{courtPointLabel(t, refPt.id)}</span>
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
                     {isPlaced && (
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); onRemove(refPt.id); }}
-                        className="text-red-400 hover:text-red-300 ml-1"
+                        className="text-bad-text hover:text-bad ml-1"
                         title={t.pickerRemove}
                       >
                         ✕
                       </button>
                     )}
-                    {isActive && !isPlaced && <span className="text-blue-400">{t.pickerClickFrame}</span>}
-                    {isActive && isPlaced && <span className="text-yellow-400">{t.pickerReclickMove}</span>}
+                    {isActive && !isPlaced && <span className="text-secondary-text">{t.pickerClickFrame}</span>}
+                    {isActive && isPlaced && <span className="text-warn-text">{t.pickerReclickMove}</span>}
                   </span>
                 </div>
               );
@@ -67,15 +67,15 @@ export default function PointSidebar({ placed, activeId, onSelect, onRemove, onC
         </div>
       ))}
 
-      <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">
-        <strong className={placed.length >= 4 ? 'text-green-400' : 'text-yellow-400'}>
+      <div className="pt-2 border-t border-line text-xs text-ink-muted">
+        <strong className={placed.length >= 4 ? 'text-ok-text' : 'text-warn-text'}>
           {placed.length} / {REFERENCE_POINTS.length}
         </strong>
         {placed.length < 4 ? ` ${t.pickerNeedFour}` : ` ${t.pickerReady}`}
       </div>
 
       {placed.length > 0 && (
-        <button type="button" onClick={onClearAll} className="text-red-400 hover:text-red-300 text-xs">
+        <button type="button" onClick={onClearAll} className="text-bad-text hover:text-bad text-xs">
           {t.pickerClearAll}
         </button>
       )}

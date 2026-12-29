@@ -8,7 +8,7 @@ export default function PlacedPointsLegend({ placed }: { placed: PlacedPoint[] }
   const t = useT();
   if (placed.length === 0) return null;
   return (
-    <ol className="mt-2 text-xs text-gray-400 space-y-0.5 columns-2">
+    <ol className="mt-2 text-xs text-ink-muted space-y-0.5 columns-2">
       {placed.map((p, i) => {
         const ref_pt = REFERENCE_POINTS.find((r) => r.id === p.refId)!;
         return (

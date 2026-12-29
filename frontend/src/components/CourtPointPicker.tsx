@@ -108,7 +108,7 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
 
         <div className="relative flex-1">
           {frameFailed && (
-            <p role="alert" className="mb-2 text-sm text-red-400">{t.frameLoadError}</p>
+            <p role="alert" className="mb-2 text-sm text-bad-text">{t.frameLoadError}</p>
           )}
           <canvas
             ref={canvasRef}
@@ -116,7 +116,7 @@ const CourtPointPicker = forwardRef<CourtPointPickerHandle, Props>(
             onMouseMove={handleMouseMove}
             onMouseEnter={() => setIsHovering(true)}
             onMouseLeave={() => setIsHovering(false)}
-            className="w-full cursor-crosshair border border-gray-600 rounded"
+            className="w-full cursor-crosshair border border-line rounded"
             style={{ maxHeight: '80vh', objectFit: 'contain' }}
           />
           {isHovering && <ZoomLoupe canvasRef={zoomCanvasRef} />}
