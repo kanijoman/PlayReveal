@@ -31,7 +31,7 @@ function html(element: ReactElement, data: [unknown[], unknown][] = [], client =
 describe('uploading a video', () => {
   it('offers to choose the match, and says that it is optional', () => {
     const page = html(<NewGame />, [[['competitions'], [MATCH.competition]]]);
-    for (const text of [t.matchTitle, t.matchOptional, t.pickCompetition, 'LIGA UNO']) expect(page).toContain(text);
+    for (const text of [t.matchTitle, t.matchOptional, t.pickCompetition, 'LIGA UNO', t.pickVideo]) expect(page).toContain(text);
   });
 });
 
@@ -61,9 +61,9 @@ describe('the picker', () => {
 });
 
 describe('the match of a game', () => {
-  it('is told with its clubs, kits and players', () => {
+  it('is told with its kits and players', () => {
     const section = html(<MatchSection gameId="g1" match={MATCH} />);
-    for (const text of ['Norte 88 - 71 Sur', 'LIGA UNO', '2026/2027', '#aa0000', 'Base de Sur', '00', t.changeMatch, t.removeMatch]) expect(section).toContain(text);
+    for (const text of ['Norte', '#aa0000', 'Base de Sur', '00', t.changeMatch, t.removeMatch]) expect(section).toContain(text);
   });
 
   it('can be chosen later', () => {

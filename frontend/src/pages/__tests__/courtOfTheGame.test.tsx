@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import type { AnalysisStatusResponse, GameDetailResponse, GameStatus } from '../../api/types';
 import { TRANSLATIONS } from '../../i18n/translations';
 import GameDetail from '../GameDetail';
-import Report from '../Report';
 
 const t = TRANSLATIONS.es;
 const MARK_COURT = '/games/g1/calibrate';
@@ -15,7 +14,7 @@ const MARK_COURT = '/games/g1/calibrate';
 function game(status: GameStatus, calibrated = false): GameDetailResponse {
   return {
     id: 'g1', name: 'Coruña - Valencia', status, team_a_name: null, team_b_name: null,
-    created_at: '2026-12-23T10:00:00Z', timeline_path: null, quality_report_path: null, video_filename: null, match: null,
+    created_at: '2026-12-23T10:00:00Z', timeline_path: null, quality_report_path: null, video_filename: null, video_found: false, match: null,
     control_point_set: calibrated ? { validated: true, reprojection_error: 0.1234 } : null,
   };
 }
@@ -29,9 +28,9 @@ function page(element: ReactElement, answers: Record<string, unknown>): string {
 }
 
 describe('the page of a game', () => {
-  it('goes straight to the analysis, and the court is optional', () => {
+  it('starts the analysis there, and the court is optional', () => {
     const html = page(<GameDetail />, { games: game('UPLOADED') });
-    expect(html).toContain(t.startAnalysisBtn);
+    expect(html).toContain(t.startAnalysis);
     expect(html).toContain(t.courtFoundAlone);
     expect(html).toContain(MARK_COURT);
   });
@@ -57,7 +56,7 @@ describe('the report', () => {
     status: 'DONE', progress_pct: 100, current_step: 'done', elapsed_s: null, remaining_s: null, errors,
   });
   const report = (answers: Record<string, unknown>, errors: string[] = []) =>
-    page(<Report />, { games: game('DONE'), 'quality-report': answers, 'analysis-status': status(errors) });
+    page(<GameDetail />, { games: game('DONE'), 'quality-report': answers, 'analysis-status': status(errors) });
 
   it('says that the court was not found, why, and where to mark it', () => {
     const why = 'No se ha encontrado la pista en el vídeo: solo el 19% de las líneas queda en su sitio';

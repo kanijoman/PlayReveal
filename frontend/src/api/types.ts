@@ -17,6 +17,34 @@ export interface GameResponse {
   team_a_name: string | null;
   team_b_name: string | null;
   created_at: string;
+  progress_pct: number | null;  // of the analysis going on: null when there is none
+  remaining_s: number | null;
+  match: CardMatchResponse | null;
+}
+
+/** What the list of games says of the official match of each. */
+export interface CardMatchResponse {
+  competition: string;
+  season: string;
+  date: string | null;
+  home: CardClubResponse;
+  away: CardClubResponse;
+  home_points: number | null;
+  away_points: number | null;
+}
+
+export interface CardClubResponse {
+  name: string;
+  shirt: string | null;  // #rrggbb, the first one
+}
+
+/** Returned by GET /videos: one that is already in the computer of the server. */
+export interface LocalVideoResponse {
+  path: string;
+  name: string;
+  folder: string;
+  size_bytes: number;
+  modified: string;
 }
 
 export interface ControlPointSetResponse {
@@ -36,6 +64,7 @@ export interface GameDetailResponse {
   timeline_path: string | null;
   quality_report_path: string | null;
   video_filename: string | null;
+  video_found: boolean;  // false if it has been moved or deleted
   match: GameMatchResponse | null;  // the official one it is of, if somebody has chosen it
 }
 
@@ -52,11 +81,15 @@ export interface CompetitionResponse {
 }
 
 /** Returned by GET /competitions/matches. */
-export interface MatchSummaryResponse {
+export interface SeasonMatchResponse {
+  competition_id: string;
+  stage: string;
   code: string;
   date: string | null;  // the local time of the match, without a zone
-  home: string;
+  home: string;  // as it was called that day
   away: string;
+  home_club: string;  // as it is called now: the same in all its matches of the season
+  away_club: string;
   home_points: number | null;
   away_points: number | null;
 }

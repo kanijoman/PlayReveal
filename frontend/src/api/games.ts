@@ -9,6 +9,7 @@ import type {
   CandidateFrameResponse,
   CalibrationProfileResponse,
   AnalysisStatusResponse,
+  LocalVideoResponse,
   PageResponse,
   ProximityStretchResponse,
   TeamNames,
@@ -44,6 +45,20 @@ export async function createGame(
   });
   return res.data;
 }
+
+/** The videos that are already in the computer of the server. */
+export async function listLocalVideos(): Promise<LocalVideoResponse[]> {
+  const res = await api.get<LocalVideoResponse[]>('/videos');
+  return res.data;
+}
+
+/** A game of one of them, which is used where it is. */
+export async function createLocalGame(path: string, name: string): Promise<GameResponse> {
+  const res = await api.post<GameResponse>('/games/local', { path, name });
+  return res.data;
+}
+
+export const gameVideoUrl = (id: string) => `/api/games/${id}/video`;
 
 export async function deleteGame(id: string): Promise<void> {
   await api.delete(`/games/${id}`);

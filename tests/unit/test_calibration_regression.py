@@ -336,6 +336,7 @@ class TestHomographyInjectedIntoPipeline:
             dummy_video = b"\x00" * 64
             dest_path = sample_config.output_dir / "gbug01" / "video.mp4"
             dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(dummy_video)
 
             with (
                 _patch("playreveal.api.routers.games.save_video"),
@@ -481,6 +482,7 @@ class TestQualityReportEndpoint:
             dummy_video = b"\x00" * 64
             dest_path = sample_config.output_dir / "gbug02b" / "video.mp4"
             dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(dummy_video)
 
             with (
                 _patch("playreveal.api.routers.games.save_video"),

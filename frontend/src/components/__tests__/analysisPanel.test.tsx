@@ -3,26 +3,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToString } from 'react-dom/server';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import type { AnalysisStatusResponse } from '../../api/types';
+import type { AnalysisStatusResponse, GameStatus } from '../../api/types';
 import { TRANSLATIONS } from '../../i18n/translations';
-import Analyze from '../Analyze';
+import AnalysisPanel from '../AnalysisPanel';
 
 const t = TRANSLATIONS.es;
 
-/** The page of the analysis of a game with that status, as text; without one, the server has not answered yet. */
-function page(status?: Partial<AnalysisStatusResponse>): string {
+/** The panel of the analysis of a game with that status, as text. */
+function page(status: Partial<AnalysisStatusResponse> & { status: GameStatus }): string {
   const client = new QueryClient();
-  if (status) {
-    client.setQueryData(['analysis-status', 'g1'], {
-      progress_pct: 0, current_step: '', elapsed_s: null, remaining_s: null, errors: [], ...status,
-    });
-  }
-  const router = createMemoryRouter([{ path: '/games/:id/analyze', element: <Analyze /> }], { initialEntries: ['/games/g1/analyze'] });
+  client.setQueryData(['analysis-status', 'g1'], {
+    progress_pct: 0, current_step: '', elapsed_s: null, remaining_s: null, errors: [], ...status,
+  });
+  const router = createMemoryRouter([{ path: '/', element: <AnalysisPanel gameId="g1" status={status.status} /> }]);
   const html = renderToString(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return html.replace(/<!-- -->/g, '');
 }
 
-describe('the page of an analysis', () => {
+describe('the panel of an analysis', () => {
   it('says how far it has got, how long it has been going and how long it has left', () => {
     const html = page({ status: 'ANALYZING', progress_pct: 41.6, current_step: 'detecting', elapsed_s: 754.2, remaining_s: 1449.7 });
     for (const text of ['42%', t.analysisSteps.detecting, `${t.elapsed} 12:34`, `${t.remaining} 24:10`]) expect(html).toContain(text);
@@ -47,9 +45,8 @@ describe('the page of an analysis', () => {
     for (const text of [t.analysisFailed, 'CUDA out of memory', t.retryAnalysis, t.retryHint]) expect(html).toContain(text);
   });
 
-  it('offers to start one only of a game just uploaded, and not before knowing it', () => {
+  it('offers to start one only of a game just uploaded, and only then', () => {
     expect(page({ status: 'UPLOADED' })).toContain(t.startAnalysis);
-    for (const other of [undefined, { status: 'ANALYZING' as const }, { status: 'FAILED' as const }]) expect(page(other)).not.toContain(t.startAnalysis);
-    expect(page()).toContain(t.loading);
+    for (const status of ['ANALYZING', 'FAILED'] as const) expect(page({ status })).not.toContain(t.startAnalysis);
   });
 });

@@ -6,6 +6,7 @@ import type { GameMatchResponse, Team, TeamNames, TeamResponse } from '../api/ty
 import { useT } from '../i18n';
 import { teamName } from '../lib/enumLabels';
 import Swatch from './Swatch';
+import Card from './ui/Card';
 
 /**
  * The two teams that the analysis told apart, with what they wear (#219). Their names are those of the official match, if it has been
@@ -15,13 +16,12 @@ export default function TeamsSection({ gameId, match }: { gameId: string; match:
   const t = useT();
   const { data: teams, error } = useQuery({ queryKey: ['teams', gameId], queryFn: () => getTeams(gameId), retry: false });
   return (
-    <section>
-      <h2 className="text-sm font-semibold text-gray-400 uppercase mb-3">{t.teamsTitle}</h2>
-      {error && <p className="text-red-400 text-sm">{error.message}</p>}
-      {teams?.length === 0 && <p className="text-gray-500 text-sm">{t.teamsNotFound}</p>}
+    <Card title={t.teamsTitle}>
+      {error && <p className="text-bad-text text-sm">{error.message}</p>}
+      {teams?.length === 0 && <p className="text-ink-faint text-sm">{t.teamsNotFound}</p>}
       {!!teams?.length && match && <ClubsOfTheMatch gameId={gameId} teams={teams} match={match} />}
       {!!teams?.length && !match && <TeamNamesForm key={teams.map((team) => team.name).join('|')} gameId={gameId} teams={teams} />}
-    </section>
+    </Card>
   );
 }
 
@@ -46,13 +46,13 @@ function ClubsOfTheMatch({ gameId, teams, match }: { gameId: string; teams: Team
     },
     onError: () => {/* shown below */},
   });
-  const button = 'bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white px-3 py-1.5 rounded text-sm';
+  const button = 'btn-secondary';
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {teams.map((team) => (
-          <div key={team.team} className="bg-gray-800 rounded p-4 space-y-3">
+          <div key={team.team} className="rounded border border-line p-4 space-y-3">
             <p className="flex items-center gap-2 font-semibold"><Swatch colour={team.shirt} title={t.shirt} />{teamName(t, team.team, teams)}</p>
             <Pictures team={team} teams={teams} />
             {!match.home_team && <button onClick={() => say(team.team)} disabled={isPending} className={button}>{`${t.thisTeamIs} ${match.home.name}`}</button>}
@@ -62,10 +62,10 @@ function ClubsOfTheMatch({ gameId, teams, match }: { gameId: string; teams: Team
       {match.home_team && (
         <div className="flex items-center gap-3">
           <button onClick={() => say(match.home_team === 'A' ? 'B' : 'A')} disabled={isPending} className={button}>{t.swapTeams}</button>
-          <p className="text-xs text-gray-400">{t.swapTeamsHint}</p>
+          <p className="text-xs text-ink-muted">{t.swapTeamsHint}</p>
         </div>
       )}
-      {error && <p className="text-red-400 text-sm">{error.message}</p>}
+      {error && <p className="text-bad-text text-sm">{error.message}</p>}
     </div>
   );
 }
@@ -87,11 +87,11 @@ function TeamNamesForm({ gameId, teams }: { gameId: string; teams: TeamResponse[
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-3">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {teams.map((team) => {
           const key = team.team === 'A' ? 'a' : 'b';
           return (
-            <div key={team.team} className="bg-gray-800 rounded p-4 space-y-3">
+            <div key={team.team} className="rounded border border-line p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Swatch colour={team.shirt} title={t.shirt} />
                 <input
@@ -100,7 +100,7 @@ function TeamNamesForm({ gameId, teams }: { gameId: string; teams: TeamResponse[
                   aria-label={teamName(t, team.team, [])}
                   placeholder={teamName(t, team.team, [])}
                   onChange={(e) => setNames({ ...names, [key]: e.target.value })}
-                  className="flex-1 min-w-0 bg-gray-900 border border-gray-600 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400"
+                  className="input min-w-0 flex-1"
                 />
               </div>
               <Pictures team={team} teams={teams} />
@@ -109,12 +109,12 @@ function TeamNamesForm({ gameId, teams }: { gameId: string; teams: TeamResponse[
         })}
       </div>
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={!changed || isPending} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-1.5 rounded text-sm">
+        <button type="submit" disabled={!changed || isPending} className="btn-primary">
           {isPending ? t.saving : t.saveNames}
         </button>
-        <p className="text-xs text-gray-400">{t.teamsHint}</p>
+        <p className="text-xs text-ink-muted">{t.teamsHint}</p>
       </div>
-      {error && <p className="text-red-400 text-sm">{error.message}</p>}
+      {error && <p className="text-bad-text text-sm">{error.message}</p>}
     </form>
   );
 }
