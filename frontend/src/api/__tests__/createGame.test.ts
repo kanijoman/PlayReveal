@@ -21,7 +21,7 @@ describe('createGame', () => {
       timeout = config.timeout;
       return [201, GAME];
     });
-    await createGame(new File(['x'], 'clip.mp4'), 'x', 'BOTH');
+    await createGame(new File(['x'], 'clip.mp4'), 'x');
     expect(timeout).toBe(0);
   });
 
@@ -31,7 +31,7 @@ describe('createGame', () => {
       return [201, GAME];
     });
     const seen: number[] = [];
-    await createGame(new File(['x'], 'clip.mp4'), 'x', 'BOTH', undefined, undefined, (p) => seen.push(p.loaded / p.total));
+    await createGame(new File(['x'], 'clip.mp4'), 'x', (p) => seen.push(p.loaded / p.total));
     expect(seen).toEqual([0.25]);
   });
 });

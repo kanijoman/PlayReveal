@@ -4,13 +4,11 @@ import { Link } from 'react-router-dom';
 import { listGames, deleteGame } from '../api/games';
 import type { GameResponse } from '../api/types';
 import { useLang, useT } from '../i18n';
-import { teamScopeLabel } from '../lib/enumLabels';
+import { gameStatusLabel } from '../lib/enumLabels';
 import { runIfConfirmed } from '../lib/confirmAction';
 
 const STATUS_BADGE: Record<string, string> = {
   UPLOADED: 'bg-gray-500',
-  TEAM_ASSIGNMENT: 'bg-blue-500',
-  READY: 'bg-green-500',
   ANALYZING: 'bg-purple-500',
   DONE: 'bg-emerald-600',
   FAILED: 'bg-red-600',
@@ -27,15 +25,6 @@ function GameRow({ game }: { game: GameResponse }) {
     onError: (err: Error) => setError(err.message),
   });
 
-  const statusLabel: Record<string, string> = {
-    UPLOADED: t.statusUploaded,
-    TEAM_ASSIGNMENT: t.statusTeamAssignment,
-    READY: t.statusReady,
-    ANALYZING: t.statusAnalyzing,
-    DONE: t.statusDone,
-    FAILED: t.statusFailed,
-  };
-
   const teamNames = [game.team_a_name, game.team_b_name].filter(Boolean).join(' vs ');
 
   return (
@@ -49,10 +38,9 @@ function GameRow({ game }: { game: GameResponse }) {
       </td>
       <td className="py-2 px-3">
         <span className={`rounded px-2 py-0.5 text-xs text-white ${STATUS_BADGE[game.status] ?? 'bg-gray-600'}`}>
-          {statusLabel[game.status] ?? game.status}
+          {gameStatusLabel(t, game.status)}
         </span>
       </td>
-      <td className="py-2 px-3 text-sm text-gray-400">{teamScopeLabel(t, game.analyzed_team)}</td>
       <td className="py-2 px-3 text-sm text-gray-400">
         {new Date(game.created_at).toLocaleString(lang === 'es' ? 'es-ES' : 'en-GB')}
       </td>
@@ -98,7 +86,6 @@ export default function Dashboard() {
             <tr>
               <th className="py-2 px-3">{t.colName}</th>
               <th className="py-2 px-3">{t.colStatus}</th>
-              <th className="py-2 px-3">{t.colTeam}</th>
               <th className="py-2 px-3">{t.colCreated}</th>
               <th />
             </tr>

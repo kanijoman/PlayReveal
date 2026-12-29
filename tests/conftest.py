@@ -151,7 +151,6 @@ def sample_config(tmp_path: Path, weights_file: Path) -> Phase1Config:
         model_path=weights_file,
         ball_model_path=_ball_model if _ball_model.exists() else None,
         output_dir=tmp_path,
-        color_sample_frames=10,
         target_fps=5.0,
         min_track_frames=1,  # synthetic tests produce very short tracks
         auto_calibration=False,  # there is no court to find in their videos, nor weights to look for it
@@ -233,32 +232,16 @@ def api_client(sample_config: Phase1Config, tmp_path: Path):
             s.close()
 
     app.dependency_overrides[db_session] = _override_db
-    # Background tasks (extraction_task.py, analysis.py) create their own SessionLocal
-    # instances that bypass FastAPI's dependency injection.  Redirect these to
-    # the test DB so that background-task writes land in the same isolated DB.
-    import playreveal.api.extraction_task as _teams_module
+    # The analysis in the background makes its own sessions: they go to the test database too.
     import playreveal.db.session as _db_session_module
-    _orig_session_local_teams = _teams_module.SessionLocal
     _orig_session_local_global = _db_session_module.SessionLocal
-    _teams_module.SessionLocal = _session_factory
     _db_session_module.SessionLocal = _session_factory
 
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     client.session_factory = _session_factory  # type: ignore[attr-defined]  # for the `api` facade
-    # The team label suggestion would load fashion-CLIP (580 MB): simulate it at the boundary.
-    from playreveal.db.models import TeamLabel
-
-    suggestion = patch(
-        "playreveal.identification.team_clusterer.suggest_label_safe",
-        return_value=(TeamLabel.TEAM_A, 0.9),
-    )
-    suggestion.start()
-
     yield client
 
-    suggestion.stop()
     asyncio.get_event_loop().run_until_complete(client.aclose())
-    _teams_module.SessionLocal = _orig_session_local_teams
     _db_session_module.SessionLocal = _orig_session_local_global
     app.dependency_overrides.pop(db_session, None)
     Base.metadata.drop_all(bind=test_engine)
@@ -296,7 +279,7 @@ class ApiFacade:
         """A game row in the given status with a video file on disk; returns its id."""
         import uuid
 
-        from playreveal.db.models import GameSession, GameStatus, TeamScope
+        from playreveal.db.models import GameSession, GameStatus
 
         game_id = str(uuid.uuid4())
         video = self._output_dir / game_id / "video.mp4"
@@ -304,33 +287,20 @@ class ApiFacade:
         video.write_bytes(b"\x00" * 64)
         with self._factory() as session:  # type: ignore[operator]
             session.add(GameSession(
-                id=game_id, name="game", video_path=str(video), analyzed_team=TeamScope.BOTH,
+                id=game_id, name="game", video_path=str(video),
                 status=GameStatus(status), **fields,
             ))
             session.commit()
         return game_id
 
-    def add_clusters(self, game_id: str, labels: list[str | None]) -> None:
-        import json
-
-        from playreveal.db.models import TeamCluster, TeamLabel
-
-        with self._factory() as session:  # type: ignore[operator]
-            for idx, label in enumerate(labels):
-                session.add(TeamCluster(
-                    game_id=game_id, cluster_index=idx, dominant_color_hsv=json.dumps([10.0 * idx, 100.0, 100.0]),
-                    assigned_label=TeamLabel(label) if label else None, thumbnail_paths="[]",
-                ))
-            session.commit()
-
     def game(self, game_id: str):  # noqa: ANN201
-        """A fresh copy of the game row (detached, with its clusters loaded)."""
+        """A fresh copy of the game row (detached, with its calibration loaded)."""
         from playreveal.db.models import GameSession
 
         with self._factory() as session:  # type: ignore[operator]
             game = session.get(GameSession, game_id)
             if game is not None:
-                _ = (game.clusters, game.control_point_set)
+                _ = game.control_point_set
                 session.expunge_all()
             return game
 
@@ -348,13 +318,3 @@ class ApiFacade:
 def api(api_client, sample_config: Phase1Config) -> ApiFacade:
     """Sync facade over ``api_client``; its DB is the same isolated per-test SQLite."""
     return ApiFacade(api_client, api_client.session_factory, sample_config.output_dir)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_clip_cache() -> Generator[None, None, None]:
-    """fashion-CLIP is cached per process: each test starts without it (and without a recorded failure)."""
-    from playreveal.identification.team_clusterer import reset_clip_cache
-
-    reset_clip_cache()
-    yield
-    reset_clip_cache()

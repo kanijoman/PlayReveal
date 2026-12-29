@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from playreveal.api.routers.analysis import _store_result
+from playreveal.api.analysis_task import _store_result
 from playreveal.config import Phase1Config
 from playreveal.db.models import ControlPointSet
 from playreveal.metrics.quality import CalibrationSource, QualityReport

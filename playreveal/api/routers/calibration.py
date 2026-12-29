@@ -12,13 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from playreveal.api.dependencies import config, db_session
+from playreveal.api.dependencies import config, db_session, game_or_404
 from playreveal.api.schemas import (
     CandidateFrameResponse,
     HomographyPreviewResponse,
     SubmitControlPointsRequest,
 )
-from playreveal.api.transitions import NO_ANALYSIS, Action, check, claim, ready_if_analysed
+from playreveal.api.transitions import NO_ANALYSIS, Action, check, claim, uploaded_if_analysed
 from playreveal.config import Phase1Config
 from playreveal.court.homography import CourtHomographyEstimator, InsufficientControlPointsError
 from playreveal.court.models import COURT_LENGTH_M, COURT_WIDTH_M, ControlPoint, CourtPoint
@@ -32,13 +32,6 @@ _FRAME_AT_SECONDS = 30
 _CANDIDATE_COUNT = 6
 _THUMBNAIL_WIDTH = 320
 _MIN_CANDIDATE_GAP_S = 30  # minimum seconds between consecutive candidate frames
-
-
-def _get_game_or_404(game_id: str, session: Session) -> GameSession:
-    game = session.get(GameSession, game_id)
-    if game is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    return game
 
 
 def _extract_frame(video_path: str, target_second: int = _FRAME_AT_SECONDS) -> np.ndarray:
@@ -117,7 +110,7 @@ def list_candidate_frames(
     game_id: str, session: Session = Depends(db_session)
 ) -> list[CandidateFrameResponse]:
     """Return thumbnail frames distributed across the video for the user to pick from."""
-    game = _get_game_or_404(game_id, session)
+    game = game_or_404(game_id, session)
     seconds = _candidate_seconds(game.video_path)
     result: list[CandidateFrameResponse] = []
     for sec in seconds:
@@ -153,7 +146,7 @@ def get_calibration_frame(
     session: Session = Depends(db_session),
 ) -> Response:
     """Returns a full-resolution JPEG frame at the requested timestamp."""
-    game = _get_game_or_404(game_id, session)
+    game = game_or_404(game_id, session)
     frame = _extract_frame(game.video_path, second)
     import cv2  # lazy — heavy import, avoid at module-load time
     _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
@@ -169,7 +162,7 @@ def submit_control_points(
     cfg: Phase1Config = Depends(config),  # noqa: B008
 ) -> HomographyPreviewResponse:
     """Compute homography from user-provided control points and persist result (DONE: only with *discard_analysis*)."""
-    game = _get_game_or_404(game_id, session)
+    game = game_or_404(game_id, session)
     check(game, Action.SET_CALIBRATION, discard_analysis=discard_analysis)
     control_points = [
         ControlPoint(
@@ -221,7 +214,7 @@ def _save_calibration(
     discard_analysis: bool,
 ) -> None:
     """Persist the calibration, atomically (409 if the game cannot change it now). An analysis made without it goes."""
-    claim(session, game.id, Action.SET_CALIBRATION, ready_if_analysed(), discard_analysis=discard_analysis, **NO_ANALYSIS)
+    claim(session, game.id, Action.SET_CALIBRATION, uploaded_if_analysed(), discard_analysis=discard_analysis, **NO_ANALYSIS)
     cps = game.control_point_set
     if cps is None:
         cps = ControlPointSet(game_id=game.id)
@@ -279,7 +272,7 @@ def _build_bird_eye_preview(
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 def delete_calibration(game_id: str, session: Session = Depends(db_session)) -> None:
     """Remove the control-point set so the user can recalibrate."""
-    game = _get_game_or_404(game_id, session)
+    game = game_or_404(game_id, session)
     claim(session, game_id, Action.CLEAR_CALIBRATION)
     if game.control_point_set is not None:
         session.delete(game.control_point_set)
@@ -296,7 +289,7 @@ def apply_calibration_profile(
     """Apply a saved calibration profile to this game without re-picking points (DONE: only with *discard_analysis*)."""
     from playreveal.db.models import CalibrationProfile  # avoid circular import at module level
 
-    game = _get_game_or_404(game_id, session)
+    game = game_or_404(game_id, session)
     check(game, Action.SET_CALIBRATION, discard_analysis=discard_analysis)
     profile = session.get(CalibrationProfile, profile_id)
     if profile is None:

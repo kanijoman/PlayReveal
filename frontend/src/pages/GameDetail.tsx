@@ -2,10 +2,10 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getGame } from '../api/games';
 import StartAnalysis from '../components/StartAnalysis';
-import { canRetryAnalysis, courtCanBeMarked, nextStep } from '../lib/gameFlow';
+import { canRetryAnalysis, courtCanBeMarked, hasAnalysisToLose, nextStep } from '../lib/gameFlow';
 import type { GameStatus } from '../api/types';
 import { useT } from '../i18n';
-import { teamScopeLabel } from '../lib/enumLabels';
+import { gameStatusLabel } from '../lib/enumLabels';
 
 export default function GameDetail() {
   const t = useT();
@@ -23,20 +23,9 @@ export default function GameDetail() {
   if (!game) return <p className="p-6 text-red-400">{t.gameNotFound}</p>;
 
   const STEP_LABEL: Partial<Record<GameStatus, string>> = {
-    UPLOADED: t.assignTeams,
-    TEAM_ASSIGNMENT: t.assignTeams,
-    READY: t.startAnalysisBtn,
+    UPLOADED: t.startAnalysisBtn,
     ANALYZING: t.viewProgress,
     DONE: t.viewReport,
-  };
-
-  const statusLabel: Record<string, string> = {
-    UPLOADED: t.statusUploaded,
-    TEAM_ASSIGNMENT: t.statusTeamAssignment,
-    READY: t.statusReady,
-    ANALYZING: t.statusAnalyzing,
-    DONE: t.statusDone,
-    FAILED: t.statusFailed,
   };
 
   const nextRoute = nextStep(game.status);
@@ -46,13 +35,12 @@ export default function GameDetail() {
   return (
     <div className="p-6 max-w-2xl">
       <Link to="/" className="text-blue-400 text-sm hover:underline">{t.backToDashboard}</Link>
-      <h1 className="text-2xl font-bold mt-2 mb-1">{game.name}</h1>
-      <p className="text-sm text-gray-400 mb-6">{t.teamLabel}: {teamScopeLabel(t, game.analyzed_team)}</p>
+      <h1 className="text-2xl font-bold mt-2 mb-6">{game.name}</h1>
 
       <div className="bg-gray-800 rounded p-4 space-y-2 text-sm mb-6">
         <div className="flex justify-between gap-4">
           <span className="text-gray-400 shrink-0">{t.statusLabel}</span>
-          <span className="font-semibold">{statusLabel[game.status] ?? game.status}</span>
+          <span className="font-semibold">{gameStatusLabel(t, game.status)}</span>
         </div>
         <div className="flex justify-between gap-4">
           <span className="text-gray-400 shrink-0">{t.courtLabel}</span>
@@ -75,6 +63,12 @@ export default function GameDetail() {
         <div className="space-y-3">
           <p className="text-red-400">{t.pipelineFailed}</p>
           <StartAnalysis gameId={id} again onStarted={() => navigate(`/games/${id}/analyze`)} />
+        </div>
+      )}
+
+      {hasAnalysisToLose(game.status) && (
+        <div className="mt-6">
+          <StartAnalysis gameId={id} repeat onStarted={() => navigate(`/games/${id}/analyze`)} />
         </div>
       )}
 

@@ -20,6 +20,7 @@ from playreveal.court.models import HomographyMatrix
 from playreveal.detection.factory import build_detector
 from playreveal.detection.failures import FailureTally
 from playreveal.export.models import GameTimeline
+from playreveal.export.team_pictures import write_team_pictures
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.identification.looks import LookModel
 from playreveal.identification.teams import who_is_who
@@ -149,6 +150,7 @@ class Phase1Pipeline:
         who = who_is_who(tracks, looks, court, cfg.teams)
         _cb(94.0, AnalysisStep.SIGNALS)
         timeline = timeline_of(video_path, video.effective_fps, who.tracks, instants, court, replays, cfg, who.teams)
+        write_team_pictures(video, who.shown, output_dir)
         result = self._finish(timeline, found.verdict(court, timeline.live_frames), TrackExporter(output_dir=output_dir), _cb, errors)
         work.tidy()
         return result

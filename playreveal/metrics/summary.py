@@ -19,12 +19,13 @@ def summarise(timeline: GameTimeline, max_gap_s: float) -> TimelineSummary:
     tracks = _tracks(timeline.records.filter(~pl.col("in_replay")))
     stretches = _stretches(timeline.proximity, 1000 * max_gap_s)  # none in a replay, where nobody has a position
     return TimelineSummary(tracks=[TrackSummary(**row) for row in tracks.iter_rows(named=True)],
-                           proximity=[ProximityStretch(**row) for row in stretches.iter_rows(named=True)])
+                           proximity=[ProximityStretch(**row) for row in stretches.iter_rows(named=True)],
+                           teams=timeline.teams)
 
 
 def _tracks(live: pl.DataFrame) -> pl.DataFrame:
     return live.group_by("track_id").agg(
-        pl.col("detection_class").first(), first_timestamp_ms=pl.col("timestamp_ms").min(), frame_count=pl.len(),
+        pl.col("detection_class", "team").first(), first_timestamp_ms=pl.col("timestamp_ms").min(), frame_count=pl.len(),
         avg_velocity_ms=pl.col("velocity_ms").mean(),
     ).sort("first_timestamp_ms", "track_id")
 

@@ -2,21 +2,18 @@
 
 export type GameStatus =
   | 'UPLOADED'
-  | 'TEAM_ASSIGNMENT'
-  | 'READY'
   | 'ANALYZING'
   | 'DONE'
   | 'FAILED';
 
-export type TeamScope = 'TEAM_A' | 'TEAM_B' | 'BOTH';
-export type TeamLabel = 'TEAM_A' | 'TEAM_B' | 'REFEREE' | 'OTHER';
+/** The two teams of a match: A is the one with the lighter shirt. */
+export type Team = 'A' | 'B';
 
 /** Returned by GET /games (list). */
 export interface GameResponse {
   id: string;
   name: string;
   status: GameStatus;
-  analyzed_team: TeamScope;
   team_a_name: string | null;
   team_b_name: string | null;
   created_at: string;
@@ -32,12 +29,10 @@ export interface GameDetailResponse {
   id: string;
   name: string;
   status: GameStatus;
-  analyzed_team: TeamScope;
   team_a_name: string | null;
   team_b_name: string | null;
   created_at: string;
   control_point_set: ControlPointSetResponse | null;
-  team_clusters: TeamClusterResponse[];
   timeline_path: string | null;
   quality_report_path: string | null;
   video_filename: string | null;
@@ -71,21 +66,6 @@ export interface CalibrationProfileResponse {
   reprojection_error: number;
 }
 
-export interface TeamClusterResponse {
-  cluster_index: number;
-  dominant_color_hsv: number[];  // [H, S, V] OpenCV format
-  assigned_label: TeamLabel | null;
-  suggested_label: TeamLabel | null;
-  suggestion_confidence: number | null;
-  thumbnail_urls: string[];
-}
-
-// The run id travels back with the labels so the server can refuse labels meant for older clusters.
-export interface TeamClustersResponse {
-  extraction_run_id: string | null;
-  clusters: TeamClusterResponse[];
-}
-
 export interface AnalysisStatusResponse {
   status: GameStatus;
   progress_pct: number;
@@ -95,13 +75,22 @@ export interface AnalysisStatusResponse {
   errors: string[];
 }
 
-export interface ExtractionStatusResponse {
-  extraction_status: 'IDLE' | 'RUNNING' | 'DONE' | 'ERROR' | 'CANCELLED';
-  extraction_progress_pct: number;
-  extraction_error: string | null;  // why the last run ended in ERROR
+// --- Report ---
+
+/** Returned by GET and PUT /games/{id}/teams: the two that the analysis told apart, or none. */
+export interface TeamResponse {
+  team: Team;
+  name: string | null;  // nobody has said it yet
+  shirt: string;  // #rrggbb
+  shorts: string;
+  picture_urls: string[];
 }
 
-// --- Report ---
+/** Body of PUT /games/{id}/teams. */
+export interface TeamNames {
+  a: string;
+  b: string;
+}
 
 /** A page of a list: `total` is of the whole list. */
 export interface PageResponse<Row> {
@@ -113,6 +102,7 @@ export interface PageResponse<Row> {
 export interface TrackSummaryResponse {
   track_id: number;
   detection_class: string;
+  team: Team | null;  // of a player; null if it is not known
   first_timestamp_ms: number;
   frame_count: number;
   avg_velocity_ms: number | null;  // m/s; null when no speed was measured, never 0

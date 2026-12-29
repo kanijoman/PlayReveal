@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from playreveal.api.analysis_progress import AnalysisProgress
 from playreveal.db import session as database
-from playreveal.db.models import Base, GameSession, TeamScope
+from playreveal.db.models import Base, GameSession
 
 pytestmark = pytest.mark.unit
 
@@ -72,28 +72,40 @@ class TestTheStatusOfAGame:
         """Of one that has just begun, and of one that began before it was written down."""
         assert self._times(api, "ANALYZING") == (None, None)
 
-    @pytest.mark.parametrize("state", ["READY", "DONE", "FAILED"])
+    @pytest.mark.parametrize("state", ["UPLOADED", "DONE", "FAILED"])
     def test_nor_when_nothing_is_going(self, api, state: str) -> None:
         assert self._times(api, state, analysis_started_at=datetime(2026, 12, 28), analysis_remaining_s=5.0) == (None, None)
 
     def test_an_analysis_that_starts_again_counts_from_there(self, api) -> None:
         game_id = api.make_game("FAILED", analysis_started_at=datetime(2026, 12, 1), analysis_remaining_s=5.0)
-        with patch("playreveal.api.routers.analysis._run_pipeline_task"):
+        with patch("playreveal.api.routers.analysis.run_analysis"):
             api.request("POST", f"/games/{game_id}/analysis/start")
         status = api.request("GET", f"/games/{game_id}/analysis/status").json()
         assert 0.0 <= status["elapsed_s"] < 60.0 and status["remaining_s"] is None
 
 
 def test_a_database_from_before_gets_the_columns_of_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """And loses those of the teams told apart by hand (#219), which no new game could be saved with: they had to have a value."""
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     Base.metadata.create_all(engine)
+    old = ("analyzed_team VARCHAR(6) NOT NULL DEFAULT 'BOTH'", "extraction_status VARCHAR(20) NOT NULL DEFAULT 'IDLE'",
+           "extraction_progress_pct REAL", "extraction_cancel_requested INTEGER", "extraction_run_id VARCHAR(36)", "extraction_error TEXT")
     with engine.begin() as conn:
         for column in ("analysis_started_at", "analysis_remaining_s"):
             conn.execute(text(f"ALTER TABLE game_sessions DROP COLUMN {column}"))
+        for column in old:
+            conn.execute(text(f"ALTER TABLE game_sessions ADD COLUMN {column}"))
+        for status in ("TEAM_ASSIGNMENT", "READY", "DONE"):
+            conn.execute(text("INSERT INTO game_sessions (id, name, video_path, status, analysis_progress_pct, analysis_current_step, "
+                              f"analysis_errors) VALUES ('{status}', 'g', 'v', '{status}', 0, '', '[]')"))
     monkeypatch.setattr(database, "engine", engine)
-    database.init_db()
+    for _ in range(2):  # and doing it again changes nothing
+        database.init_db()
     with Session(engine) as session:
-        session.add(GameSession(name="game", video_path="video.mp4", analyzed_team=TeamScope.BOTH))
+        session.add(GameSession(id="new", name="game", video_path="video.mp4"))
         session.commit()
-        assert session.query(GameSession).one().analysis_started_at is None
+        assert {game.id: game.status for game in session.query(GameSession)} == {
+            "TEAM_ASSIGNMENT": "UPLOADED", "READY": "UPLOADED", "DONE": "DONE", "new": "UPLOADED"}
+        columns = {row[1] for row in session.execute(text("PRAGMA table_info(game_sessions)"))}
+    assert columns == {column.name for column in GameSession.__table__.columns}
     engine.dispose()

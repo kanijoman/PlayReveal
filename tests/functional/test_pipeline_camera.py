@@ -120,7 +120,7 @@ class TestAnalysisWithAMovingCamera:
 
         percentages = [pct for pct, _ in steps]
         assert percentages == sorted(percentages)
-        assert list(dict.fromkeys(step for _, step in steps)) == [step for step in AnalysisStep if step != "starting"]
+        assert list(dict.fromkeys(step for _, step in steps)) == [step for step in AnalysisStep if step not in ("queued", "starting")]
 
     def test_in_a_replay_everyone_is_seen_but_nobody_is_anywhere_regression(
         self, video: Path, analyse: Callable[..., Phase1Result]

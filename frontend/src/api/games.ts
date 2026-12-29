@@ -4,17 +4,15 @@ import type { UploadProgress } from '../lib/uploadProgress';
 import type {
   GameResponse,
   GameDetailResponse,
-  TeamScope,
   ControlPointIn,
   HomographyPreviewResponse,
   CandidateFrameResponse,
   CalibrationProfileResponse,
-  TeamClustersResponse,
   AnalysisStatusResponse,
-  ExtractionStatusResponse,
   PageResponse,
   ProximityStretchResponse,
-  TeamLabel,
+  TeamNames,
+  TeamResponse,
   TrackSummaryResponse,
 } from './types';
 
@@ -33,17 +31,11 @@ export async function getGame(id: string): Promise<GameDetailResponse> {
 export async function createGame(
   file: File,
   name: string,
-  analyzedTeam: TeamScope,
-  teamAName?: string,
-  teamBName?: string,
   onProgress?: (p: UploadProgress) => void,
 ): Promise<GameResponse> {
   const form = new FormData();
   form.append('video', file);
   form.append('name', name);
-  form.append('analyzed_team', analyzedTeam);
-  if (teamAName) form.append('team_a_name', teamAName);
-  if (teamBName) form.append('team_b_name', teamBName);
   const res = await api.post<GameResponse>('/games', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     // A whole match takes minutes to upload: no 30 s timeout, and the progress is shown.
@@ -126,39 +118,20 @@ export async function deleteCalibrationProfile(profileId: number): Promise<void>
 
 // --- Teams ---
 
-export async function extractTeams(id: string, discardAnalysis: boolean): Promise<void> {
-  await api.post(`/games/${id}/teams/extract`, null, knowing(discardAnalysis));
-}
-
-export async function cancelExtraction(id: string): Promise<void> {
-  await api.post(`/games/${id}/teams/extract-cancel`);
-}
-
-export async function getExtractionStatus(id: string): Promise<ExtractionStatusResponse> {
-  const res = await api.get<ExtractionStatusResponse>(`/games/${id}/teams/extract-status`);
+export async function getTeams(id: string): Promise<TeamResponse[]> {
+  const res = await api.get<TeamResponse[]>(`/games/${id}/teams`);
   return res.data;
 }
 
-export async function getTeams(id: string): Promise<TeamClustersResponse> {
-  const res = await api.get<TeamClustersResponse>(`/games/${id}/teams`);
+export async function nameTeams(id: string, names: TeamNames): Promise<TeamResponse[]> {
+  const res = await api.put<TeamResponse[]>(`/games/${id}/teams`, names);
   return res.data;
-}
-
-export async function assignTeams(
-  id: string,
-  extractionRunId: string | null,
-  assignments: { cluster_index: number; label: TeamLabel }[],
-): Promise<void> {
-  await api.post(`/games/${id}/teams/assign`, {
-    extraction_run_id: extractionRunId,
-    assignments,
-  });
 }
 
 // --- Analysis ---
 
-export async function startAnalysis(id: string): Promise<void> {
-  await api.post(`/games/${id}/analysis/start`);
+export async function startAnalysis(id: string, discardAnalysis: boolean): Promise<void> {
+  await api.post(`/games/${id}/analysis/start`, null, knowing(discardAnalysis));
 }
 
 export async function getAnalysisStatus(id: string): Promise<AnalysisStatusResponse> {

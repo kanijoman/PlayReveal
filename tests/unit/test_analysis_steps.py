@@ -24,15 +24,15 @@ _PHASE1 = Path(__file__).resolve().parents[2] / "playreveal" / "pipeline" / "pha
 class TestStepsAreKeys:
     def test_starting_an_analysis_stores_the_step_key_regression(self, api) -> None:
         """Symptom: the first step was the English text 'Starting pipeline'."""
-        game_id = api.make_game("READY")
-        with patch("playreveal.api.routers.analysis._run_pipeline_task"):
+        game_id = api.make_game("UPLOADED")
+        with patch("playreveal.api.routers.analysis.run_analysis"):
             api.request("POST", f"/games/{game_id}/analysis/start")
         assert api.game(game_id).analysis_current_step == AnalysisStep.STARTING.value
 
     def test_a_step_is_stored_as_soon_as_it_begins_regression(self, api, tmp_path: Path) -> None:
         """#20. Symptom: only every five points were stored, so the minute it takes to find the court of a
         match, the first 10 % of the analysis, was shown as «starting»."""
-        from playreveal.api.routers.analysis import _run_pipeline_task
+        from playreveal.api.analysis_task import run_analysis
 
         game_id, stored = api.make_game("ANALYZING"), []
 
@@ -44,7 +44,7 @@ class TestStepsAreKeys:
             return Phase1Result(success=False, errors=["enough"])
 
         with patch("playreveal.pipeline.phase1.Phase1Pipeline.run", run):
-            _run_pipeline_task(game_id, Phase1Config(output_dir=tmp_path))
+            run_analysis(game_id, Phase1Config(output_dir=tmp_path))
         assert stored == [(0.0, "loading_video"), (2.0, "calibrating"), (2.0, "calibrating"), (8.0, "detecting")]
 
     def test_the_pipeline_reports_only_step_keys_regression(self) -> None:

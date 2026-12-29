@@ -8,7 +8,7 @@ import polars as pl
 from pydantic import BaseModel, Field
 
 from playreveal.detection.models import DetectionClass
-from playreveal.identification.models import TeamKit
+from playreveal.identification.models import Team, TeamKit
 
 
 class Replay(BaseModel):
@@ -33,6 +33,7 @@ class TrackSummary(BaseModel):
 
     track_id: int
     detection_class: DetectionClass
+    team: Team | None = None  # of a player, if it is known
     first_timestamp_ms: float
     frame_count: int
     avg_velocity_ms: float | None  # of the speeds measured (m/s); None if none was, never 0
@@ -55,6 +56,7 @@ class TimelineSummary(BaseModel):
 
     tracks: list[TrackSummary]
     proximity: list[ProximityStretch]
+    teams: list[TeamKit] = []  # none if they could not be told apart
 
 
 class GameTimeline(BaseModel):

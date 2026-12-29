@@ -26,6 +26,7 @@ export default function Analyze() {
   }, [status?.status, id, navigate]);
 
   if (!id) return null;
+  const waiting = status?.current_step === 'queued';  // for another game: its time has not begun
 
   return (
     <div className="p-6 max-w-xl">
@@ -33,7 +34,7 @@ export default function Analyze() {
 
       {!status && (error ? <p className="text-red-400 text-sm">{error.message}</p> : <p className="text-gray-400">{t.loading}</p>)}
 
-      {status?.status === 'READY' && (
+      {status?.status === 'UPLOADED' && (
         <div>
           <p className="text-gray-400 mb-4 text-sm">{t.readyHint}</p>
           <StartAnalysis gameId={id} />
@@ -44,7 +45,7 @@ export default function Analyze() {
         <div>
           <p className="text-gray-400 text-sm mb-3">
             {t.processing} {Math.round(status.progress_pct)}%
-            {status.elapsed_s !== null && ` · ${t.elapsed} ${formatSeconds(Math.round(status.elapsed_s))}`}
+            {!waiting && status.elapsed_s !== null && ` · ${t.elapsed} ${formatSeconds(Math.round(status.elapsed_s))}`}
             {status.remaining_s !== null && ` · ${t.remaining} ${formatSeconds(Math.round(status.remaining_s))}`}
           </p>
           <div className="w-full bg-gray-700 rounded h-3">

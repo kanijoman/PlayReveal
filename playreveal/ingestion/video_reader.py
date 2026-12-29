@@ -119,6 +119,10 @@ class VideoReader:
             return 1
         return max(1, round(source_fps / self._target_fps))
 
+    def source_number(self, index: int) -> int:
+        """Which frame of the file is that one of those that `frames` gives."""
+        return index * self._step()
+
     def pictures_at(self, numbers: Iterable[int]) -> Iterator[tuple[int, np.ndarray]]:
         """Those source frames, jumping to each: its number and its picture (BGR). One that cannot be read is left out."""
         import cv2  # noqa: PLC0415 (lazy)

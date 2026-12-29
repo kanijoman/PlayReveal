@@ -9,10 +9,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
-from playreveal.db.models import GameStatus, TeamLabel, TeamScope
+from playreveal.db.models import GameStatus
 from playreveal.detection.models import DetectionClass
+from playreveal.identification.models import Team
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -35,32 +36,25 @@ class ControlPointIn(BaseModel):
     court_y_m: float
 
 
-class TeamAssignmentIn(BaseModel):
-    cluster_index: int = Field(..., ge=0)
-    label: TeamLabel
-
-
 # ---------------------------------------------------------------------------
 # Request bodies
 # ---------------------------------------------------------------------------
-
-
-class CreateGameRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
-    analyzed_team: TeamScope
-    team_a_name: str | None = Field(None, max_length=255)
-    team_b_name: str | None = Field(None, max_length=255)
 
 
 class SubmitControlPointsRequest(BaseModel):
     points: list[ControlPointIn] = Field(..., min_length=4)
 
 
-class AssignTeamsRequest(BaseModel):
-    # The extraction whose clusters were shown (GET /teams): null for a game without one. Required,
-    # so a stale tab cannot label the clusters of a newer extraction (#151).
-    extraction_run_id: str | None
-    assignments: list[TeamAssignmentIn] = Field(..., min_length=1)
+class TeamNamesRequest(BaseModel):
+    """Which club each team is; null or empty, not said."""
+
+    a: str | None = Field(None, max_length=255)
+    b: str | None = Field(None, max_length=255)
+
+    @field_validator("a", "b")
+    @classmethod
+    def _nothing_is_no_name(cls, name: str | None) -> str | None:
+        return (name or "").strip() or None
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +66,6 @@ class GameResponse(BaseModel):
     id: str
     name: str
     status: GameStatus
-    analyzed_team: TeamScope
     team_a_name: str | None
     team_b_name: str | None
     created_at: UtcDatetime
@@ -87,37 +80,27 @@ class ControlPointSetResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class TeamClusterResponse(BaseModel):
-    cluster_index: int
-    dominant_color_hsv: list[float]  # [H, S, V] OpenCV format (H: 0-179, S/V: 0-255)
-    assigned_label: TeamLabel | None
-    suggested_label: TeamLabel | None = None
-    suggestion_confidence: float | None = None
-    thumbnail_urls: list[str]
-
-    model_config = {"from_attributes": True}
-
-
-class TeamClustersResponse(BaseModel):
-    extraction_run_id: str | None
-    clusters: list[TeamClusterResponse]
-
-
 class GameDetailResponse(BaseModel):
     id: str
     name: str
     status: GameStatus
-    analyzed_team: TeamScope
     team_a_name: str | None
     team_b_name: str | None
     created_at: UtcDatetime
     control_point_set: ControlPointSetResponse | None
-    team_clusters: list[TeamClusterResponse]
     timeline_path: str | None
     quality_report_path: str | None
     video_filename: str | None = None
 
     model_config = {"from_attributes": True}
+
+
+class TeamResponse(BaseModel):
+    team: Team  # A: the one with the lighter shirt
+    name: str | None  # nobody has said it yet
+    shirt: str  # #rrggbb
+    shorts: str
+    picture_urls: list[str]  # players of theirs, from all along the match
 
 
 class HomographyPreviewResponse(BaseModel):
@@ -146,6 +129,7 @@ class AnalysisStatusResponse(BaseModel):
 class TrackSummaryResponse(BaseModel):
     track_id: int
     detection_class: DetectionClass
+    team: Team | None  # of a player; null if it is not known
     first_timestamp_ms: float
     frame_count: int
     avg_velocity_ms: float | None  # m/s; null when no speed was measured, never 0
@@ -171,12 +155,6 @@ class ProximityStretchResponse(BaseModel):
 class ProximityPageResponse(BaseModel):
     total: int  # of the whole list
     items: list[ProximityStretchResponse]
-
-
-class ExtractionStatusResponse(BaseModel):
-    extraction_status: Literal["IDLE", "RUNNING", "DONE", "ERROR", "CANCELLED"]
-    extraction_progress_pct: float
-    extraction_error: str | None = None  # why the last run ended in ERROR
 
 
 # ---------------------------------------------------------------------------
