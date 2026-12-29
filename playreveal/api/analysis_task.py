@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from playreveal.api.analysis_progress import AnalysisProgress
 from playreveal.api.game_match import propose_home
+from playreveal.api.transitions import hold
 from playreveal.config import Phase1Config
 from playreveal.db import session as database
 from playreveal.db.models import GameSession, GameStatus
@@ -103,7 +104,7 @@ def _with_verdict(report: QualityReport, game: GameSession) -> QualityReport:
 
 def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg: Phase1Config) -> None:
     """Write the outcome of the pipeline (and its quality report) on the game in one commit."""
-    session.refresh(game)  # its match may have been chosen while it was analysed
+    hold(session, game)  # its match may have been chosen while it was analysed, or be changing right now
     if result.success and result.timeline_path is not None:
         game.status = GameStatus.DONE
         game.timeline_path = str(result.timeline_path)

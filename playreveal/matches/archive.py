@@ -6,15 +6,15 @@ only when it has changed; without network, what there is still serves.
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import json
 import logging
-import os
 import re
 import subprocess
 import time
-import uuid
+import zlib
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +30,7 @@ from playreveal.matches.models import (
     MatchSourceError,
     MatchSummary,
 )
+from playreveal.utils.atomic import write_bytes_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class BasketLabArchive:
         self._read = read or (lambda path: read_from_github(path, cfg))
 
     def competitions(self) -> list[Competition]:
-        labels = {one["_id"]: one for one in _lines(self._recent(_LABELS))}
+        labels = {one["_id"]: one for one in _lines(self._recent(_LABELS, self._cfg.list_max_age_s))}
         listed = [_competition(entry, labels.get(entry["name"], {})) for entry in self._listed()]
         return sorted(listed, key=lambda one: (one.name, one.season, one.group))
 
@@ -82,40 +83,58 @@ class BasketLabArchive:
                     raise MatchSourceError(str(exc)) from exc
         raise MatchNotFoundError(f"There is no match {code} in {competition_id}")
 
-    def _listed(self) -> list[dict[str, Any]]:
-        listed: list[dict[str, Any]] = json.loads(self._recent(_LIST))["collections"]
+    def _listed(self, max_age_s: float | None = None) -> list[dict[str, Any]]:
+        content = self._recent(_LIST, self._cfg.list_max_age_s if max_age_s is None else max_age_s)
+        try:
+            listed: list[dict[str, Any]] = json.loads(content)["collections"]
+        except ValueError as exc:
+            raise MatchSourceError(f"The list of the archive is damaged: {exc}") from exc
         return listed
 
     def _documents(self, competition_id: str) -> Iterator[Document]:
-        content = self._competition_file(competition_id)
+        content = self._competition_file(competition_id, self._listed())
         if content is None:  # published again since the list was read
-            (self._cfg.cache_dir / _LIST).unlink(missing_ok=True)
-            content = self._competition_file(competition_id)
+            content = self._competition_file(competition_id, self._listed(max_age_s=0.0))
         if content is None:
             raise MatchSourceError(f"The file of {competition_id} is not the one that the archive says")
         return _lines(content)
 
-    def _competition_file(self, competition_id: str) -> bytes | None:
+    def _competition_file(self, competition_id: str, listed: list[dict[str, Any]]) -> bytes | None:
         """None if what the archive gives is not what its list says."""
-        entry = next((one for one in self._listed() if one["name"] == competition_id), None)
+        entry = next((one for one in listed if one["name"] == competition_id), None)
         if entry is None:
             raise MatchNotFoundError(f"There is no competition {competition_id}")
         its_own = hashlib.sha256(competition_id.encode("utf-8")).hexdigest()[:16]
         kept = self._cfg.cache_dir / f"{its_own}-{entry['sha256']}.jsonl.gz"
-        if kept.is_file():
+        with contextlib.suppress(FileNotFoundError):
             return kept.read_bytes()
-        content = self._ask(entry["file"])
+        try:
+            content = self._ask(entry["file"])
+        except MatchSourceError as exc:
+            before = self._version_before(its_own)
+            if before is None:
+                raise
+            logger.warning("%s; the version before of %s is used", exc, competition_id)
+            return before
         if hashlib.sha256(content).hexdigest() != entry["sha256"]:
             return None
-        for before in self._cfg.cache_dir.glob(f"{its_own}-*"):
-            before.unlink(missing_ok=True)
-        _keep(kept, content)
+        if _keep(kept, content):
+            for other in self._cfg.cache_dir.glob(f"{its_own}-*"):
+                if other != kept:
+                    with contextlib.suppress(OSError):  # somebody is reading it: it goes with the next version
+                        other.unlink()
         return content
 
-    def _recent(self, name: str) -> bytes:
+    def _version_before(self, its_own: str) -> bytes | None:
+        for path in self._cfg.cache_dir.glob(f"{its_own}-*"):
+            with contextlib.suppress(OSError):
+                return path.read_bytes()
+        return None
+
+    def _recent(self, name: str, max_age_s: float) -> bytes:
         """A file that keeps its name when it changes: the one there is, unless it is old and there is another."""
         kept = self._cfg.cache_dir / name
-        if kept.is_file() and time.time() - kept.stat().st_mtime < self._cfg.list_max_age_s:
+        if kept.is_file() and time.time() - kept.stat().st_mtime < max_age_s:
             return kept.read_bytes()
         try:
             content = self._ask(name)
@@ -134,16 +153,23 @@ class BasketLabArchive:
             raise MatchSourceError(f"The archive of matches cannot be read: {exc}") from exc
 
 
-def _keep(path: Path, content: bytes) -> None:
-    """Whole or not at all: another request may be reading it, or writing the same."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    half = path.with_name(f".{uuid.uuid4().hex}")
-    half.write_bytes(content)
-    os.replace(half, path)
+def _keep(path: Path, content: bytes) -> bool:
+    """Whole or not at all: another request may be reading it, or writing the same. What was read serves even if it cannot be kept."""
+    try:
+        write_bytes_atomic(path, content)
+    except OSError as exc:
+        logger.warning("%s cannot be kept: %s", path.name, exc)
+        return False
+    return True
 
 
 def _lines(content: bytes) -> Iterator[Document]:
-    return (json.loads(line) for line in gzip.decompress(content).decode("utf-8").split("\n") if line.strip())
+    try:
+        for line in gzip.decompress(content).decode("utf-8").split("\n"):
+            if line.strip():
+                yield json.loads(line)
+    except (OSError, EOFError, zlib.error, ValueError) as exc:
+        raise MatchSourceError(f"A file of the archive is damaged: {exc}") from exc
 
 
 def _competition(entry: dict[str, Any], labels: dict[str, Any]) -> Competition:

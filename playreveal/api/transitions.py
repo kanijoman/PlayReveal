@@ -118,6 +118,17 @@ def claim(
         raise _conflict(session, game_id, action, discard_analysis)
 
 
+def hold(session: Session, game: GameSession) -> None:
+    """Read the game again, with what hangs from it, and let nobody else write until this transaction ends.
+
+    For what is decided from what the game has now. A no-op ``UPDATE`` takes SQLite's write lock, as in ``claim``.
+    """
+    held = session.execute(update(GameSession).where(GameSession.id == game.id).values(status=GameSession.status))
+    if held.rowcount != 1:  # type: ignore[attr-defined]
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    session.refresh(game)
+
+
 def check(game: GameSession, action: Action, *, discard_analysis: bool = False) -> None:
     """Early, non-atomic 409 for an *action* that cannot apply: cheap, before the slow work.
 

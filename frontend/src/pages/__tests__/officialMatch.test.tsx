@@ -23,8 +23,7 @@ const MATCH: GameMatchResponse = {
 };
 const team = (which: 'A' | 'B', name: string | null): TeamResponse => ({ team: which, name, shirt: '#ffffff', shorts: '#ffffff', picture_urls: [] });
 
-function html(element: ReactElement, data: [unknown[], unknown][] = []): string {
-  const client = new QueryClient();
+function html(element: ReactElement, data: [unknown[], unknown][] = [], client = new QueryClient()): string {
   for (const [key, value] of data) client.setQueryData(key, value);
   return renderToString(<QueryClientProvider client={client}><MemoryRouter>{element}</MemoryRouter></QueryClientProvider>).replace(/<!-- -->/g, '');
 }
@@ -40,6 +39,25 @@ describe('the picker', () => {
   it('waits for the lists', () => {
     expect(html(<MatchPicker onPick={() => undefined} />)).toContain(t.loadingCompetitions);
   });
+
+  // The archive is published every day: a page left open never saw the new matches
+  it('asks for the lists again when they are old', () => {
+    const client = new QueryClient();
+    client.setQueryData(['competitions'], [MATCH.competition]);
+    html(<MatchPicker onPick={() => undefined} />, [], client);
+    const query = client.getQueryCache().find({ queryKey: ['competitions'] })!;
+    const { staleTime } = query.options as { staleTime: number };
+    expect(query.isStaleByTime(staleTime)).toBe(false);
+    query.setState({ dataUpdatedAt: Date.now() - 24 * 3600 * 1000 });
+    expect(query.isStaleByTime(staleTime)).toBe(true);
+  });
+
+  it('keeps the lists there are when they cannot be asked for again', () => {
+    const client = new QueryClient();
+    client.setQueryData(['competitions'], [MATCH.competition]);
+    client.getQueryCache().find({ queryKey: ['competitions'] })!.setState({ status: 'error', error: new Error('no network') });
+    expect(html(<MatchPicker onPick={() => undefined} />, [], client)).toContain('LIGA UNO');
+  });
 });
 
 describe('the match of a game', () => {
@@ -52,6 +70,16 @@ describe('the match of a game', () => {
     const section = html(<MatchSection gameId="g1" match={null} />);
     expect(section).toContain(t.chooseMatch);
     expect(section).not.toContain(t.removeMatch);
+  });
+
+  it('says that it could not be saved with the video, until there is one', () => {
+    const section = (match: GameMatchResponse | null) => html(<MatchSection gameId="g1" match={match} notSaved="no network" />);
+    expect(section(null)).toContain(`${t.matchNotSaved} no network`);
+    expect(section(MATCH)).not.toContain(t.matchNotSaved);
+  });
+
+  it.each([['es', /analiza/], ['en', /analys/]] as const)('does not say that the video is being analysed, which may not be (%s)', (lang, word) => {
+    expect(TRANSLATIONS[lang].matchNotSaved).not.toMatch(word);
   });
 });
 

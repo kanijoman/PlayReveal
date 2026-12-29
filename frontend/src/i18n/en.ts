@@ -110,7 +110,7 @@ export const en: Translations = {
   changeMatch: 'Change match',
   removeMatch: 'Remove match',
   saveMatch: 'Save match',
-  matchNotSaved: 'The video is uploaded and being analysed, but the match could not be saved. Choose it again here.',
+  matchNotSaved: 'The video is uploaded, but the match could not be saved. Choose it again here.',
   matchesUnavailable: 'The list of matches cannot be read; the video can be analysed without choosing one.',
   loadingCompetitions: 'Loading competitions…',
   loadingMatches: 'Loading matches…',

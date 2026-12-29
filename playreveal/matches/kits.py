@@ -6,6 +6,7 @@ import logging
 import re
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPException
 
 from playreveal.config_matches import MatchesConfig
 from playreveal.matches.models import Club, Federation, Kit, Match
@@ -24,7 +25,7 @@ def with_kits(match: Match, federation: Federation, cfg: MatchesConfig, read: Ca
     def dressed(club: Club) -> Club:
         try:
             page = (read or (lambda url: _read(url, cfg.club_page_timeout_s)))(cfg.club_page.format(club_id=club.id))
-        except OSError as exc:
+        except (OSError, HTTPException) as exc:  # the second, for an answer cut short
             logger.warning("The kits of %s cannot be read: %s", club.name, exc)
             return club
         first, second = parse_kits(page)

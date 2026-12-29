@@ -3,8 +3,10 @@ analysis is each club (#220)."""
 
 from __future__ import annotations
 
+import gzip
 import subprocess
 from datetime import datetime
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest.mock import patch
 
@@ -138,6 +140,61 @@ class TestArchive:
         github.files[file] = whole
         assert len(archive.matches(LEAGUE)) == 2
 
+    def test_a_new_version_that_cannot_be_downloaded_leaves_the_one_before_regression(
+            self, cfg: MatchesConfig, github: FakeArchive) -> None:
+        """The list said that there was another version, and without network the one in disk was not used."""
+        always = BasketLabArchive(cfg.model_copy(update={"list_max_age_s": 0.0}), read=github.read)
+        always.matches(LEAGUE)
+        github.publish(LEAGUE, [feb_document(100)])
+        always.competitions()
+        github.down = True
+        assert len(always.matches(LEAGUE)) == 2
+
+    def test_the_list_is_not_lost_if_it_cannot_be_read_again_regression(self, archive: BasketLabArchive, github: FakeArchive) -> None:
+        """With a file that was not the one of the list, the list was deleted before there was another."""
+        archive.competitions()
+        github.publish(LEAGUE, [feb_document(100)])
+
+        def read(path: str) -> bytes:
+            content = FakeArchive.read(github, path)
+            github.down = True  # the network goes after the first file
+            return content
+        with patch.object(archive, "_read", read), pytest.raises(MatchSourceError):
+            archive.matches(LEAGUE)
+        assert len(archive.competitions()) == 2
+
+    def test_two_requests_for_the_same_competition_regression(self, cfg: MatchesConfig, github: FakeArchive) -> None:
+        """The second one deleted the file that the first had just kept, and that a third could be about to read."""
+        other, deleted = BasketLabArchive(cfg, read=github.read), []
+
+        def read(path: str) -> bytes:
+            if path.startswith("LIGA"):
+                other.matches(LEAGUE)  # the other one gets there first
+            return github.read(path)
+        with patch.object(Path, "unlink", autospec=True, side_effect=lambda path, missing_ok=False: deleted.append(path.name)):
+            assert len(BasketLabArchive(cfg, read=read).matches(LEAGUE)) == 2
+        assert [name for name in deleted if not name.endswith(".tmp")] == []
+
+    def test_a_copy_that_cannot_be_kept_does_not_stop_anything(self, archive: BasketLabArchive) -> None:
+        with patch("os.replace", side_effect=PermissionError("in use")):
+            assert len(archive.matches(LEAGUE)) == 2
+
+    @pytest.mark.parametrize("content", [
+        b"not gzip", gzip.compress(b"{}")[:-9], gzip.compress(b'{"_id": 1}\n{half'), gzip.compress(b"\xff"),
+    ], ids=["not gzip", "cut short", "half a line", "not text"])
+    def test_a_damaged_file_is_said_regression(self, archive: BasketLabArchive, cfg: MatchesConfig, content: bytes) -> None:
+        """It was a 500: neither gzip's errors nor JSON's are the ones of a source of matches."""
+        archive.matches(LEAGUE)
+        kept = next(path for path in cfg.cache_dir.iterdir() if path.name.endswith(".jsonl.gz") and "META" not in path.name)
+        kept.write_bytes(content)
+        with pytest.raises(MatchSourceError, match="damaged"):
+            archive.matches(LEAGUE)
+
+    def test_a_damaged_list_is_said(self, archive: BasketLabArchive, github: FakeArchive) -> None:
+        github.files["archive.json"] = b"{half"
+        with pytest.raises(MatchSourceError, match="damaged"):
+            archive.competitions()
+
 
 class TestGitHub:
     def test_it_is_read_with_the_session_of_the_user(self) -> None:
@@ -170,13 +227,14 @@ class TestKits:
     def test_none_declared(self, page: str) -> None:
         assert parse_kits(page) == (None, None)
 
-    def test_only_feb_has_them_and_a_page_that_fails_leaves_the_match_without_them(self) -> None:
+    @pytest.mark.parametrize("failure", [OSError("down"), IncompleteRead(b"<html", 100)])  # the second is not an OSError
+    def test_only_feb_has_them_and_a_page_that_fails_leaves_the_match_without_them(self, failure: Exception) -> None:
         match, asked = read_match(feb_document()), []
 
         def read(url: str) -> str:
             asked.append(url)
             if "22" in url:
-                raise OSError("down")
+                raise failure
             return _page()
         dressed = with_kits(match, "feb", MatchesConfig(), read=read)
         assert dressed.home.first_kit == Kit(shirt="#115798", shorts="#ffffff") and dressed.away.first_kit is None
@@ -209,3 +267,8 @@ class TestWhichTeamIsTheHomeClub:
         assert team_of_home(_seen("#ffffff", "#aa0000"), _dressed("#ffffff", None)) is None
         assert team_of_home(_seen("#ffffff", "#aa0000"), _dressed(None, "#aa0000")) is None
         assert team_of_home(_seen("#ffffff", "#aa0000"), _dressed("#ffffff", "#ffffff")) is None  # either could be
+
+    def test_a_tie_is_never_somebody_regression(self) -> None:
+        """With no least difference asked for, a tie made the team B the home club."""
+        same = _dressed("#ffffff", "#ffffff")
+        assert team_of_home(_seen("#ffffff", "#aa0000"), same, MatchesConfig(min_difference=0.0)) is None

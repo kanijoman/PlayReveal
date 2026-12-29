@@ -52,8 +52,7 @@ export default function GameDetail() {
         </div>
       </div>
 
-      {state?.matchError && <p className="text-amber-400 text-sm mb-3">{t.matchNotSaved} {state.matchError}</p>}
-      <MatchSection gameId={id} match={game.match} />
+      <MatchSection gameId={id} match={game.match} notSaved={state?.matchError} />
 
       {nextRoute && nextLabel && (
         <button

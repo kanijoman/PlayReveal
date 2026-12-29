@@ -5,6 +5,9 @@ import type { MatchChoice, MatchSummaryResponse } from '../api/types';
 import { useLang, useT } from '../i18n';
 import { byDay, levels, matchTitle, type Picked } from '../lib/matchPicker';
 
+/** The archive is published every day, and the API asks for its list again every hour. */
+const LISTS_STALE_MS = 3600_000;
+
 export type PickedMatch = MatchChoice & Pick<MatchSummaryResponse, 'home' | 'away'>;
 
 function Dropdown({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
@@ -26,9 +29,9 @@ function Dropdown({ label, value, onChange, children }: { label: string; value: 
 export default function MatchPicker({ onPick }: { onPick: (match: PickedMatch | null) => void }) {
   const t = useT();
   const [picked, setPicked] = useState<Picked>({});
-  const { data: all, error } = useQuery({ queryKey: ['competitions'], queryFn: listCompetitions, retry: false, staleTime: Infinity });
+  const { data: all, error } = useQuery({ queryKey: ['competitions'], queryFn: listCompetitions, retry: false, staleTime: LISTS_STALE_MS });
 
-  if (error) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
+  if (error && !all) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
   if (!all) return <p className="text-gray-400 text-sm">{t.loadingCompetitions}</p>;
 
   const { federations, name, seasons, season, groups, competitionId } = levels(all, picked);
@@ -69,10 +72,10 @@ function MatchOfGroup({ competitionId, onPick }: { competitionId: string; onPick
   const [chosenDay, setDay] = useState<string | null>(null);  // '' is that of the matches without a date
   const [code, setCode] = useState('');
   const { data: matches, error } = useQuery({
-    queryKey: ['matches', competitionId], queryFn: () => listMatches(competitionId), retry: false, staleTime: Infinity,
+    queryKey: ['matches', competitionId], queryFn: () => listMatches(competitionId), retry: false, staleTime: LISTS_STALE_MS,
   });
 
-  if (error) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
+  if (error && !matches) return <p className="text-amber-400 text-sm">{t.matchesUnavailable} {error.message}</p>;
   if (!matches) return <p className="text-gray-400 text-sm">{t.loadingMatches}</p>;
 
   const days = byDay(matches);

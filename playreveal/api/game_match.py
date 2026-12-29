@@ -1,14 +1,18 @@
 """The official match of a game: how it is chosen and taken away, and the names that it gives to the teams of the analysis (#220).
 
-None of this commits: the caller does, together with the rest of its writes.
+None of this commits: the caller does, together with the rest of its writes, and holds the game first (`transitions.hold`),
+because the analysis in the background may be naming its teams.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from fastapi import HTTPException, status
 
 from playreveal.api.match_schemas import GameMatchResponse
 from playreveal.config import Phase1Config
@@ -16,16 +20,23 @@ from playreveal.db.models import GameSession, OfficialMatch
 from playreveal.identification.models import Team, TeamKit
 from playreveal.matches.models import ChosenMatch
 from playreveal.matches.sides import team_of_home
+from playreveal.utils.atomic import write_bytes_atomic
 
 
 def choose(game: GameSession, chosen: ChosenMatch, seen: Sequence[TeamKit], cfg: Phase1Config) -> OfficialMatch:
     """*seen* is what the teams wear, if the game is already analysed. What was said of another match does not count."""
-    if game.official_match is None:
-        game.official_match = OfficialMatch()
-    game.official_match.chosen_json = chosen.model_dump_json()
-    game.official_match.home_team_said = False
+    kept = game.official_match
+    if kept is None:
+        kept = game.official_match = OfficialMatch(home_team_said=False)
+    elif _identity(chosen_match(kept)) != _identity(chosen):
+        kept.home_team_said = False
+    kept.chosen_json = chosen.model_dump_json()
     propose_home(game, seen, cfg)
-    return game.official_match
+    return kept
+
+
+def _identity(chosen: ChosenMatch) -> tuple[str, str]:
+    return chosen.competition.id, chosen.match.code
 
 
 def take_away(game: GameSession) -> None:
@@ -69,7 +80,26 @@ def document_path(game_id: str, cfg: Phase1Config) -> Path:
     return cfg.game_dir(game_id) / "official_match.json"
 
 
-def keep_document(game_id: str, document: dict[str, Any], cfg: Phase1Config) -> None:
+@contextmanager
+def document_changed(game_id: str, document: dict[str, Any] | None, cfg: Phase1Config) -> Iterator[None]:
+    """With *document* as the one of the game, or none. The caller commits inside: if that fails, the one before comes back.
+    409, and nothing changed, if its file cannot be touched."""
     path = document_path(game_id, cfg)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    try:
+        before = path.read_bytes() if path.is_file() else None
+        _write(path, None if document is None else json.dumps(document, ensure_ascii=False).encode("utf-8"))
+    except OSError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=f"The document of the match could not be changed; try again later ({exc})") from exc
+    try:
+        yield
+    except BaseException:
+        _write(path, before)
+        raise
+
+
+def _write(path: Path, content: bytes | None) -> None:
+    if content is None:
+        path.unlink(missing_ok=True)
+    else:
+        write_bytes_atomic(path, content)

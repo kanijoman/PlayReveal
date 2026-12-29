@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import Session
 
+from playreveal.api import analysis_task
+from playreveal.api.game_match import propose_home
 from playreveal.api.main import app
 from playreveal.api.routers.matches import match_source
 from playreveal.config_matches import MatchesConfig
 from playreveal.export.track_exporter import TrackExporter
 from playreveal.identification.models import Team, TeamKit
 from playreveal.matches.archive import BasketLabArchive
+from playreveal.matches.kits import with_kits
 from playreveal.metrics.summary import summarise
 from tests.match_documents import FBCYL_LEAGUE, LEAGUE, FakeArchive
 from tests.tables import rec, timeline
@@ -136,12 +141,56 @@ class TestChoosing:
         assert api.request("DELETE", f"/games/{game_id}").status_code == 204
 
 
+class TestWhenSomethingFails:
+    """The document in disk and the match in the database are always of the same match."""
+
+    @pytest.fixture()
+    def game_id(self, api, github: FakeArchive) -> str:
+        game_id = _analysed(api)
+        api.request("PUT", f"/games/{game_id}/match", json=_CHOICE)
+        return game_id
+
+    def _both(self, api, game_id: str) -> tuple[str, str]:
+        kept = json.loads((api._output_dir / game_id / "official_match.json").read_text(encoding="utf-8"))
+        return str(kept["_id"]), api.request("GET", f"/games/{game_id}").json()["match"]["code"]
+
+    @pytest.mark.parametrize(("method", "body"), [("PUT", {**_CHOICE, "code": "101"}), ("DELETE", None)])
+    def test_a_change_that_is_not_saved_leaves_the_document_regression(self, api, game_id: str, method: str, body: dict | None) -> None:
+        """The document was already that of the new match."""
+        with patch.object(Session, "commit", side_effect=RuntimeError("disk full")), pytest.raises(RuntimeError):
+            api.request(method, f"/games/{game_id}/match", json=body)
+        assert self._both(api, game_id) == ("100", "100")
+
+    def test_the_first_one_that_is_not_saved_leaves_none(self, api, github: FakeArchive) -> None:
+        game_id = api.make_game()
+        with patch.object(Session, "commit", side_effect=RuntimeError("disk full")), pytest.raises(RuntimeError):
+            api.request("PUT", f"/games/{game_id}/match", json=_CHOICE)
+        assert not (api._output_dir / game_id / "official_match.json").exists()
+
+    @pytest.mark.parametrize(("method", "body", "fails"), [
+        ("PUT", {**_CHOICE, "code": "101"}, "os.replace"), ("DELETE", None, "pathlib.Path.unlink")])
+    def test_a_document_in_use_changes_nothing_regression(self, api, game_id: str, method: str, body: dict | None, fails: str) -> None:
+        """The match was taken away from the game, and then the request failed."""
+        with patch(fails, side_effect=PermissionError("in use")):
+            answer = api.request(method, f"/games/{game_id}/match", json=body)
+        assert answer.status_code == 409 and "in use" in answer.json()["detail"]
+        assert self._both(api, game_id) == ("100", "100")
+
+
 class TestWhoIsWho:
     def test_they_can_be_swapped(self, api, github: FakeArchive) -> None:
         game_id = _analysed(api)
         api.request("PUT", f"/games/{game_id}/match", json=_CHOICE)
         assert api.request("PUT", f"/games/{game_id}/match/home", json={"team": "A"}).json()["home_team"] == "A"
         assert _names(api, game_id) == ["CLUB NORTE", "CLUB SUR"]
+
+    def test_the_same_match_again_keeps_what_was_said_regression(self, api, github: FakeArchive) -> None:
+        """Choosing it again proposed who is who again, over what somebody had said."""
+        game_id = _analysed(api)
+        api.request("PUT", f"/games/{game_id}/match", json=_CHOICE)
+        api.request("PUT", f"/games/{game_id}/match/home", json={"team": "A"})
+        assert api.request("PUT", f"/games/{game_id}/match", json=_CHOICE).json()["home_team"] == "A"
+        assert api.request("PUT", f"/games/{game_id}/match", json={**_CHOICE, "code": "101"}).json()["home_team"] == "B"
 
     def test_only_with_a_match(self, api, github: FakeArchive) -> None:
         assert api.request("PUT", f"/games/{_analysed(api)}/match/home", json={"team": "A"}).status_code == 404
@@ -159,6 +208,36 @@ class TestWhoIsWho:
         game_id = api.make_game()
         _analyse(api, game_id, meanwhile=lambda: api.request("PUT", f"/games/{game_id}/match", json=_CHOICE))
         assert (api.game(game_id).team_a_name, api.game(game_id).status) == ("CLUB SUR", "DONE")
+
+    def test_an_analysis_that_ends_while_the_match_is_being_chosen_regression(self, api, github: FakeArchive) -> None:
+        """What the teams wear was read before the pages of the clubs, so the analysis that ended meanwhile did not count."""
+        game_id = api.make_game()
+
+        def ends(match, *_args: object):
+            _analyse(api, game_id)
+            return with_kits(match, *_args)
+        with patch("playreveal.api.routers.matches.with_kits", side_effect=ends):
+            chosen = api.request("PUT", f"/games/{game_id}/match", json=_CHOICE).json()
+        assert chosen["home_team"] == "B" and api.game(game_id).team_a_name == "CLUB SUR"
+
+    def test_nobody_writes_between_the_proposal_and_its_saving_regression(self, api, github: FakeArchive, tmp_path: Path) -> None:
+        """Somebody could say who is who after it was read, and the analysis then wrote its own over it."""
+        game_id, tried = _analysed(api), []
+        api.request("PUT", f"/games/{game_id}/match", json=_CHOICE)
+
+        def proposed(*args: object) -> None:
+            propose_home(*args)
+            other = sqlite3.connect(tmp_path / "test.db", timeout=0)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                tried.append("written")
+            except sqlite3.OperationalError as exc:
+                tried.append(str(exc))
+            finally:
+                other.close()
+        with patch.object(analysis_task, "propose_home", side_effect=proposed):
+            _analyse(api, game_id)
+        assert tried == ["database is locked"] and api.game(game_id).status == "DONE"
 
 
 def _analyse(api, game_id: str, meanwhile=lambda: None) -> None:

@@ -123,7 +123,7 @@ export const es = {
   changeMatch: 'Cambiar partido',
   removeMatch: 'Quitar partido',
   saveMatch: 'Guardar partido',
-  matchNotSaved: 'El vídeo se ha subido y se está analizando, pero no se ha podido guardar el partido. Elígelo de nuevo aquí.',
+  matchNotSaved: 'El vídeo se ha subido, pero no se ha podido guardar el partido. Elígelo de nuevo aquí.',
   matchesUnavailable: 'No se puede leer la lista de partidos; el vídeo se analiza igual sin elegirlo.',
   loadingCompetitions: 'Cargando competiciones…',
   loadingMatches: 'Cargando partidos…',

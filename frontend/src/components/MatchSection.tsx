@@ -28,14 +28,15 @@ function Club({ club }: { club: ClubResponse }) {
   );
 }
 
-/** The official match that a game is of, which can be chosen, changed and taken away at any time (#220). */
-export default function MatchSection({ gameId, match }: { gameId: string; match: GameMatchResponse | null }) {
+/** The official match that a game is of, which can be chosen, changed and taken away at any time (#220). `notSaved` is why the
+ *  one that was chosen with the video could not be saved. */
+export default function MatchSection({ gameId, match, notSaved }: { gameId: string; match: GameMatchResponse | null; notSaved?: string }) {
   const t = useT();
   const { lang } = useLang();
   const queryClient = useQueryClient();
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<PickedMatch | null>(null);
-  const { mutate: save, isPending, error } = useMutation({
+  const { mutate: save, isPending, isSuccess, error } = useMutation({
     mutationFn: async (choice: PickedMatch | null) => {
       if (choice) await chooseMatch(gameId, { competition_id: choice.competition_id, code: choice.code });
       else await removeMatch(gameId);
@@ -68,6 +69,7 @@ export default function MatchSection({ gameId, match }: { gameId: string; match:
           <div className="grid gap-4 sm:grid-cols-2"><Club club={match.home} /><Club club={match.away} /></div>
         </>
       )}
+      {notSaved && !match && !isSuccess && <p className="text-amber-400">{t.matchNotSaved} {notSaved}</p>}
       {!match && !choosing && <p className="text-gray-400">{t.noMatch}</p>}
       {choosing ? (
         <div className="space-y-4">

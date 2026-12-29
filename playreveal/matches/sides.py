@@ -29,7 +29,7 @@ def team_of_home(seen: Sequence[TeamKit], match: Match, cfg: MatchesConfig | Non
         return distance(worn[of_home], home) + min(distance(worn[of_away], kit) for kit in away)
 
     a_is_home, b_is_home = misfit(Team.A, Team.B), misfit(Team.B, Team.A)
-    if abs(a_is_home - b_is_home) < cfg.min_difference:
+    if a_is_home == b_is_home or abs(a_is_home - b_is_home) < cfg.min_difference:
         return None
     return Team.A if a_is_home < b_is_home else Team.B
 

@@ -52,7 +52,7 @@ def summary_or_error(game: GameSession = Depends(game_or_404)) -> TimelineSummar
         ) from exc
 
 
-def kits_seen(game: GameSession = Depends(game_or_404)) -> list[TeamKit]:  # noqa: B008
+def kits_seen(game: GameSession) -> list[TeamKit]:
     """What each team wears; none if the game is not analysed, or its analysis cannot be read."""
     try:
         return list(summary_or_error(game).teams)
