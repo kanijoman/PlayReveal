@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
+from playreveal.api.match_schemas import GameMatchResponse
 from playreveal.db.models import GameStatus
 from playreveal.detection.models import DetectionClass
 from playreveal.identification.models import Team
@@ -91,6 +92,7 @@ class GameDetailResponse(BaseModel):
     timeline_path: str | None
     quality_report_path: str | None
     video_filename: str | None = None
+    match: GameMatchResponse | None  # the official one it is of, if somebody has chosen it
 
     model_config = {"from_attributes": True}
 

@@ -90,7 +90,7 @@ export default function Report() {
         <p className="text-gray-500">{t.noReport}</p>
       )}
 
-      {game?.timeline_path && <TeamsSection gameId={id} />}
+      {game?.timeline_path && <TeamsSection gameId={id} match={game.match} />}
 
       {/* Video player */}
       {videoUrl ? (

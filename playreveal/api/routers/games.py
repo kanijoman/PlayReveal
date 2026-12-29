@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from playreveal.api.dependencies import config, db_session, game_or_404
+from playreveal.api.game_match import told
 from playreveal.api.schemas import (
     GameDetailResponse,
     GameResponse,
@@ -132,6 +133,7 @@ def get_game(game_id: str, session: Session = Depends(db_session)) -> GameDetail
         timeline_path=game.timeline_path,
         quality_report_path=game.quality_report_path,
         video_filename=Path(game.video_path).name if game.video_path else None,
+        match=told(game.official_match) if game.official_match else None,
     )
 
 

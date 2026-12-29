@@ -36,6 +36,59 @@ export interface GameDetailResponse {
   timeline_path: string | null;
   quality_report_path: string | null;
   video_filename: string | null;
+  match: GameMatchResponse | null;  // the official one it is of, if somebody has chosen it
+}
+
+// --- Official matches (#220) ---
+
+/** Returned by GET /competitions: a group, or a stage, of a competition in a season. */
+export interface CompetitionResponse {
+  id: string;
+  federation: 'feb' | 'fbcyl';
+  name: string;
+  season: string;
+  group: string;
+  games: number;
+}
+
+/** Returned by GET /competitions/matches. */
+export interface MatchSummaryResponse {
+  code: string;
+  date: string | null;  // the local time of the match, without a zone
+  home: string;
+  away: string;
+  home_points: number | null;
+  away_points: number | null;
+}
+
+/** Body of PUT /games/{id}/match. */
+export interface MatchChoice {
+  competition_id: string;
+  code: string;
+}
+
+export interface KitResponse {
+  shirt: string;  // #rrggbb
+  shorts: string | null;
+}
+
+export interface ClubResponse {
+  name: string;
+  first_kit: KitResponse | null;
+  second_kit: KitResponse | null;
+  players: { id: string; number: string | null; name: string }[];
+}
+
+/** The official match that a game is of. */
+export interface GameMatchResponse {
+  competition: CompetitionResponse;
+  code: string;
+  date: string | null;
+  home: ClubResponse;
+  away: ClubResponse;
+  home_points: number | null;
+  away_points: number | null;
+  home_team: Team | null;  // which team of the analysis the home club is; null while it is not known
 }
 
 export interface ControlPointIn {

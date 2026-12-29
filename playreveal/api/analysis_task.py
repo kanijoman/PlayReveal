@@ -16,9 +16,12 @@ from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from playreveal.api.analysis_progress import AnalysisProgress
+from playreveal.api.game_match import propose_home
+from playreveal.api.transitions import hold
 from playreveal.config import Phase1Config
 from playreveal.db import session as database
 from playreveal.db.models import GameSession, GameStatus
+from playreveal.metrics.summary import summary_of
 from playreveal.pipeline.steps import AnalysisStep
 
 if TYPE_CHECKING:  # heavy imports, only for the annotations
@@ -101,6 +104,7 @@ def _with_verdict(report: QualityReport, game: GameSession) -> QualityReport:
 
 def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg: Phase1Config) -> None:
     """Write the outcome of the pipeline (and its quality report) on the game in one commit."""
+    hold(session, game)  # its match may have been chosen while it was analysed, or be changing right now
     if result.success and result.timeline_path is not None:
         game.status = GameStatus.DONE
         game.timeline_path = str(result.timeline_path)
@@ -108,6 +112,8 @@ def _store_result(session: Session, game: GameSession, result: Phase1Result, cfg
             path = cfg.game_dir(game.id) / "quality_report.json"
             path.write_text(_with_verdict(result.quality_report, game).model_dump_json(indent=2), encoding="utf-8")
             game.quality_report_path = str(path)
+        if game.official_match is not None:
+            propose_home(game, summary_of(result.timeline_path).teams, cfg)
     else:
         game.status = GameStatus.FAILED
     game.analysis_progress_pct = 100.0

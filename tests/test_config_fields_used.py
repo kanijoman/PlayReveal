@@ -16,12 +16,13 @@ from pydantic import BaseModel
 import playreveal.config as config_module
 import playreveal.config_broadcast as broadcast_module
 import playreveal.config_court as court_module
+import playreveal.config_matches as matches_module
 import playreveal.config_people as people_module
 import playreveal.config_signals as signals_module
 
 ROOT = Path(__file__).resolve().parent.parent
 _SOURCES = [*(ROOT / "playreveal").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]
-_CONFIG_MODULES = (config_module, broadcast_module, court_module, people_module, signals_module)
+_CONFIG_MODULES = (config_module, broadcast_module, court_module, matches_module, people_module, signals_module)
 _CONFIG_FILES = {Path(str(m.__file__)).resolve() for m in _CONFIG_MODULES}
 
 

@@ -58,6 +58,7 @@ def test_the_settings_of_a_section_come_from_the_environment(monkeypatch: pytest
     monkeypatch.setenv("PLAYREVEAL_CAMERA_FIT_CAPS_PX", "[20, 5]")
     monkeypatch.setenv("PLAYREVEAL_COURT_MODELS_LINE_WEIGHTS", "models/other.pt")
     monkeypatch.setenv("PLAYREVEAL_MOTION_WINDOW_S", "0.6")
+    monkeypatch.setenv("PLAYREVEAL_MATCHES_ARCHIVE_REPO", "me/archive")
     try:
         cfg = config.get_config()
         assert (cfg.camera.keyframe_every_s, cfg.camera.fit_caps_px) == (4.0, (20.0, 5.0))
@@ -65,5 +66,6 @@ def test_the_settings_of_a_section_come_from_the_environment(monkeypatch: pytest
         assert cfg.court_models.line_weights == Path("models/other.pt")
         assert cfg.court_tracking == config.CourtTrackingConfig()  # COURT_MODELS_* is not of COURT_*
         assert cfg.motion == config.MotionConfig(window_s=0.6)
+        assert cfg.matches.archive_repo == "me/archive"
     finally:
         config._default_config = None

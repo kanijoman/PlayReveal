@@ -13,6 +13,7 @@ from playreveal.config import Phase1Config, get_config
 from playreveal.db.models import GameSession
 from playreveal.db.session import get_session
 from playreveal.export.models import TimelineSummary
+from playreveal.identification.models import TeamKit
 from playreveal.metrics.summary import summary_of
 
 logger = logging.getLogger(__name__)
@@ -49,3 +50,11 @@ def summary_or_error(game: GameSession = Depends(game_or_404)) -> TimelineSummar
             status_code=status.HTTP_409_CONFLICT,
             detail="The analysis cannot be read: its files are incomplete or from another version",
         ) from exc
+
+
+def kits_seen(game: GameSession) -> list[TeamKit]:
+    """What each team wears; none if the game is not analysed, or its analysis cannot be read."""
+    try:
+        return list(summary_or_error(game).teams)
+    except HTTPException:
+        return []

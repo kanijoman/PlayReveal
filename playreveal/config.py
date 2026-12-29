@@ -1,8 +1,8 @@
 """Central configuration for Phase 1 pipeline.
 
 All numeric thresholds are defined here, those of the court in `playreveal.config_court`, those of the signals in
-`playreveal.config_signals`, those of the broadcast in `playreveal.config_broadcast` and those of who is who in
-`playreveal.config_people`. No magic numbers in domain code.
+`playreveal.config_signals`, those of the broadcast in `playreveal.config_broadcast`, those of who is who in
+`playreveal.config_people` and those of the official matches in `playreveal.config_matches`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from playreveal.config_court import (
     CourtModelsConfig,
     CourtTrackingConfig,
 )
+from playreveal.config_matches import MatchesConfig
 from playreveal.config_people import LooksConfig, TeamsConfig
 from playreveal.config_signals import BallContactConfig, MotionConfig, PlayFilterConfig
 
@@ -33,6 +34,7 @@ __all__ = [
     "CourtTrackingConfig",
     "EvaluationConfig",
     "LooksConfig",
+    "MatchesConfig",
     "MotionConfig",
     "Phase1Config",
     "PlayFilterConfig",
@@ -165,6 +167,9 @@ class Phase1Config(BaseModel):
     looks: LooksConfig = Field(default_factory=LooksConfig)
     teams: TeamsConfig = Field(default_factory=TeamsConfig)
 
+    # --- Official matches: where they are read from, and which club each team is (#220) ---
+    matches: MatchesConfig = Field(default_factory=MatchesConfig)
+
     # --- Storage ---
     output_dir: Path = Path("outputs")
     # A match lasts up to two hours and a half, and the ones there are take from 5 to 11 GB in full HD: twice as much fits.
@@ -294,6 +299,7 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("replays", ReplayConfig, "PLAYREVEAL_REPLAYS_"),
     ("looks", LooksConfig, "PLAYREVEAL_LOOKS_"),
     ("teams", TeamsConfig, "PLAYREVEAL_TEAMS_"),
+    ("matches", MatchesConfig, "PLAYREVEAL_MATCHES_"),
 )
 
 
