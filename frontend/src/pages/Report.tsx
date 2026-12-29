@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getAnalysisStatus, getGame, getProximityPage, getQualityReport, getTrackPage } from '../api/games';
+import { getAnalysisStatus, getGame, getProximityPage, getQualityReport, getTeams, getTrackPage } from '../api/games';
 import PagedTable from '../components/PagedTable';
 import QualitySection from '../components/QualitySection';
+import TeamsSection from '../components/TeamsSection';
 import { useT } from '../i18n';
-import { detectionClassLabel, gameStatusLabel } from '../lib/enumLabels';
+import { detectionClassLabel, gameStatusLabel, teamName } from '../lib/enumLabels';
 
 const seconds = (ms: number) => (ms / 1000).toFixed(2);
 
@@ -33,6 +34,13 @@ export default function Report() {
     queryKey: ['analysis-status', id],
     queryFn: () => getAnalysisStatus(id!),
     enabled: !!id,
+  });
+
+  const { data: teams } = useQuery({
+    queryKey: ['teams', id],
+    queryFn: () => getTeams(id!),
+    enabled: !!id && !!game?.timeline_path,
+    retry: false,
   });
 
   const videoUrl = game?.video_filename ? `/media/${id}/${game.video_filename}` : null;
@@ -81,6 +89,8 @@ export default function Report() {
       ) : (
         <p className="text-gray-500">{t.noReport}</p>
       )}
+
+      {game?.timeline_path && <TeamsSection gameId={id} />}
 
       {/* Video player */}
       {videoUrl ? (
@@ -131,6 +141,7 @@ export default function Report() {
             columns={[
               { title: t.colTrackId, text: (track) => String(track.track_id) },
               { title: t.colClass, text: (track) => detectionClassLabel(t, track.detection_class) },
+              { title: t.colTeam, text: (track) => (track.team ? teamName(t, track.team, teams ?? []) : '—') },
               { title: t.colStart, text: (track) => seconds(track.first_timestamp_ms) },
               { title: t.colFrames, text: (track) => String(track.frame_count) },
               { title: t.colAvgVelocity, text: (track) => track.avg_velocity_ms?.toFixed(2) ?? '—' },

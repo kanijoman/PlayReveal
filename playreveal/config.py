@@ -1,7 +1,8 @@
 """Central configuration for Phase 1 pipeline.
 
 All numeric thresholds are defined here, those of the court in `playreveal.config_court`, those of the signals in
-`playreveal.config_signals` and those of the broadcast in `playreveal.config_broadcast`. No magic numbers in domain code.
+`playreveal.config_signals`, those of the broadcast in `playreveal.config_broadcast` and those of who is who in
+`playreveal.config_people`. No magic numbers in domain code.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from playreveal.config_court import (
     CourtModelsConfig,
     CourtTrackingConfig,
 )
+from playreveal.config_people import LooksConfig, TeamsConfig
 from playreveal.config_signals import BallContactConfig, MotionConfig, PlayFilterConfig
 
 logger = logging.getLogger(__name__)
@@ -30,12 +32,13 @@ __all__ = [
     "CourtModelsConfig",
     "CourtTrackingConfig",
     "EvaluationConfig",
-    "JerseyColorConfig",
+    "LooksConfig",
     "MotionConfig",
     "Phase1Config",
     "PlayFilterConfig",
     "PreannotationConfig",
     "ReplayConfig",
+    "TeamsConfig",
     "get_config",
     "seconds_to_frames",
 ]
@@ -68,28 +71,6 @@ def _auto_device() -> str:
     return "cpu"
 
 
-class JerseyColorConfig(BaseModel):
-    """Pixel selection of the dominant jersey colour (playreveal/identification/color_extractor.py).
-
-    OpenCV HSV: H 0-179, S and V 0-255. The teal court floor sits at S 55-65, so a white jersey
-    is S below 50.
-    """
-
-    model_config = {"frozen": True}
-
-    # White jersey: bright, unsaturated pixels, enough of the crop to be the jersey.
-    white_max_saturation: float = Field(50.0, ge=0.0, le=255.0)
-    white_min_value: float = Field(180.0, ge=0.0, le=255.0)
-    white_min_share: float = Field(0.15, gt=0.0, le=1.0)
-    # Black or dark jersey: dark pixels, enough of the crop.
-    dark_max_value: float = Field(80.0, ge=0.0, le=255.0)
-    dark_min_share: float = Field(0.10, gt=0.0, le=1.0)
-    # Coloured jersey: pixels above this saturation; the most saturated half (at most
-    # chromatic_max_samples of them) gives the colour.
-    chromatic_min_saturation: float = Field(50.0, ge=0.0, le=255.0)
-    chromatic_max_samples: int = Field(200, gt=0)
-
-
 class Phase1Config(BaseModel):
     """Immutable configuration for the Phase 1 pipeline."""
 
@@ -115,11 +96,6 @@ class Phase1Config(BaseModel):
     # What is known of so much video (s) is kept as soon as it has gone by, and it is the most that an analysis that is
     # interrupted has to do again (#17): about a minute. Each one costs placing the camera in two more frames.
     part_length_s: float = Field(300.0, gt=0.0)
-
-    # Roboflow hosted inference (optional — set to use the API instead of local weights).
-    # Value format: "<project-slug>/<version>"  e.g. "basketball-players-fy4c2-vfsuv/7"
-    # API key is read from the ROBOFLOW_API_KEY environment variable at runtime.
-    roboflow_model_id: str | None = None
 
     # Secondary ball-detection model (optional; YOLO only: RF-DETR gives the ball of its own checkpoint until #21).
     # When set, PlayerDetector runs a second YOLO inference pass with this model
@@ -185,12 +161,9 @@ class Phase1Config(BaseModel):
     # Calibrated videos only: the ball in the air has no floor position (#36).
     ball_contact: BallContactConfig = Field(default_factory=BallContactConfig)
 
-    # --- Team identification ---
-    color_sample_frames: int = Field(150, gt=0)
-    jersey_region_ratio: float = Field(0.6, gt=0.0, le=1.0)
-    n_team_clusters: int = Field(3, ge=2)
-    min_jersey_region_px: int = Field(200, gt=0)
-    jersey_color: JerseyColorConfig = Field(default_factory=JerseyColorConfig)
+    # --- Who is who ---
+    looks: LooksConfig = Field(default_factory=LooksConfig)
+    teams: TeamsConfig = Field(default_factory=TeamsConfig)
 
     # --- Storage ---
     output_dir: Path = Path("outputs")
@@ -201,6 +174,7 @@ class Phase1Config(BaseModel):
     bench_dir: Path = Path("data/bench")  # clips/ and annotations/, outside git
     bench_manifest_path: Path = Path("bench/manifest.json")  # versioned in git
     bench_court_frames_path: Path = Path("bench/court-frames.json")  # frames whose court is annotated (#183)
+    bench_people_path: Path = Path("bench/people.json")  # people who are labelled one by one (#22)
 
     @field_validator("target_frame_size", mode="before")
     @classmethod
@@ -318,6 +292,8 @@ _BY_FIELD: tuple[tuple[str, type[BaseModel], str], ...] = (
     ("camera", CameraConfig, "PLAYREVEAL_CAMERA_"),
     ("motion", MotionConfig, "PLAYREVEAL_MOTION_"),
     ("replays", ReplayConfig, "PLAYREVEAL_REPLAYS_"),
+    ("looks", LooksConfig, "PLAYREVEAL_LOOKS_"),
+    ("teams", TeamsConfig, "PLAYREVEAL_TEAMS_"),
 )
 
 
@@ -357,7 +333,7 @@ def _section_overrides() -> dict[str, object]:
 
 
 def _warn_of_unused_ball_model(cfg: Phase1Config) -> None:
-    if cfg.ball_model_path and (cfg.roboflow_model_id or cfg.detector_backend != "yolo"):
+    if cfg.ball_model_path and cfg.detector_backend != "yolo":
         logger.warning("PLAYREVEAL_BALL_MODEL_PATH is ignored: only the YOLO detector uses a second model for the ball "
                        "(PLAYREVEAL_DETECTOR_BACKEND=yolo)")
 
@@ -375,7 +351,7 @@ def get_config() -> Phase1Config:
         except ImportError:
             pass  # python-dotenv optional
 
-        kwargs: dict[str, object] = {"roboflow_model_id": os.getenv("ROBOFLOW_MODEL_ID") or None}
+        kwargs: dict[str, object] = {}
         for field, env in (("model_path", "PLAYREVEAL_MODEL_PATH"), ("ball_model_path", "PLAYREVEAL_BALL_MODEL_PATH"),
                            ("bench_dir", "PLAYREVEAL_BENCH_DIR"), ("rfdetr_weights_dir", "PLAYREVEAL_RFDETR_WEIGHTS_DIR")):
             if value := os.getenv(env):

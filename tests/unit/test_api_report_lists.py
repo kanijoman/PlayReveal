@@ -26,7 +26,7 @@ class TestPages:
     def test_the_tracks(self, api, analysed: str) -> None:
         page = api.request("GET", f"/games/{analysed}/analysis/tracks").json()
         assert page["total"] == 120 and [row["track_id"] for row in page["items"]] == list(range(50))
-        assert page["items"][1] == {"track_id": 1, "detection_class": "PLAYER", "first_timestamp_ms": 40.0, "frame_count": 2,
+        assert page["items"][1] == {"track_id": 1, "detection_class": "PLAYER", "team": None, "first_timestamp_ms": 40.0, "frame_count": 2,
                                     "avg_velocity_ms": 1.5}
 
     def test_the_proximity(self, api, analysed: str) -> None:
@@ -51,7 +51,7 @@ class TestNothingToList:
         assert api.request("GET", f"/games/none/analysis/{which}").status_code == 404
 
     def test_a_game_not_analysed(self, api, which: str) -> None:
-        assert api.request("GET", f"/games/{api.make_game('READY')}/analysis/{which}").status_code == 404
+        assert api.request("GET", f"/games/{api.make_game('UPLOADED')}/analysis/{which}").status_code == 404
 
     def test_an_analysis_whose_file_is_gone(self, api, tmp_path: Path, which: str) -> None:
         game = api.make_game("DONE", timeline_path=str(tmp_path / "gone" / "timeline.json"))

@@ -5,6 +5,7 @@ candidate (current pipeline, A/B/C comparison) is scored by the same code:
   tracks.txt         MOT boxes; people may use any person class, balls class 3
   homographies.json  image→court 3×3 matrix per frame: {"<frame>": [[...], [...], [...]]}
   court.json         [27.3, 14.6]: length and width (m) of the court of those matrices; 28 x 15 without it
+  teams.json         {"<track_id>": "A"}: the team of each player; which one is at home, nobody has to know
   events.json        [{"frame": f, "kind": "shot"}]
   run.json           {"wall_s": 12.3, "processed_fps": 9.8, "vram_peak_mb": 2100.0}
 """
@@ -29,7 +30,7 @@ from playreveal.evaluation.annotations import (
 from playreveal.utils.atomic import write_files_atomic
 
 _TRACKS_FILE = "tracks.txt"
-_PARTS = ("homographies", "court", "events", "run")  # a JSON of each
+_PARTS = ("homographies", "court", "teams", "events", "run")  # a JSON of each
 
 
 class RunStats(BaseModel):
@@ -45,6 +46,7 @@ class ClipPrediction(BaseModel):
     boxes: list[AnnotatedBox] = []
     homographies: dict[int, list[list[float]]] = {}
     court: CourtSize = OFFICIAL_COURT
+    teams: dict[int, str] = {}
     events: list[AnnotatedEvent] = []
     run: RunStats | None = None
 

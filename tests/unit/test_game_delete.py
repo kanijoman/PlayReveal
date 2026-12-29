@@ -22,7 +22,7 @@ def _folder(sample_config, game_id: str) -> Path:
 
 
 class TestDeleteGame:
-    @pytest.mark.parametrize("status", ["UPLOADED", "TEAM_ASSIGNMENT", "READY", "DONE", "FAILED"])
+    @pytest.mark.parametrize("status", ["UPLOADED", "DONE", "FAILED"])
     def test_removes_the_row_and_the_folder(self, api, sample_config, status) -> None:
         game_id = api.make_game(status)
         resp = api.request("DELETE", f"/games/{game_id}")
@@ -42,16 +42,8 @@ class TestDeleteGame:
         assert api.game(game_id) is not None
         assert _folder(sample_config, game_id).exists()
 
-    def test_a_game_with_a_running_extraction_cannot_be_deleted(self, api, sample_config) -> None:
-        game_id = api.make_game("TEAM_ASSIGNMENT", extraction_status="RUNNING")
-        resp = api.request("DELETE", f"/games/{game_id}")
-        assert resp.status_code == 409, resp.text
-        assert "extraction" in resp.json()["detail"]
-        assert api.game(game_id) is not None
-        assert _folder(sample_config, game_id).exists()
-
     def test_files_that_cannot_be_moved_leave_the_game_intact_regression(self, api, sample_config) -> None:
-        game_id = api.make_game("READY")
+        game_id = api.make_game("UPLOADED")
         with patch.object(Path, "rename", side_effect=PermissionError("WinError 32: file in use")):
             resp = api.request("DELETE", f"/games/{game_id}")
         assert resp.status_code == 409, resp.text
@@ -60,7 +52,7 @@ class TestDeleteGame:
         assert (_folder(sample_config, game_id) / "video.mp4").exists()
 
     def test_a_failure_removing_the_moved_folder_does_not_undo_the_delete(self, api, sample_config) -> None:
-        game_id = api.make_game("READY")
+        game_id = api.make_game("UPLOADED")
         with patch("playreveal.api.routers.games.shutil.rmtree", side_effect=OSError("busy")):
             resp = api.request("DELETE", f"/games/{game_id}")
         assert resp.status_code == 204, resp.text

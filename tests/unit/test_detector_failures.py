@@ -8,7 +8,6 @@ import pytest
 
 from playreveal.detection.failures import FailureTally
 from playreveal.detection.models import DetectionClass
-from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
 from playreveal.detection.yolo_detector import PlayerDetector
 from tests.conftest import fake_box, fake_yolo
 from tests.unit.test_detector import _make_processed_frame
@@ -26,16 +25,6 @@ class TestDegenerateBoxes:
         assert [d.detection_class for d in batch.detections] == [DetectionClass.PLAYER] * 2
         assert detector.failures.failed == 0
 
-    def test_roboflow_zero_height_prediction_is_skipped(self) -> None:
-        def pred(x: float, h: float) -> dict:
-            return {"x": x, "y": 100.0, "width": 40.0, "height": h, "confidence": 0.9, "class": "player"}
-
-        detector = RoboflowPlayerDetector(model_id="m/1", api_key="k")
-        detector._client = MagicMock()
-        detector._client.infer.return_value = {"predictions": [pred(50, 0.0), pred(150, 80.0)]}
-        assert len(detector.detect(_make_processed_frame()).detections) == 1
-
-
 class TestPersistentInferenceFailure:
     def test_failed_frames_are_counted_with_the_first_error(self, sample_config) -> None:
         model = MagicMock()
@@ -46,15 +35,6 @@ class TestPersistentInferenceFailure:
                 assert detector.detect(_make_processed_frame(i)).detections == []
         assert (detector.failures.failed, detector.failures.frames) == (3, 3)
         assert "CUDA error" in (detector.failures.first_error or "")
-
-    def test_roboflow_failures_are_counted(self) -> None:
-        detector = RoboflowPlayerDetector(model_id="m/1", api_key="k")
-        detector._client = MagicMock()
-        detector._client.infer.side_effect = ConnectionError("no route")
-        detector.detect(_make_processed_frame())
-        assert detector.failures.failed == 1
-        assert "no route" in (detector.failures.first_error or "")
-
 
 class TestFailureTally:
     @pytest.mark.parametrize(

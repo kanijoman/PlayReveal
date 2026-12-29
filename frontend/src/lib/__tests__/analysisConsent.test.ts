@@ -8,11 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getGame } from '../../api/games';
 import type { GameDetailResponse, GameStatus } from '../../api/types';
 import { withConsent } from '../analysisConsent';
-import { markingDiscardsAnalysis } from '../gameFlow';
+import { hasAnalysisToLose } from '../gameFlow';
 
 vi.mock('../../api/games', () => ({ getGame: vi.fn() }));
 
-const LOSING = { loses: markingDiscardsAnalysis, message: 'Lose it?' };
+const LOSING = { loses: hasAnalysisToLose, message: 'Lose it?' };
 const answer = (status: GameStatus) => vi.mocked(getGame).mockResolvedValue({ id: 'g1', status } as GameDetailResponse);
 
 /** The page remembers *remembered* as if it had just read it; the server says *now*. */
@@ -44,13 +44,13 @@ describe('withConsent', () => {
 
   it('asks nothing when there is nothing to lose, and does not say that there is', async () => {
     const confirm = vi.fn(() => true);
-    const result = await withConsent(pageThatRemembers('DONE', 'READY'), 'g1', LOSING, act, confirm);
+    const result = await withConsent(pageThatRemembers('DONE', 'UPLOADED'), 'g1', LOSING, act, confirm);
     expect(confirm).not.toHaveBeenCalled();
     expect(result).toBe('done, discard=false');
   });
 
   it('does nothing if the game cannot be read', async () => {
-    const client = pageThatRemembers('READY', 'READY');
+    const client = pageThatRemembers('UPLOADED', 'UPLOADED');
     vi.mocked(getGame).mockRejectedValue(new Error('Network Error'));
     await expect(withConsent(client, 'g1', LOSING, act, () => true)).rejects.toThrow('Network Error');
     expect(act).not.toHaveBeenCalled();

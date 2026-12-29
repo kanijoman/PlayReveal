@@ -11,7 +11,7 @@ import polars as pl
 
 from playreveal.detection.models import DetectionClass
 from playreveal.export.models import GameTimeline, Replay
-from playreveal.tables import BOX, DETECTIONS, DRAFT, PROXIMITY, RECORDS, TRACKS
+from playreveal.tables import BOX, DETECTIONS, DRAFT, IDENTIFIED, PROXIMITY, RECORDS, TRACKS
 from playreveal.tracking.models import BALL_TRACK_ID, TrackState
 
 Row = dict[str, object]
@@ -37,7 +37,7 @@ def rec(
     x_m, y_m = place or (None, None)
     row: Row = {
         "track_id": track_id, "frame_idx": frame, "timestamp_ms": 40.0 * frame, "detection_class": DetectionClass.PLAYER,
-        "track_state": TrackState.CONFIRMED, "confidence": 0.9, **dict(zip(BOX, box, strict=True)), "in_replay": False,
+        "track_state": TrackState.CONFIRMED, "team": None, "confidence": 0.9, **dict(zip(BOX, box, strict=True)), "in_replay": False,
         "court_x_m": x_m, "court_y_m": y_m, "velocity_ms": 0.0, "acceleration_ms2": 0.0, "heading_deg": 0.0,
         "is_stationary": True, "is_in_court": True, "ball_in_flight": False, "interpolated": False, "stretch": 0, "holder": None,
     }
@@ -51,9 +51,16 @@ def ball(frame: int, centre: tuple[float, float], place: tuple[float, float] | N
     return rec(BALL_TRACK_ID, frame, place, box=(x - 10, y - 10, x + 10, y + 10), detection_class=DetectionClass.BALL, **fields)
 
 
+def followed(rows: Iterable[Row]) -> pl.DataFrame:
+    """Those who are followed, before it is known who they are: `look`, which of the looks taken of people is of them."""
+    full = [rec(**{key: value for key, value in row.items() if key not in ("look", "track_id", "frame_idx")},  # type: ignore[arg-type]
+                track_id=row["track_id"], frame=row["frame_idx"]) | {"look": row.get("look")} for row in rows]
+    return pl.DataFrame([{name: row[name] for name in TRACKS.names()} for row in full], schema=TRACKS)
+
+
 def tracks(rows: Iterable[Row]) -> pl.DataFrame:
     """Those who are followed, before it is known where they stand."""
-    return draft(rows).select(TRACKS.names())
+    return draft(rows).select(IDENTIFIED.names())
 
 
 def draft(rows: Iterable[Row]) -> pl.DataFrame:

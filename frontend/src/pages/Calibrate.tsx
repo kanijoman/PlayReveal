@@ -18,7 +18,7 @@ import { runIfConfirmed } from '../lib/confirmAction';
 import { forgetAnalysis } from '../lib/analysisCache';
 import { withConsent, type Discarding } from '../lib/analysisConsent';
 import { calibrationVerdict } from '../lib/calibrationVerdict';
-import { markingDiscardsAnalysis } from '../lib/gameFlow';
+import { hasAnalysisToLose } from '../lib/gameFlow';
 
 const NO_OUTLIERS: number[] = [];
 
@@ -39,7 +39,7 @@ export default function Calibrate() {
 
   /** Both ways of calibrating save at once: only with the user's word if that discards a finished analysis. */
   function save(calibrate: Discarding<HomographyPreviewResponse>) {
-    return withConsent(queryClient, id!, { loses: markingDiscardsAnalysis, message: t.confirmMarkCourt }, calibrate);
+    return withConsent(queryClient, id!, { loses: hasAnalysisToLose, message: t.confirmMarkCourt }, calibrate);
   }
 
   function onCalibrated(result: HomographyPreviewResponse | null) {

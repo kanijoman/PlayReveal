@@ -93,11 +93,11 @@ def test_reports_progress_per_clip(
 
 
 def test_the_clips_run_with_the_detector_asked_for_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#16: the comparison runs the same pipeline with another detector family. Symptom (review of #198): a hosted
-    model in the environment won over it."""
+    """#16: the comparison runs the same pipeline with another detector family. Symptom (review of #198): the one of
+    the environment won over it."""
     import supervision as sv
 
-    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(detector_backend="yolo"))
     script = _load_script()
     bench_dir, manifest = _bench(tmp_path)
     out = tmp_path / "preds"
@@ -136,3 +136,21 @@ def test_clips_option_runs_only_the_named_clips(tmp_path: Path, weights_file: Pa
         code = script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(out),
                             "--model", str(weights_file), "--device", "cpu", "--clips", "absent"])
     assert code == 0 and not (out / "c1").exists()
+
+
+def test_each_match_is_judged_with_what_the_others_teach(tmp_path: Path, weights_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#22: with a file of looks for each one, that does not know it."""
+    script, used = _load_script(), []
+    bench_dir, manifest = _bench(tmp_path)
+
+    class Pipeline:
+        def __init__(self, cfg: Phase1Config) -> None:
+            used.append(cfg.looks.learnt)
+
+        def run(self, *_: object, **__: object) -> MagicMock:
+            return MagicMock(success=False, errors=["stop here"])
+
+    monkeypatch.setattr(script, "Phase1Pipeline", Pipeline)
+    script.main(["--bench-dir", str(bench_dir), "--manifest", str(manifest), "--out", str(tmp_path / "preds"),
+                 "--model", str(weights_file), "--device", "cpu", "--looks", str(tmp_path / "each")])
+    assert used == [tmp_path / "each" / "g.npz"]

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from itertools import dropwhile, islice
+from itertools import count, dropwhile, islice
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +119,10 @@ class VideoReader:
             return 1
         return max(1, round(source_fps / self._target_fps))
 
+    def source_number(self, index: int) -> int:
+        """Which frame of the file is that one of those that `frames` gives."""
+        return index * self._step()
+
     def pictures_at(self, numbers: Iterable[int]) -> Iterator[tuple[int, np.ndarray]]:
         """Those source frames, jumping to each: its number and its picture (BGR). One that cannot be read is left out."""
         import cv2  # noqa: PLC0415 (lazy)
@@ -130,6 +134,22 @@ class VideoReader:
                 ok, bgr = cap.read()
                 if ok:
                     yield number, bgr
+        finally:
+            cap.release()
+
+    def pictures_along(self, numbers: Iterable[int]) -> Iterator[tuple[int, np.ndarray]]:
+        """The same as `pictures_at`, in order and going by the frames in between, which are not turned into pictures: it takes
+        a third of the time when one out of twenty is asked for."""
+        wanted, cap = sorted(set(numbers), reverse=True), self._open()
+        try:
+            for number in count():
+                if not wanted or not cap.grab():
+                    break
+                if number == wanted[-1]:
+                    ok, bgr = cap.retrieve()
+                    if ok:
+                        yield number, bgr
+                    wanted.pop()
         finally:
             cap.release()
 

@@ -10,11 +10,13 @@ import enum
 
 
 class AnalysisStep(enum.StrEnum):
+    QUEUED = "queued"  # another game is being analysed
     STARTING = "starting"
     LOADING_VIDEO = "loading_video"
     CALIBRATING = "calibrating"
     DETECTING = "detecting"
     TRACKING = "tracking"
+    TEAMS = "teams"
     SIGNALS = "signals"
     EXPORTING = "exporting"
     QUALITY = "quality"

@@ -2,8 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { describeUpload, formatSeconds, type UploadProgress } from '../lib/uploadProgress';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { createGame } from '../api/games';
-import type { TeamScope } from '../api/types';
+import { createGame, startAnalysis } from '../api/games';
 import { useT } from '../i18n';
 
 function UploadBar({ progress, startedMs }: { progress: UploadProgress; startedMs: number }) {
@@ -35,17 +34,18 @@ export default function NewGame() {
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [team, setTeam] = useState<TeamScope>('BOTH');
-  const [teamAName, setTeamAName] = useState('');
-  const [teamBName, setTeamBName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const startedMs = useRef(0);
 
   const { mutate, isPending } = useMutation({
-    mutationFn: (vars: { file: File; name: string; team: TeamScope; teamAName: string; teamBName: string }) =>
-      createGame(vars.file, vars.name, vars.team, vars.teamAName || undefined, vars.teamBName || undefined, setProgress),
-    onSuccess: (game) => navigate(`/games/${game.id}`),
+    mutationFn: async (vars: { file: File; name: string }) => {
+      const game = await createGame(vars.file, vars.name, setProgress);
+      // Nothing else is needed. If it cannot start, the video is in all the same, and the next page has the button and why.
+      await startAnalysis(game.id, false).catch(() => undefined);
+      return game;
+    },
+    onSuccess: (game) => navigate(`/games/${game.id}/analyze`),
     onError: (err: Error) => {
       setProgress(null);
       setError(err.message);
@@ -60,12 +60,14 @@ export default function NewGame() {
     setError(null);
     setProgress(null);
     startedMs.current = Date.now();
-    mutate({ file, name: name.trim(), team, teamAName: teamAName.trim(), teamBName: teamBName.trim() });
+    mutate({ file, name: name.trim() });
   }
 
   return (
     <div className="p-6 max-w-lg">
       <h1 className="text-2xl font-bold mb-6">{t.uploadTitle}</h1>
+
+      <p className="text-sm text-gray-400 mb-4">{t.uploadHint}</p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
@@ -77,42 +79,6 @@ export default function NewGame() {
             placeholder={t.gameNamePlaceholder}
             className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
           />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">{t.teamAName}</label>
-            <input
-              type="text"
-              value={teamAName}
-              onChange={(e) => setTeamAName(e.target.value)}
-              placeholder={t.teamANamePlaceholder}
-              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">{t.teamBName}</label>
-            <input
-              type="text"
-              value={teamBName}
-              onChange={(e) => setTeamBName(e.target.value)}
-              placeholder={t.teamBNamePlaceholder}
-              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-1">{t.analyzeTeamLabel}</label>
-          <select
-            value={team}
-            onChange={(e) => setTeam(e.target.value as TeamScope)}
-            className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
-          >
-            <option value="BOTH">{t.bothTeams}</option>
-            <option value="TEAM_A">{t.teamAOnly}</option>
-            <option value="TEAM_B">{t.teamBOnly}</option>
-          </select>
         </div>
 
         <div>

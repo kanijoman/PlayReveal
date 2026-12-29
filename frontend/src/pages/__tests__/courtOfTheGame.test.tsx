@@ -14,8 +14,8 @@ const MARK_COURT = '/games/g1/calibrate';
 
 function game(status: GameStatus, calibrated = false): GameDetailResponse {
   return {
-    id: 'g1', name: 'Coruña - Valencia', status, analyzed_team: 'BOTH', team_a_name: null, team_b_name: null,
-    created_at: '2026-12-23T10:00:00Z', team_clusters: [], timeline_path: null, quality_report_path: null, video_filename: null,
+    id: 'g1', name: 'Coruña - Valencia', status, team_a_name: null, team_b_name: null,
+    created_at: '2026-12-23T10:00:00Z', timeline_path: null, quality_report_path: null, video_filename: null,
     control_point_set: calibrated ? { validated: true, reprojection_error: 0.1234 } : null,
   };
 }
@@ -29,9 +29,9 @@ function page(element: ReactElement, answers: Record<string, unknown>): string {
 }
 
 describe('the page of a game', () => {
-  it.each(['UPLOADED', 'TEAM_ASSIGNMENT'] as const)('goes on to the teams of a game in %s, and the court is optional', (status) => {
-    const html = page(<GameDetail />, { games: game(status) });
-    expect(html).toContain(t.assignTeams);
+  it('goes straight to the analysis, and the court is optional', () => {
+    const html = page(<GameDetail />, { games: game('UPLOADED') });
+    expect(html).toContain(t.startAnalysisBtn);
     expect(html).toContain(t.courtFoundAlone);
     expect(html).toContain(MARK_COURT);
   });
@@ -40,8 +40,13 @@ describe('the page of a game', () => {
     expect(page(<GameDetail />, { games: game(status) })).not.toContain(MARK_COURT);
   });
 
+  it('offers to repeat only a finished analysis', () => {
+    expect(page(<GameDetail />, { games: game('DONE') })).toContain(t.repeatAnalysis);
+    expect(page(<GameDetail />, { games: game('UPLOADED') })).not.toContain(t.repeatAnalysis);
+  });
+
   it('says how far off a court marked by hand is', () => {
-    const html = page(<GameDetail />, { games: game('READY', true) });
+    const html = page(<GameDetail />, { games: game('UPLOADED', true) });
     expect(html).toContain(t.courtMarkedByHand);
     expect(html).toContain('0.123');
   });

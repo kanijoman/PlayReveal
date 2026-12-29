@@ -18,10 +18,11 @@ from playreveal.config import CameraConfig, CourtTrackingConfig, Phase1Config
 from playreveal.court.matching import extract_features
 from playreveal.detection.detector import Detector, Found
 from playreveal.detection.models import DetectionClass
+from playreveal.identification.models import Looks
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame
 from playreveal.pipeline.match_court import MatchCourt
-from playreveal.pipeline.watching import Part, watch
+from playreveal.pipeline.watching import Part, everyone_in, watch
 from tests.unit.broadcast_scene import again, on_air, play
 from tests.unit.camera_scene import panning_camera, pictures_of
 
@@ -86,8 +87,8 @@ def _cfg(part: int = 10_000) -> Phase1Config:
 
 
 def _watched(folder: Path, video: _Video, detector: _Detector | None = None, *, part: int = 10_000,
-             camera: MatchCamera | None = None, progress_cb: Callable[[int, int], None] = lambda done, total: None) -> list[Part]:
-    return watch(video, detector or _Detector(), camera, _cfg(part), folder, progress_cb)  # type: ignore[arg-type]
+             camera: MatchCamera | None = None, looks: object = None, progress_cb: Callable[[int, int], None] = lambda done, total: None) -> list[Part]:
+    return watch(video, detector or _Detector(), looks, camera, _cfg(part), folder, progress_cb)  # type: ignore[arg-type]
 
 
 @pytest.fixture(scope="module")
@@ -139,6 +140,37 @@ class TestParts:
         _watched(tmp_path, _Video(_pictures()[:100], announced=120), part=80, progress_cb=lambda *at: told.append(at))
         assert told[0] == (0, 120) and told[-1] == (100, 120) and [at for at, _ in told] == sorted({at for at, _ in told})
         assert len(told) > 10
+
+
+class _Looks:
+    """How each one looks: like the number of the frame, as their pictures are 21 px wide and start there."""
+
+    def look(self, pictures: Sequence[np.ndarray], hidden: np.ndarray) -> Looks:
+        assert all(picture.shape[0] == 51 for picture in pictures)
+        n = len(pictures)
+        return Looks(np.zeros((n, 3), np.float16), np.array([[p.shape[1], p.mean()] for p in pictures], np.float32).reshape(n, 2),
+                     np.zeros((n, 6), np.float16), np.asarray(hidden, np.float16))
+
+
+class TestLooks:
+    @pytest.mark.parametrize("part", [16, 80, 10_000])
+    def test_people_are_looked_at_every_so_often_and_each_look_is_of_one_of_them(self, tmp_path: Path, part: int) -> None:
+        video = _Video(_pictures()[:100])
+        people, looks = everyone_in(_watched(tmp_path, video, part=part, looks=_Looks()))
+        looked = people.filter(pl.col("look").is_not_null())
+        assert looked["frame_idx"].unique(maintain_order=True).to_list() == [n for n in range(0, 100, 8) if n % 3]  # 0.33 s
+        assert looked["look"].to_list() == list(range(len(looks.roles)))
+        frames = list(video.frames())
+        for frame, look, x in looked.select("frame_idx", "look", "x_min").rows():
+            assert looks.style[look, 1] == pytest.approx(frames[frame].bgr[10:61, int(x):int(x) + 21].mean(), abs=1e-3)
+
+    def test_those_of_a_part_that_is_done_are_kept(self, tmp_path: Path) -> None:
+        first, again = (everyone_in(_watched(tmp_path, _Video(_pictures()[:100]), part=80, looks=_Looks())) for _ in range(2))
+        assert first[0].equals(again[0]) and all(np.array_equal(a, b) for a, b in zip(first[1], again[1], strict=True))
+
+    def test_without_what_looks_at_them_there_are_none(self, tmp_path: Path) -> None:
+        people, looks = everyone_in(_watched(tmp_path, _Video(_pictures()[:40])))
+        assert people.height and people["look"].null_count() == people.height and len(looks.roles) == 0
 
 
 class TestAtTheSameTime:

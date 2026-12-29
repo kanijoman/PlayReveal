@@ -100,6 +100,12 @@ class TestPicturesAt:
     def test_frames_that_are_not_there_are_left_out(self, video: Path) -> None:
         assert [number for number, _ in VideoReader(video).pictures_at([400, 5])] == [5]
 
+    def test_it_goes_by_the_others_when_many_are_asked_for(self, video: Path) -> None:
+        in_a_row = [frame.bgr for frame in VideoReader(video).frames()]
+        found = dict(VideoReader(video).pictures_along([39, 3, 20, 3, 400]))
+        assert list(found) == [3, 20, 39] and all(np.array_equal(picture, in_a_row[n]) for n, picture in found.items())
+        assert list(VideoReader(video).pictures_along([])) == []
+
 
 class TestGoingOn:
     """An analysis that was interrupted goes on where it was (#17): with the same frames as if it had not stopped."""

@@ -6,6 +6,7 @@ import polars as pl
 
 from playreveal.config import Phase1Config
 from playreveal.court.models import OFFICIAL_COURT, CourtSize
+from playreveal.detection.models import DetectionClass
 from playreveal.tracking.ball_interpolation import interpolate_ball
 from playreveal.tracking.ball_state import resolve_ball_contact
 from playreveal.tracking.play_filter import filter_in_play
@@ -25,5 +26,6 @@ def clean_records(
     resolved = resolve_ball_contact(records, fps=fps, config=cfg.ball_contact)
     kept = filter_short_tracks(interpolate_ball(resolved, fps=fps, cfg=cfg, court=court), cfg.min_track_frames)
     if cfg.drop_out_of_play:
+        kept = kept.filter(pl.col("detection_class") != DetectionClass.OTHER)
         kept = filter_in_play(kept, fps=fps, config=cfg.play_filter, court=court)
     return kept.sort("frame_idx", maintain_order=True)

@@ -6,6 +6,6 @@ import type { QueryClient } from '@tanstack/react-query';
  * straight to the old report.
  */
 export function forgetAnalysis(client: QueryClient, gameId: string): void {
-  for (const key of ['analysis-status', 'quality-report', 'tracks', 'proximity']) client.resetQueries({ queryKey: [key, gameId] });
+  for (const key of ['analysis-status', 'quality-report', 'teams', 'tracks', 'proximity']) client.resetQueries({ queryKey: [key, gameId] });
   client.invalidateQueries({ queryKey: ['games', gameId] });
 }

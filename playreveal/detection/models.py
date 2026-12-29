@@ -11,6 +11,7 @@ class DetectionClass(enum.StrEnum):
     PLAYER = "PLAYER"
     BALL = "BALL"
     REFEREE = "REFEREE"
+    OTHER = "OTHER"  # a coach, the bench, the table, the crowd: no detector says it, but `identification.teams`
 
 
 class BoundingBox(BaseModel):

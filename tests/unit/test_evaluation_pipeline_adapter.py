@@ -9,6 +9,7 @@ from playreveal.detection.models import DetectionClass
 from playreveal.evaluation.annotations import TrackClass
 from playreveal.evaluation.bench import BenchClip, ClipKind
 from playreveal.evaluation.pipeline_adapter import BALL_TRACK_ID, timeline_to_prediction
+from playreveal.identification.models import Team
 from tests.tables import ball, rec, timeline
 
 pytestmark = pytest.mark.unit
@@ -30,6 +31,15 @@ def test_resampled_indices_map_to_one_based_source_frames() -> None:
 def test_ball_records_keep_class_and_get_a_valid_track_id() -> None:
     (box,) = timeline_to_prediction(timeline([ball(3, (600, 300))], fps=30.0), clip=_CLIP).boxes
     assert box.cls == TrackClass.BALL and box.track_id == BALL_TRACK_ID
+
+
+def test_what_each_person_is_and_the_team_of_the_players() -> None:
+    seen = timeline([rec(1, 0, team=Team.B), rec(2, 0, detection_class=DetectionClass.REFEREE),
+                     rec(3, 0, detection_class=DetectionClass.OTHER), rec(4, 0)], fps=30.0)
+    prediction = timeline_to_prediction(seen, clip=_CLIP)
+    assert [box.cls for box in prediction.boxes] == [
+        TrackClass.PLAYER, TrackClass.REFEREE, TrackClass.OTHER_PERSON, TrackClass.PLAYER]
+    assert prediction.teams == {1: "B"}
 
 
 def test_what_was_not_detected_is_not_scored() -> None:

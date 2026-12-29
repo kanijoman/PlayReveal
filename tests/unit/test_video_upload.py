@@ -19,7 +19,7 @@ from playreveal.config import Phase1Config, set_config
 
 pytestmark = pytest.mark.unit
 
-_FORM = {"name": "Upload test", "analyzed_team": "BOTH"}
+_FORM = {"name": "Upload test"}
 
 
 def _tiny_video(path: Path, frames: int = 10) -> bytes:

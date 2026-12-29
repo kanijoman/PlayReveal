@@ -1,21 +1,18 @@
+import type { Team, TeamResponse } from '../api/types';
 import type { Translations } from '../i18n/translations';
 
-/** Label of a TeamScope as it comes from the API (TEAM_A, TEAM_B, BOTH); unknown values as they are. */
-export function teamScopeLabel(t: Translations, scope: string): string {
-  const labels: Record<string, string> = {
-    TEAM_A: t.teamAOnly,
-    TEAM_B: t.teamBOnly,
-    BOTH: t.bothTeams,
-  };
-  return labels[scope] ?? scope;
+/** How a team is called: by the name that somebody gave it, or A or B. */
+export function teamName(t: Translations, team: Team, teams: Pick<TeamResponse, 'team' | 'name'>[]): string {
+  return teams.find((one) => one.team === team)?.name ?? (team === 'A' ? t.teamA : t.teamB);
 }
 
-/** Label of a DetectionClass (PLAYER, BALL, REFEREE); unknown values as they are. */
+/** Label of a DetectionClass (PLAYER, BALL, REFEREE, OTHER); unknown values as they are. */
 export function detectionClassLabel(t: Translations, cls: string): string {
   const labels: Record<string, string> = {
     PLAYER: t.classPlayer,
     BALL: t.classBall,
     REFEREE: t.classReferee,
+    OTHER: t.classOther,
   };
   return labels[cls] ?? cls;
 }
@@ -30,8 +27,6 @@ export function analysisStepLabel(t: Translations, step: string): string {
 export function gameStatusLabel(t: Translations, status: string): string {
   const labels: Record<string, string> = {
     UPLOADED: t.statusUploaded,
-    TEAM_ASSIGNMENT: t.statusTeamAssignment,
-    READY: t.statusReady,
     ANALYZING: t.statusAnalyzing,
     DONE: t.statusDone,
     FAILED: t.statusFailed,

@@ -69,9 +69,9 @@ def test_the_share_of_python_is_that_of_all_the_work(tmp_path: Path) -> None:
 
 
 def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Symptom (review of #198): with a hosted model in the environment that one ran, and its time was published
+    """Symptom (review of #198): the one of the environment ran, and its time was published
     as that of the detector asked for."""
-    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(roboflow_model_id="proj/1"))
+    monkeypatch.setattr("playreveal.config._default_config", Phase1Config(detector_backend="yolo"))
     script, chosen = _load("profile_pipeline"), []
 
     def measure(clips: list[BenchClip], args: argparse.Namespace) -> ProfileRun:
@@ -80,7 +80,7 @@ def test_the_detector_asked_for_is_the_one_measured_regression(tmp_path: Path, m
 
     script.main(["--manifest", str(_manifest(tmp_path)), "--backend", "rfdetr", "--rfdetr-size", "nano",
                  "--out", str(tmp_path / "perfilado.md")], measure=measure)
-    assert (chosen[0].roboflow_model_id, chosen[0].detector_backend, chosen[0].rfdetr_size) == (None, "rfdetr", "nano")
+    assert (chosen[0].detector_backend, chosen[0].rfdetr_size) == ("rfdetr", "nano")
 
 
 @pytest.mark.parametrize(("options", "chosen"), [

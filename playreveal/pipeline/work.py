@@ -23,6 +23,7 @@ import polars as pl
 
 from playreveal.config import Phase1Config
 from playreveal.detection.factory import detector_weights
+from playreveal.identification.looks import WEIGHTS_FILE
 from playreveal.utils.atomic import write_bytes_atomic
 
 logger = logging.getLogger(__name__)
@@ -40,10 +41,9 @@ class Stage(NamedTuple):
 _AFTER_TRACKING = frozenset({
     "homography_points_path", "calibration", "max_missing_frame_ratio",
     "motion", "ball_contact", "ball_interp_max_gap_s", "ball_interp_max_speed_ms", "min_track_frames", "drop_out_of_play", "play_filter",
-    "proximity_max_distance_m", "proximity_max_gap_s",
+    "proximity_max_distance_m", "proximity_max_gap_s", "teams",
     "min_players_per_frame", "quality_max_low_coverage_ratio", "quality_min_avg_confidence", "quality_max_lost_ratio",
-    "color_sample_frames", "jersey_region_ratio", "n_team_clusters", "min_jersey_region_px", "jersey_color",
-    "output_dir", "max_upload_bytes", "bench_dir", "bench_manifest_path", "bench_court_frames_path",
+    "output_dir", "max_upload_bytes", "bench_dir", "bench_manifest_path", "bench_court_frames_path", "bench_people_path",
 })
 
 # Looking for the camera of the match and going through its video.
@@ -73,7 +73,7 @@ class WorkFolders(NamedTuple):
 
 def work_folders(results: Path, video: Path, cfg: Phase1Config) -> WorkFolders:
     """Those of an analysis of that *video* with *cfg* that leaves its results in the folder *results*."""
-    files = [video, *detector_weights(cfg), cfg.court_models.line_weights]
+    files = [video, *detector_weights(cfg), cfg.court_models.line_weights, cfg.looks.weights / WEIGHTS_FILE, cfg.looks.learnt]
     libraries = sorted(f"{library.name} {library.version}" for library in metadata.distributions())
     watching = _key(WATCHING, cfg, [*map(_stamp, files), *libraries])
     return WorkFolders(*(results / "work" / f"{stage.name}-{key}" for stage, key in (

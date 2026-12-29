@@ -36,13 +36,19 @@ describe('the page of an analysis', () => {
     expect(page({ status: 'ANALYZING' })).not.toContain(t.elapsed);
   });
 
+  it('of one that waits for another says so, and not how long it has been going', () => {
+    const html = page({ status: 'ANALYZING', current_step: 'queued', elapsed_s: 40 });
+    expect(html).toContain(t.analysisSteps.queued);
+    expect(html).not.toContain(t.elapsed);
+  });
+
   it('of one that failed says why, and it can go on from there', () => {
     const html = page({ status: 'FAILED', errors: ['CUDA out of memory'] });
     for (const text of [t.analysisFailed, 'CUDA out of memory', t.retryAnalysis, t.retryHint]) expect(html).toContain(text);
   });
 
-  it('offers to start one only of a game that is ready, and not before knowing it', () => {
-    expect(page({ status: 'READY' })).toContain(t.startAnalysis);
+  it('offers to start one only of a game just uploaded, and not before knowing it', () => {
+    expect(page({ status: 'UPLOADED' })).toContain(t.startAnalysis);
     for (const other of [undefined, { status: 'ANALYZING' as const }, { status: 'FAILED' as const }]) expect(page(other)).not.toContain(t.startAnalysis);
     expect(page()).toContain(t.loading);
   });

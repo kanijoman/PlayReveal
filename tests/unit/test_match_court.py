@@ -16,6 +16,7 @@ from playreveal.config import Phase1Config
 from playreveal.court.coordinates import still_court
 from playreveal.court.models import HomographyMatrix
 from playreveal.court.propagation import shot_starts
+from playreveal.identification.models import Looks
 from playreveal.metrics.quality import CalibrationSource
 from playreveal.pipeline import match_court
 from playreveal.pipeline.match_court import MatchCourt, find_match_court
@@ -101,7 +102,7 @@ def _gone_by(pictures: Sequence[np.ndarray], size: int) -> list[Part]:
         seen, log = pictures[first : first + size], PictureLog(25.0, cfg.replays, first=first, total=len(pictures))
         cuts = first + np.array(list(shot_starts(log.watch(seen), cfg.court_tracking)), int)
         parts.append(Part(detections_of([]), 40.0 * np.arange(first, first + len(seen)), cuts, np.array([seen[0], seen[-1]]),
-                          np.empty(0, int), np.empty((0, 3, 3)), np.empty(0), **log.kept()))
+                          np.empty(0, int), np.empty((0, 3, 3)), np.empty(0), **log.kept(), **Looks.of_nobody()._asdict()))
     return parts
 
 

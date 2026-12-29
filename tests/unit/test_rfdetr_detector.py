@@ -22,7 +22,6 @@ from playreveal.detection.detector import ModelLoadError
 from playreveal.detection.factory import build_detector
 from playreveal.detection.models import DetectionClass
 from playreveal.detection.rfdetr_detector import RFDETR_WEIGHTS, RfDetrPlayerDetector
-from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
 from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from playreveal.ingestion.video_reader import VideoFrame
@@ -149,18 +148,6 @@ class TestFactory:
         detector = build_detector(cfg)
         assert isinstance(detector, RfDetrPlayerDetector) and detector.size == "nano"
 
-    def test_a_roboflow_model_id_still_selects_the_hosted_detector(
-        self, sample_config: Phase1Config, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("ROBOFLOW_API_KEY", "k")
-        cfg = sample_config.model_copy(update={"roboflow_model_id": "proj/1"})
-        assert isinstance(build_detector(cfg), RoboflowPlayerDetector)
-
-    def test_roboflow_without_key_fails_loudly(self, sample_config: Phase1Config, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("ROBOFLOW_API_KEY", raising=False)
-        with pytest.raises(RuntimeError, match="ROBOFLOW_API_KEY"):
-            build_detector(sample_config.model_copy(update={"roboflow_model_id": "proj/1"}))
-
     @pytest.mark.parametrize("backend", ["yolo", "rfdetr"])
     def test_env_selects_the_backend(self, backend: str, monkeypatch: pytest.MonkeyPatch) -> None:
         import playreveal.config as config
@@ -188,7 +175,7 @@ class TestFactory:
             config._default_config = None
 
     @pytest.mark.parametrize(("settings", "ignored"), [
-        ({}, True), ({"ROBOFLOW_MODEL_ID": "proj/1", "PLAYREVEAL_DETECTOR_BACKEND": "yolo"}, True),
+        ({}, True),
         ({"PLAYREVEAL_DETECTOR_BACKEND": "yolo"}, False), ({"PLAYREVEAL_MODEL_PATH": "mine.pt"}, False),
     ])
     def test_a_ball_model_that_nobody_will_use_is_said_regression(
@@ -198,7 +185,7 @@ class TestFactory:
         import playreveal.config as config
 
         monkeypatch.setattr(config, "_default_config", None)
-        for name in ("PLAYREVEAL_DETECTOR_BACKEND", "PLAYREVEAL_MODEL_PATH", "ROBOFLOW_MODEL_ID"):
+        for name in ("PLAYREVEAL_DETECTOR_BACKEND", "PLAYREVEAL_MODEL_PATH"):
             monkeypatch.setenv(name, settings.get(name, ""))  # empty and not absent: a .env would fill it in
         monkeypatch.setenv("PLAYREVEAL_BALL_MODEL_PATH", "ball.pt")
         try:

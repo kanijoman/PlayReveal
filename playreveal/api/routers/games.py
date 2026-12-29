@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 import uuid
@@ -11,16 +10,14 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
-from playreveal.api.dependencies import config, db_session
+from playreveal.api.dependencies import config, db_session, game_or_404
 from playreveal.api.schemas import (
     GameDetailResponse,
     GameResponse,
-    TeamClusterResponse,
 )
 from playreveal.api.transitions import Action, claim
 from playreveal.config import Phase1Config
-from playreveal.db.models import ControlPointSet, GameSession, TeamCluster, TeamScope
-from playreveal.utils.serialization import parse_hsv as _parse_hsv
+from playreveal.db.models import ControlPointSet, GameSession
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +25,6 @@ router = APIRouter(prefix="/games", tags=["games"])
 
 _ALLOWED_VIDEO_PREFIXES = ("video/", "application/octet-stream")
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".ts", ".m2ts", ".mts", ".webm", ".flv"}
-
-
-def _assert_game_exists(game_id: str, session: Session) -> GameSession:
-    game = session.get(GameSession, game_id)
-    if game is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    return game
 
 
 def _copy_limited(upload: UploadFile, dest: Path, max_bytes: int) -> bool:
@@ -85,26 +75,9 @@ def _save_video(upload: UploadFile, dest: Path, max_bytes: int) -> None:
         raise
 
 
-def _build_cluster_response(cluster: TeamCluster, game_id: str) -> TeamClusterResponse:
-    try:
-        thumbnails: list[str] = json.loads(cluster.thumbnail_paths)
-    except (json.JSONDecodeError, TypeError):
-        thumbnails = []
-    urls = [f"/media/{game_id}/thumbnails/{Path(p).name}" for p in thumbnails]
-    return TeamClusterResponse(
-        cluster_index=cluster.cluster_index,
-        dominant_color_hsv=_parse_hsv(cluster.dominant_color_hsv),
-        assigned_label=cluster.assigned_label,
-        thumbnail_urls=urls,
-    )
-
-
 @router.post("", response_model=GameResponse, status_code=status.HTTP_201_CREATED)
 def create_game(
     name: str = Form(..., min_length=1, max_length=255),
-    analyzed_team: TeamScope = Form(...),
-    team_a_name: str | None = Form(None, max_length=255),
-    team_b_name: str | None = Form(None, max_length=255),
     video: UploadFile = ...,  # type: ignore[assignment]
     session: Session = Depends(db_session),
     cfg: Phase1Config = Depends(config),
@@ -128,9 +101,6 @@ def create_game(
         id=game_id,
         name=name,
         video_path=str(dest),
-        analyzed_team=analyzed_team,
-        team_a_name=team_a_name or None,
-        team_b_name=team_b_name or None,
     )
     session.add(game)
     session.commit()
@@ -145,14 +115,12 @@ def list_games(session: Session = Depends(db_session)) -> list[GameSession]:
 
 @router.get("/{game_id}", response_model=GameDetailResponse)
 def get_game(game_id: str, session: Session = Depends(db_session)) -> GameDetailResponse:
-    game = _assert_game_exists(game_id, session)
+    game = game_or_404(game_id, session)
     cps: ControlPointSet | None = game.control_point_set
-    clusters = [_build_cluster_response(c, game_id) for c in game.clusters]
     return GameDetailResponse(
         id=game.id,
         name=game.name,
         status=game.status,
-        analyzed_team=game.analyzed_team,
         team_a_name=game.team_a_name,
         team_b_name=game.team_b_name,
         created_at=game.created_at,
@@ -161,7 +129,6 @@ def get_game(game_id: str, session: Session = Depends(db_session)) -> GameDetail
             if cps is None
             else {"validated": cps.validated, "reprojection_error": cps.reprojection_error}
         ),
-        team_clusters=clusters,
         timeline_path=game.timeline_path,
         quality_report_path=game.quality_report_path,
         video_filename=Path(game.video_path).name if game.video_path else None,
@@ -176,13 +143,13 @@ def delete_game(
 ) -> None:
     """Delete the game, its files and its results.
 
-    The guarded no-op ``claim`` takes SQLite's write lock, so no analysis or extraction can start
+    The guarded no-op ``claim`` takes SQLite's write lock, so no analysis can start
     until this transaction ends. The folder is moved aside before the row goes: if it is in use the
     game stays whole with a readable error, and a failure removing the moved folder cannot undo the
     delete (it only leaves a ``.deleting-*`` folder, logged).
     """
     claim(session, game_id, Action.DELETE)
-    game = _assert_game_exists(game_id, session)
+    game = game_or_404(game_id, session)
     game_dir = cfg.game_dir(game_id)
     moved = _move_aside(game_dir) if game_dir.exists() else None
     try:

@@ -13,7 +13,6 @@ import pytest
 from playreveal.detection.detector import Detector, Found
 from playreveal.detection.models import DetectionClass
 from playreveal.detection.rfdetr_detector import RfDetrPlayerDetector
-from playreveal.detection.roboflow_detector import RoboflowPlayerDetector
 from playreveal.detection.yolo_detector import PlayerDetector
 from playreveal.ingestion.preprocessor import ProcessedFrame
 from tests.conftest import fake_box, fake_yolo
@@ -90,15 +89,6 @@ class TestOneCallToTheModel:
         assert [len(batch.detections) for batch in found] == [0, 1, 2]
         ((pictures,), _), = model.predict.call_args_list
         assert [int(picture[0, 0, 0]) for picture in pictures] == [0, 1, 2]
-
-    def test_except_the_hosted_one_whose_requests_are_not_repeated(self) -> None:
-        """Each one is paid for: when one fails, the others have already been answered."""
-        detector = RoboflowPlayerDetector(model_id="m/1", api_key="k")
-        detector._client = MagicMock()
-        detector._client.infer.side_effect = [{}, ConnectionError("no route"), {}]
-        assert [batch.frame_idx for batch in detector.detect_batch(_frames(3))] == [0, 1, 2]
-        assert detector._client.infer.call_count == 3
-        assert (detector.failures.frames, detector.failures.failed) == (3, 1)
 
 
 @pytest.mark.parametrize(("device", "expected"), [("cuda", [("cuda", "torch.float16")]), ("cuda:0", [("cuda", "torch.float16")]),

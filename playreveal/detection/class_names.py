@@ -1,4 +1,4 @@
-"""Exact class-name table shared by every detector (local YOLO weights and Roboflow).
+"""Exact class-name table shared by every detector whose weights name their classes.
 
 Matching by substring ("ball" in name) turned COCO's «baseball bat» / «baseball glove» and
 any «football …» into balls (#112). Names are matched whole, after normalisation.
