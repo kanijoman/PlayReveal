@@ -40,8 +40,19 @@ class MatchSummary(_Record):
     date: datetime | None  # in local time, without a zone, as the federations write it
     home: str
     away: str
+    home_id: str
+    away_id: str
     home_points: int | None
     away_points: int | None
+
+
+class SeasonMatch(MatchSummary):
+    """One of those of a competition in a season, whatever its stage."""
+
+    competition_id: str
+    stage: str
+    home_club: str  # how it is called now: `home` is how it was called that day
+    away_club: str
 
 
 class Kit(_Record):

@@ -66,8 +66,9 @@ class TestTheLists:
     def test_the_competitions_and_their_matches(self, api, github: FakeArchive) -> None:
         listed = api.request("GET", "/competitions").json()
         assert {"id": LEAGUE, "federation": "feb", "name": "LIGA UNO", "season": "2026/2027", "group": "Liga Regular Único", "games": 2} in listed
-        matches = api.request("GET", "/competitions/matches", params={"competition_id": LEAGUE}).json()
-        assert matches[1] == {"code": "100", "date": "2026-10-03T18:30:00", "home": "CLUB NORTE", "away": "CLUB SUR",
+        matches = api.request("GET", "/competitions/matches", params={"federation": "feb", "name": "LIGA UNO", "season": "2026/2027"}).json()
+        assert matches[1] == {"competition_id": LEAGUE, "stage": "Liga Regular Único", "code": "100", "date": "2026-10-03T18:30:00",
+                              "home": "CLUB NORTE", "away": "CLUB SUR", "home_club": "CLUB NORTE", "away_club": "CLUB SUR",
                               "home_points": 88, "away_points": 71}
 
     def test_without_network_it_is_said(self, api, github: FakeArchive) -> None:
@@ -76,7 +77,7 @@ class TestTheLists:
         assert answer.status_code == 503 and "no network" in answer.json()["detail"]
 
     def test_one_that_does_not_exist(self, api, github: FakeArchive) -> None:
-        assert api.request("GET", "/competitions/matches", params={"competition_id": "nope"}).status_code == 404
+        assert api.request("GET", "/competitions/matches", params={"federation": "feb", "name": "nope", "season": ""}).status_code == 404
 
 
 class TestChoosing:
