@@ -1,6 +1,7 @@
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useLocation, useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getGame } from '../api/games';
+import MatchSection from '../components/MatchSection';
 import StartAnalysis from '../components/StartAnalysis';
 import { canRetryAnalysis, courtCanBeMarked, hasAnalysisToLose, nextStep } from '../lib/gameFlow';
 import type { GameStatus } from '../api/types';
@@ -11,6 +12,7 @@ export default function GameDetail() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const state = useLocation().state as { matchError?: string } | null;  // from the page that uploads
 
   const { data: game, isLoading } = useQuery({
     queryKey: ['games', id],
@@ -49,6 +51,9 @@ export default function GameDetail() {
           </span>
         </div>
       </div>
+
+      {state?.matchError && <p className="text-amber-400 text-sm mb-3">{t.matchNotSaved} {state.matchError}</p>}
+      <MatchSection gameId={id} match={game.match} />
 
       {nextRoute && nextLabel && (
         <button

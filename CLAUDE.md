@@ -4,7 +4,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 ## Identidad
 Análisis de vídeo de baloncesto (fichero o URL) → estadísticas por jugador (también las que la oficial no da: distancia, velocidad, tiempo con balón), PBP automático y análisis táctico (sistemas ofensivos y defensivos). **Producto de la suite BasketLab en repo aparte**, integrado por contratos: entran plantilla, PBP y SHOTCHART de FEB/FBCYL desde BasketLab; sale un paquete de vídeo versionado.
 **Stack:** Python 3.11 · PyTorch (CUDA ≥ 12.8, RTX 5070 Laptop 8 GB) · RF-DETR + ByteTrack (supervision) · FastAPI + SQLAlchemy/SQLite · React 18 + Vite 5 + TypeScript + Tailwind 3 + TanStack Query v5.
-**Estado (28/12/2026):** analiza de una vez la grabación entera de un partido, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, equipos y árbitros separados solos, repeticiones aparte, señales, informe de calidad), sin pasos a mano; sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
+**Estado (29/12/2026):** analiza de una vez la grabación entera de un partido, y sigue donde se quedó si se corta (detección, tracking, pista encontrada sola una vez por partido, equipos y árbitros separados solos, repeticiones aparte, señales, informe de calidad), sin pasos a mano; el partido oficial se puede elegir en desplegables y pone nombre a los equipos; sin identidad de jugador. Fase actual: 2, modernización de la percepción en **emisión tipo FEB TV** (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Mapa de documentación (leer cuando…)
 | Doc | Léelo cuando |
@@ -92,7 +92,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 
 ## Patrones obligatorios
 - **Pipeline**: el orquestador solo secuencia (`playreveal/pipeline/phase1.py`); la lógica vive en el paquete de su etapa; funciones puras para transformar registros (no mutan la entrada).
-- **Config**: todo umbral en `playreveal/config.py` (`Phase1Config`, inmutable; los de la pista y la cámara, en `playreveal/config_court.py`; los de las repeticiones, en `playreveal/config_broadcast.py`; los de las señales, en `playreveal/config_signals.py`; los de quién es quién, en `playreveal/config_people.py`); nada de números mágicos en el dominio; overrides por env `PLAYREVEAL_*`.
+- **Config**: todo umbral en `playreveal/config.py` (`Phase1Config`, inmutable; los de la pista y la cámara, en `playreveal/config_court.py`; los de las repeticiones, en `playreveal/config_broadcast.py`; los de las señales, en `playreveal/config_signals.py`; los de quién es quién, en `playreveal/config_people.py`; los de los partidos oficiales, en `playreveal/config_matches.py`); nada de números mágicos en el dominio; overrides por env `PLAYREVEAL_*`.
 - **Imports perezosos** de `cv2`, `torch`, `ultralytics`, `sklearn`, `transformers` dentro de las funciones de routers y modelos (coste de importación y ABI).
 - **API**: endpoints síncronos (`def`) salvo que de verdad esperen algo; todo error de frontera como `HTTPException` con `detail` legible, nunca un 500 sin capturar.
 - **BD**: tests con SQLite aislado por test (fixture `api_client` en `tests/conftest.py`), nunca `playreveal.db`.
@@ -118,6 +118,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 - **El modelo de líneas se juzga en pabellones que no ha visto** (24/12/2026, #188); uno nuevo se anota y se le enseña solo si su pista no sale en su sitio, porque no mejora los demás (28/12/2026, #201).
 - **Una repetición se reconoce porque enseña lo que ya salió**, no por el marcador; queda en la línea temporal, sin posiciones (27/12/2026, #19).
 - **Los equipos y los árbitros los separa el análisis**, por cómo visten y dónde están; nadie los marca antes (28/12/2026, #22, #219).
+- **El partido oficial se elige, nunca es obligatorio, y sale del archivo de BasketLab** (29/12/2026, #220).
 - **VLM local, sin APIs externas de LLM** (14/12/2026); la licencia de modelos no condiciona la elección (21/12/2026).
 - **Cómputo local primero, worker preparado para la nube** (14/12/2026).
 - **Python como lenguaje único**; rendimiento por GPU (lotes y media precisión; sin motores exportados mientras no compensen, #60) y datos en columnas; Rust solo en puntos calientes medidos; se reabre con el perfilado (#62) (14/12/2026).

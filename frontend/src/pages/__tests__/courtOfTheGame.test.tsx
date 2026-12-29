@@ -15,7 +15,7 @@ const MARK_COURT = '/games/g1/calibrate';
 function game(status: GameStatus, calibrated = false): GameDetailResponse {
   return {
     id: 'g1', name: 'Coruña - Valencia', status, team_a_name: null, team_b_name: null,
-    created_at: '2026-12-23T10:00:00Z', timeline_path: null, quality_report_path: null, video_filename: null,
+    created_at: '2026-12-23T10:00:00Z', timeline_path: null, quality_report_path: null, video_filename: null, match: null,
     control_point_set: calibrated ? { validated: true, reprojection_error: 0.1234 } : null,
   };
 }

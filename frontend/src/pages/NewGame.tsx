@@ -3,6 +3,8 @@ import { describeUpload, formatSeconds, type UploadProgress } from '../lib/uploa
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { createGame, startAnalysis } from '../api/games';
+import { chooseMatch } from '../api/matches';
+import MatchPicker, { type PickedMatch } from '../components/MatchPicker';
 import { useT } from '../i18n';
 
 function UploadBar({ progress, startedMs }: { progress: UploadProgress; startedMs: number }) {
@@ -34,33 +36,42 @@ export default function NewGame() {
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
+  const [match, setMatch] = useState<PickedMatch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const startedMs = useRef(0);
 
   const { mutate, isPending } = useMutation({
-    mutationFn: async (vars: { file: File; name: string }) => {
+    mutationFn: async (vars: { file: File; name: string; match: PickedMatch | null }) => {
       const game = await createGame(vars.file, vars.name, setProgress);
+      let matchError: string | null = null;
+      if (vars.match) {
+        const { competition_id, code } = vars.match;
+        await chooseMatch(game.id, { competition_id, code }).catch((err: Error) => { matchError = err.message; });
+      }
       // Nothing else is needed. If it cannot start, the video is in all the same, and the next page has the button and why.
       await startAnalysis(game.id, false).catch(() => undefined);
-      return game;
+      return { game, matchError };
     },
-    onSuccess: (game) => navigate(`/games/${game.id}/analyze`),
+    // A match that could not be saved is chosen again in the page of the game; the analysis does not wait for it.
+    onSuccess: ({ game, matchError }) => matchError ? navigate(`/games/${game.id}`, { state: { matchError } }) : navigate(`/games/${game.id}/analyze`),
     onError: (err: Error) => {
       setProgress(null);
       setError(err.message);
     },
   });
 
+  const title = name.trim() || (match ? `${match.home} - ${match.away}`.slice(0, 255) : '');
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const file = fileRef.current?.files?.[0];
     if (!file) return setError(t.selectFileFirst);
-    if (!name.trim()) return setError(t.enterName);
+    if (!title) return setError(t.enterName);
     setError(null);
     setProgress(null);
     startedMs.current = Date.now();
-    mutate({ file, name: name.trim() });
+    mutate({ file, name: title, match });
   }
 
   return (
@@ -70,13 +81,19 @@ export default function NewGame() {
       <p className="text-sm text-gray-400 mb-4">{t.uploadHint}</p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <fieldset className="border border-gray-700 rounded p-4 space-y-3">
+          <legend className="text-sm font-medium px-1">{t.matchTitle}</legend>
+          <p className="text-xs text-gray-400">{t.matchOptional}</p>
+          <MatchPicker onPick={setMatch} />
+        </fieldset>
+
         <div>
           <label className="block text-sm font-medium mb-1">{t.gameNameLabel}</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={t.gameNamePlaceholder}
+            placeholder={match ? title : t.gameNamePlaceholder}
             className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
           />
         </div>

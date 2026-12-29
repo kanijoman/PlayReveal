@@ -59,6 +59,7 @@ class GameSession(Base):
     control_point_set: Mapped[ControlPointSet | None] = relationship(
         "ControlPointSet", back_populates="game", uselist=False, cascade="all, delete-orphan"
     )
+    official_match: Mapped[OfficialMatch | None] = relationship("OfficialMatch", uselist=False, cascade="all, delete-orphan")
 
 
 class ControlPointSet(Base):
@@ -77,6 +78,19 @@ class ControlPointSet(Base):
     frame_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     game: Mapped[GameSession] = relationship("GameSession", back_populates="control_point_set")
+
+
+class OfficialMatch(Base):
+    """The official match that the video of a game is of, when somebody has chosen it (#220)."""
+
+    __tablename__ = "official_matches"
+
+    game_id: Mapped[str] = mapped_column(String(36), ForeignKey("game_sessions.id"), primary_key=True)
+    chosen_json: Mapped[str] = mapped_column(Text, nullable=False)  # matches.models.ChosenMatch
+    # Which team of the analysis (`identification.models.Team`) is the home club; null while it is not known.
+    home_team: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    # Somebody has said it: another analysis does not change it.
+    home_team_said: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class CalibrationProfile(Base):

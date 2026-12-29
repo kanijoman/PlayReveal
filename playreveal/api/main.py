@@ -21,6 +21,7 @@ from playreveal.api.routers import (
     calibration,
     calibration_profiles,
     games,
+    matches,
     teams,
 )
 from playreveal.api.transitions import reconcile_interrupted
@@ -71,6 +72,7 @@ app.include_router(games.router)
 app.include_router(calibration.router)
 app.include_router(calibration_profiles.router)
 app.include_router(teams.router)
+app.include_router(matches.router)
 app.include_router(analysis.router)
 app.include_router(bench_court.router)
 
