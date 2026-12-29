@@ -130,6 +130,23 @@ def test_a_player_who_takes_a_throw_in_is_still_a_player() -> None:
     assert _what(told.tracks)[30] == {(_PLAYER, Team.B)}
 
 
+def test_a_team_has_no_more_than_five_on_the_court() -> None:
+    """The substitute on the edge of the bench, dressed like the rest: being one too many at every moment tells on them."""
+    match = Match().teams_on_court().someone(30, "white", (10.0, 15.8), sure=0.9)
+    assert _what(match.told().tracks)[30] != {(_PLAYER, Team.A)}
+    free = TeamsConfig(too_many_cost=0.0)
+    assert _what(match.told(cfg=free).tracks)[30] == {(_PLAYER, Team.A)}
+
+
+def test_there_are_no_more_than_three_referees() -> None:
+    match = Match().teams_on_court()
+    for n in range(3):
+        match.someone(21 + n, "referee", (6.0 + 6 * n, 1.0))
+    match.someone(24, "referee", (10.0, 15.8), sure=0.6)  # someone at the table with a shirt like theirs
+    what = _what(match.told().tracks)
+    assert all(what[21 + n] == {(_REFEREE, None)} for n in range(3)) and what[24] != {(_REFEREE, None)}
+
+
 def test_without_a_court_it_is_told_by_how_they_look() -> None:
     told = Match().teams_on_court().someone(40, "coach", (10.0, 16.5)).someone(21, "referee", (14.0, 1.0)).told(VideoCourt())
     what = _what(told.tracks)

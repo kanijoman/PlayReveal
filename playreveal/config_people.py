@@ -55,6 +55,10 @@ class TeamsConfig(BaseModel):
     inside_other: float = Field(0.14, gt=0.0, lt=1.0)
     # What it takes to believe that a number has gone to another person (natural logarithm of how much more likely).
     change_cost: float = Field(6.0, ge=0.0)
+    # Nobody has more than these on the court. Whoever is one too many, the least sure of them, loses this much each time.
+    max_players: int = Field(5, gt=0)
+    max_referees: int = Field(3, gt=0)
+    too_many_cost: float = Field(4.0, ge=0.0)
     # The colour of a garment is that of the people in whom it is most vivid: this share of them.
     vivid_share: float = Field(0.4, gt=0.0, le=1.0)
     # Pictures that show each team in the report, from all along the match.

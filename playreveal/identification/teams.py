@@ -44,7 +44,10 @@ def who_is_who(tracks: pl.DataFrame, looks: Looks | None, court: VideoCourt, cfg
     inside = _metres_inside(seen, court)
     first = _share_of_the_first_team(looks, inside, cfg)
     said = _said(looks, inside, np.full(len(seen), 0.5) if first is None else first, cfg)
-    states = _along_each_track(said, seen["track_id"].to_numpy(), cfg.change_cost)
+    numbers = seen["track_id"].to_numpy()
+    states = _along_each_track(said, numbers, cfg.change_cost)
+    if first is not None:  # or the two teams are one
+        states = _along_each_track(said - _one_too_many(said, states, seen["frame_idx"].to_numpy(), cfg), numbers, cfg.change_cost)
     seen = _numbered(seen.with_columns(state=pl.Series(states, dtype=pl.Int8)), int(tracks["track_id"].max()))  # type: ignore[arg-type]
     told = _told(tracks, seen)
     if first is None:
@@ -108,6 +111,20 @@ def _along_each_track(said: np.ndarray, tracks: np.ndarray, change_cost: float) 
         states.append(state)
         state = before[state]
     return np.array(states[::-1])
+
+
+def _one_too_many(said: np.ndarray, states: np.ndarray, frames: np.ndarray, cfg: TeamsConfig) -> np.ndarray:
+    """What to take from *said*: something from each one who is too many in a frame for what they seem, the least sure of them.
+    Whoever sits on the bench is so again and again, and a player only when somebody else is mistaken."""
+    rows = np.arange(len(said))
+    others = said.copy()
+    others[rows, states] = -np.inf
+    seem = pl.DataFrame({"frame": frames, "state": states, "sure": said[rows, states] - others.max(axis=1)})
+    place = seem.select(pl.col("sure").rank("ordinal", descending=True).over("frame", "state")).to_series().to_numpy()
+    allowed = np.array([cfg.max_players, cfg.max_players, cfg.max_referees, np.inf])
+    taken = np.zeros_like(said)
+    taken[rows, states] = cfg.too_many_cost * (place > allowed[states])
+    return taken
 
 
 def _numbered(seen: pl.DataFrame, highest: int) -> pl.DataFrame:

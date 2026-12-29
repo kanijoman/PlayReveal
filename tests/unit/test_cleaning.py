@@ -6,6 +6,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from playreveal.config import BallContactConfig, Phase1Config
+from playreveal.detection.models import DetectionClass
 from playreveal.tracking.cleaning import clean_records, filter_short_tracks
 from playreveal.tracking.models import BALL_TRACK_ID
 from tests.tables import Row, ball, draft, rec, rows
@@ -56,6 +57,14 @@ class TestClean:
         nowhere = {"place": None, "stretch": None}
         seen = [row for f in range(30) for row in (rec(1, f, **nowhere), rec(2, f, **nowhere), ball(f, (600, 50), **nowhere))]
         assert_frame_equal(clean_records(draft(seen), fps=_FPS, cfg=_CFG), draft(seen))
+
+    @pytest.mark.parametrize(("drop", "left"), [(True, {1, 3}), (False, {1, 2, 3})])
+    def test_so_does_who_is_neither_a_player_nor_a_referee(self, drop: bool, left: set[int]) -> None:
+        """#70: a coach at the sideline is closer to the court than the player who takes a throw-in."""
+        seen = draft([*_track(1, range(30)), *_track(2, range(30), detection_class=DetectionClass.OTHER),
+                      *_track(3, range(30), detection_class=DetectionClass.REFEREE)])
+        cfg = _CFG.model_copy(update={"drop_out_of_play": drop})
+        assert set(clean_records(seen, fps=_FPS, cfg=cfg)["track_id"]) == left
 
     @pytest.mark.parametrize(("drop", "left"), [(True, {1}), (False, {1, 2})])
     def test_who_is_out_of_play_goes_unless_it_is_asked_not_to(self, drop: bool, left: set[int]) -> None:
